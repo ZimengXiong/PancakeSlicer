@@ -1,4 +1,4 @@
-import type { LibraryRecords } from '../profiles/records';
+import { LIBRARY_SCHEMA, type LibraryRecords } from '../profiles/records';
 import type { DemoCatalog } from './resolver';
 import { NO_ENGINE, SAMPLE_JOB } from './config';
 import { GITHUB_URL } from '../build-info';
@@ -51,11 +51,12 @@ async function sampleJob(action: string | undefined, url: URL, signal: AbortSign
 }
 let catalogRead: Promise<DemoCatalog> | undefined;
 const catalog = () => catalogRead ??= compressed('catalog.json.gz').then(r => r.json() as Promise<DemoCatalog>);
-function initial(s: Seed): DemoState { return structuredClone({ library: s.library, preferences: s.preferences, session: s.session,
+const current = (library: LibraryRecords): LibraryRecords => Number(library.schema) === 13 ? { ...library, schema: LIBRARY_SCHEMA } : library;
+function initial(s: Seed): DemoState { return structuredClone({ library: current(s.library), preferences: s.preferences, session: s.session,
   projects: Object.fromEntries(s.projects.map(p => [p.meta.id, p])), drafts: {}, assets: {}, versions: {}, folders: [], folderRevision: 0 }); }
 async function state(): Promise<DemoState> {
   return stateRead ??= seed().then(s => {
-    if (mainThread) { try { const saved = sessionStorage.getItem(STORAGE); if (saved) return JSON.parse(saved) as DemoState; } catch {  } }
+    if (mainThread) { try { const saved = sessionStorage.getItem(STORAGE); if (saved) { const data = JSON.parse(saved) as DemoState; return { ...data, library: current(data.library) }; } } catch {  } }
     return initial(s);
   });
 }
@@ -212,7 +213,7 @@ export function installDemoTransport() {
   };
   if (mainThread) {
     const beacon = navigator.sendBeacon.bind(navigator);
-    navigator.sendBeacon = (url, data) => String(url).startsWith('/api/') || beacon(url, data);
+    navigator.sendBeacon = (url, data) => new URL(String(url), location.href).pathname.startsWith('/api/') || beacon(url, data);
     if (!location.hash) void state().then(s => {
       const id = s.session.document.demoProject ?? Object.keys(s.projects)[0];
       if (id && !s.session.document.demoOnboarding && s.library.printers?.length) history.replaceState(null, '', `${location.pathname}#/p/${id}`);
