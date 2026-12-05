@@ -305,6 +305,7 @@ async function startServer(): Promise<{ origin: string; session: string }> {
   serverToken = token;
   delete env.ORCA_WEB_SOURCE_ARCHIVE;
   env.ORCA_WEB_SOURCE_URL = 'https://github.com/ZimengXiong/PancakeSlicer';
+  env.ORCA_WEB_RELEASE_FEED = 'ZimengXiong/PancakeSlicer';
   delete env.ORCA_BUILD_REVISION;
   delete env.ORCA_BUILD_IMAGE;
 
@@ -591,7 +592,8 @@ async function start() {
     title: 'PancakeSlicer',
     autoHideMenuBar: true,
     backgroundColor: '#363636',
-    webPreferences: { session: rendererSession, preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
+    webPreferences: { session: rendererSession, preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false,
+      additionalArguments: MAC && app.runningUnderARM64Translation ? ['--orca-arm64-translated'] : [] },
   });
   win.once('ready-to-show', () => win?.show());
   win.on('close', (e) => {
