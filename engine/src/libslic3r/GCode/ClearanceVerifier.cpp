@@ -58,6 +58,7 @@ constexpr double ContactTolerance = 1e-5;
 constexpr double SameLayerTolerance = 0.02, TipRingHeight = 0.25;
 constexpr double LandContactMax = 0.10, LandContactShare = 0.5, StrictLandContact = 0.02;
 constexpr double ExactNozzleSlack = 0.01;
+constexpr double DuctGrazeDepth = 1.0;
 
 bool tip_ring(const Nonplanar::HeadBox &raw, const Nonplanar::HeadEnvelope &head, bool nozzle, bool infinite)
 {
@@ -1882,7 +1883,7 @@ ClearanceReport verify_clearance(const GCodeProcessorResult &result, const Clear
                 ++report.machine_hit_moves;
                 continue;
             }
-            if (duct_grazes && hit.duct) {
+            if (duct_grazes && hit.duct && hit.penetration <= params.head.contact_tolerance + DuctGrazeDepth) {
                 ++report.duct_graze_moves;
                 report.per_move[i] = 0.f;
                 continue;
