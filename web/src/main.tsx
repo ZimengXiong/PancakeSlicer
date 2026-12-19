@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App, { preloadProjects } from './App';
 import { urlRoute } from './flow/routes';
+import { makerWorldTabFromHistory } from './flow/makerworld-history';
 import { importFiles, init } from './actions';
 import { project, startProjects } from './flow/project';
 import { lease, leaseWritable } from './flow/project-lease';
@@ -93,6 +94,6 @@ export function start() {
     </StrictMode>,
   );
   if (urlRoute().kind === 'projects') { setState({ tab: 'projects' }); void preloadProjects().then(render, render); }
-  else render();
+  else { if (makerWorldTabFromHistory()) setState({ tab: 'makerworld' }); render(); }
   window.addEventListener('pagehide', () => { void import('./saved-preferences').then(m=>m.flushSavedPreferences()).catch(()=>{}); });
 }

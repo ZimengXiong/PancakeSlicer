@@ -236,6 +236,9 @@ export function TabBar() {
   return (
     <div className="tabbar">
       <div className="seg slant-seg view-switch" role="group" aria-label="View">
+        <button type="button" aria-label="MakerWorld" aria-pressed={tab === 'makerworld'} className="view-tab" title="Browse MakerWorld models" onClick={() => setState({ tab: 'makerworld' })}>
+          <span className="view-tab-icon"><Glyph name="view" size={14}/></span><span>MakerWorld</span>
+        </button>
         <button type="button" aria-label="Prepare" aria-pressed={tab === 'prepare'} className="view-tab" onClick={() => setState({ tab: 'prepare' })}>
           <span>Prepare</span>
         </button>
@@ -249,8 +252,8 @@ export function TabBar() {
           <span>Library</span>
         </button>
       </div>
-      <div className="title-zone"><ProjectTitle/></div>
-      <div className="tabbar-actions">
+      <div className="title-zone">{tab !== 'makerworld' && <ProjectTitle/>}</div>
+      {tab !== 'makerworld' && <div className="tabbar-actions">
         <PrintingChip/>
         {undecided && !DEMO && <span className="demo-result-notice" role="note" data-offer-undecided>{OFFER_UNDECIDED}</span>}
         {DEMO ? <><span className="demo-result-notice" role="note">{NO_ENGINE}</span>
@@ -287,7 +290,7 @@ export function TabBar() {
         </span>}
         {more.length > 0 && <MenuButton className="btn slant output-overflow" label="More output actions" items={more}><Glyph name="more"/></MenuButton>}
         </>}
-      </div>
+      </div>}
     </div>
   );
 }

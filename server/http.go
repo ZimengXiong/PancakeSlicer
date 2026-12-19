@@ -167,6 +167,7 @@ func NewServer(c Config, jobs *JobManager, catalog *resolve.Catalog) http.Handle
 		mux.HandleFunc("POST /api/dev/reset", s.devReset)
 	}
 	mux.HandleFunc("GET /api/handy-models/{name}", s.handyModel)
+	s.makerWorldRoutes(mux)
 	mux.HandleFunc("GET /api/emboss-fonts", s.embossFonts)
 	mux.HandleFunc("GET /api/user-heads", s.listUserHeads)
 	mux.HandleFunc("POST /api/user-heads", s.saveUserHead)

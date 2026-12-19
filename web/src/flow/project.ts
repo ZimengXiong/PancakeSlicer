@@ -10,6 +10,7 @@ import { getState, setState, subscribeStore, toast } from '../state/store';
 import { tools } from './tools';
 import { assertNever, createMachine, useMachine, type Machine, type Snapshot } from './fsm';
 import { currentRoute, writeRoute } from './routes';
+import { isMakerWorldHistoryPop, makerWorldTabFromHistory } from './makerworld-history';
 import type { createDraftJournal } from './project-journal';
 import { importing } from './import';
 import { writesDiscarded } from '../api/access';
@@ -314,7 +315,7 @@ async function route() {
       epoch++; opening++;
       adopt(() => { leaveDocument(); clearPlateJobs(); clearPlate(); newDocument(true); });
       versionView.send({ type: 'LATEST' });
-      project.send({ type: 'BLANK' }); setState({ tab: 'prepare' });
+      project.send({ type: 'BLANK' }); setState({ tab: makerWorldTabFromHistory() ? 'makerworld' : 'prepare' });
     } else { writeRoute('/', true); await route(); }
   } catch (e) { toast('project_failed', { detail: errorText(e) }); }
   finally { if (mine === routeVersion) routing = false; }
@@ -408,7 +409,7 @@ async function start(ready: Promise<unknown>) {
     flush(); e.preventDefault(); e.returnValue = '';
   });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
-  window.addEventListener('popstate', () => void route());
+  window.addEventListener('popstate', (event) => { if (!isMakerWorldHistoryPop(event.state)) void route(); });
   window.addEventListener('hashchange', () => void route());
   if (typeof BroadcastChannel !== 'undefined') {
     channel = new BroadcastChannel('orca.projects'); channel.onmessage = (e) => remote(e.data);

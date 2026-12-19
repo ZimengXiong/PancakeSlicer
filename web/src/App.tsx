@@ -67,6 +67,7 @@ const DeviceView = preloadable(() => import('./printers/DeviceView').then((m) =>
 const PreviewView = preloadable(() => loadPreviewView().then((viewer) => ({ default: viewer })));
 const ProjectsView = preloadable(() => import('./projects/ProjectsView'));
 export const preloadProjects = ProjectsView.preload;
+const MakerWorldView = preloadable(() => import('./components/MakerWorldView'));
 const Palette = preloadable(() => import('./commands/Palette'));
 
 import { useSyncExternalStore } from 'react';
@@ -79,6 +80,7 @@ import { threeReady } from './three-runtime';
 import { slotFilaments } from './profiles/slots';
 import './components/prepare.css';
 import { PageScope } from './components/PageLayer';
+import { setMakerWorldTabHistory } from './flow/makerworld-history';
 const AppDialog = preloadable(() => import('./components/AppDialogs'));
 const CalibDialog = preloadable(() => import('./components/CalibDialog'));
 const NonplanarCalibDialog = preloadable(() => import('./components/NonplanarCalibDialog'));
@@ -135,6 +137,9 @@ export default function App() {
   const tab = useStore((s) => s.tab);
   const [libraryOpened, setLibraryOpened] = useState(false);
   useEffect(() => { if (tab === 'library') setLibraryOpened(true); }, [tab]);
+  const [makerWorldOpened, setMakerWorldOpened] = useState(false);
+  useEffect(() => { if (tab === 'makerworld') setMakerWorldOpened(true); }, [tab]);
+  useEffect(() => { setMakerWorldTabHistory(tab === 'makerworld'); }, [tab]);
   const [deviceOpened, setDeviceOpened] = useState(false);
   useEffect(() => { if (tab === 'device') setDeviceOpened(true); }, [tab]);
   const gizmo = useStore((s) => s.gizmo);
@@ -315,7 +320,8 @@ export default function App() {
       {projects && <PageScope page="projects"><Suspense fallback={null}><ProjectsView /></Suspense></PageScope>}
       {(deviceOpened || tab === 'device') && <PageScope page="device"><Suspense fallback={tab === 'device' ? <div role="status">Loading devices…</div> : null}><DeviceView hidden={tab !== 'device'} /></Suspense></PageScope>}
       {libraryOpened && <PageScope page="library"><Suspense fallback={null}><LibraryPage hidden={tab !== 'library' || projects} /></Suspense></PageScope>}
-      <div style={{ display: projects || tab === 'device' || tab === 'library' ? 'none' : undefined }} className={`main ${sidebarHidden ? 'sidebar-hidden' : ''} ${dragOver ? 'drag-over' : ''}`}>
+      {makerWorldOpened && <PageScope page="makerworld"><Suspense fallback={tab === 'makerworld' ? <div role="status" className="makerworld-loading-state">Loading MakerWorld…</div> : null}><MakerWorldView hidden={tab !== 'makerworld'} /></Suspense></PageScope>}
+      <div style={{ display: projects || tab === 'device' || tab === 'library' || tab === 'makerworld' ? 'none' : undefined }} className={`main ${sidebarHidden ? 'sidebar-hidden' : ''} ${dragOver ? 'drag-over' : ''}`}>
         <Suspense fallback={<SidebarSkeleton />}><WorkspaceRail><Suspense fallback={<SidebarSkeleton />}><Sidebar /></Suspense></WorkspaceRail></Suspense>
         {!sidebarHidden && <RailResizer />}
         <div className="canvas-area" data-viewport={tab}>

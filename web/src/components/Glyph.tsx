@@ -20,6 +20,8 @@ const GLYPH = {
   code: 'M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5M9 3l-2 10',
   close: 'M4 4l8 8M12 4l-8 8',
   update: 'M14.5 8a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0zM8 11.25v-6.5M5.25 7.5 8 4.75l2.75 2.75',
+  home: 'M2.5 7.5 8 3l5.5 4.5M4 6.9v6.1h8V6.9M6.5 13V9.5h3V13',
+  external: 'M9 3.5h3.5V7M12.5 3.5 7.25 8.75M6.5 4H3.5v8.5H12V10',
 } as const;
 export type GlyphName = keyof typeof GLYPH;
 
