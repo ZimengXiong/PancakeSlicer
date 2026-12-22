@@ -242,6 +242,7 @@ var failureTexts = map[string]failureText{
 	"printer_doesnt_have_bambu":            {Text: "This printer doesn't have a Bambu LAN connection set up."},
 	"printer_doesnt_have_network":          {Text: "This printer doesn't have a network connection set up yet."},
 	"printer_doesnt_have_network_2":        {Text: "This printer doesn't have a network connection that supports remote commands."},
+	"printer_history_unsupported":          {Text: "This printer connection doesn't support printer history."},
 	"printer_isnt_connected_over":          {Text: "This printer isn't connected over LAN."},
 	"printer_isnt_connected_add":           {Text: "This printer isn't connected yet—add a connection in its Connection settings."},
 	"printer_network_connections_disabled": {Text: "Printer network connections are disabled on this server."},

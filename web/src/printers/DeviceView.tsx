@@ -95,6 +95,58 @@ function HistoryRow({ job, running, printer }: { job: History; running: boolean;
   </li>;
 }
 
+type PrinterHistoryJob = { id: string; filename: string; started_at?: string; duration_s?: number };
+const printerHistoryCache = new Map<string, { history: PrinterHistoryJob[]; savedAt: number; printing: boolean }>();
+const PRINTER_HISTORY_CACHE_MS = 60_000;
+
+function CrealityPrinterHistory({ printer, online, printing }: { printer: string; online: boolean; printing: boolean }) {
+  const [history, setHistory] = useState<PrinterHistoryJob[]>([]), [loading, setLoading] = useState(true), [error, setError] = useState(''), [version, refresh] = useState(0);
+  const forceRefresh = useRef(false);
+  useEffect(() => {
+    const abort = new AbortController();
+    setError('');
+    setLoading(true);
+    if (!online) {
+      setLoading(false);
+      return () => abort.abort();
+    }
+    const bypassCache = forceRefresh.current;
+    forceRefresh.current = false;
+    const cached = printerHistoryCache.get(printer);
+    if (!bypassCache && cached && cached.printing === printing && Date.now() - cached.savedAt < PRINTER_HISTORY_CACHE_MS) {
+      setHistory(cached.history);
+      setLoading(false);
+      return () => abort.abort();
+    }
+    void fetch(appUrl(`/api/printer-connections/${encodeURIComponent(printer)}/history`), { signal: abort.signal }).then(async (r) => {
+      if (!r.ok) throw await responseError(r);
+      const body = await r.json() as { history: PrinterHistoryJob[] };
+      if (!abort.signal.aborted) {
+        printerHistoryCache.set(printer, { history: body.history, savedAt: Date.now(), printing });
+        setHistory(body.history);
+        setError('');
+        setLoading(false);
+      }
+    }).catch((e: unknown) => {
+      if (!abort.signal.aborted) { setError(e instanceof Error ? e.message : 'Couldn\'t load printer history'); setLoading(false); }
+    });
+    return () => abort.abort();
+  }, [online, printer, printing, version]);
+  return <Card title="Printer history" action={<button type="button" className="link" disabled={!online || loading} onClick={() => { forceRefresh.current = true; refresh((n) => n + 1); }}>Refresh</button>}>
+    {!online && <p className="device-muted">Connect to the printer to view its history.</p>}
+    {loading && online && <p role="status" aria-busy="true">Loading printer history…</p>}
+    {error && <p role="status" className="device-error">{error}</p>}
+    {!loading && !error && online && !history.length && <p className="device-muted">No printer history available.</p>}
+    {!loading && !error && online && history.length > 0 && <ol className="device-history">
+      {history.slice(0, 20).map((job) => <li key={job.id}>
+        <strong title={job.filename}>{jobName(job.filename)}</strong>
+        {job.started_at && <time dateTime={job.started_at}>{when(job.started_at)}</time>}
+        {job.duration_s != null && job.duration_s > 0 && <span>{preciseDuration(job.duration_s)}</span>}
+      </li>)}
+    </ol>}
+  </Card>;
+}
+
 function AllJobs({ runningId, version, collapse }: { runningId?: string; version: string; collapse(): void }) {
   const [pages, setPages] = useState<{ sends: History[]; total: number }>({ sends: [], total: 0 }), [count, setCount] = useState(HISTORY_PAGE), [error, setError] = useState('');
   useEffect(() => {
@@ -234,6 +286,7 @@ function DevicePanel({ connection, model, cover, status, live, hidden }: { conne
           {light != null && <ControlRow label={lightLabel}>{(id) => <><Check aria-labelledby={id} checked={light} disabled={offline} onCheckedChange={(on) => lightCtl.commit(on ? 1 : 0)} /><ControlError error={lightCtl.error} /></>}</ControlRow>}
         </Card>}
         {!!status?.messages?.length && <Card title={`Printer messages (${status.messages.length})`} className="device-messages"><ul>{status.messages.map((message, i) => <li key={`${message.code}:${i}`}><p>{message.message || message.code}</p>{message.message && <span>{message.code}</span>}</li>)}</ul></Card>}
+        {creality && <CrealityPrinterHistory printer={connection.printer} online={!offline} printing={active} />}
       </div>
       {historySkeleton}
       {historyLoaded && (history.length > 0 || historyError) && <Card title={allJobs ? 'All jobs' : 'Recent jobs'} className="device-recent">{historyError && <p role="status" className="device-error">{historyError}</p>}
