@@ -96,7 +96,7 @@ func apiOperations() []apiOperation {
 			Action string `json:"action" doc:"pause, resume or stop"`
 		}{}, object{}, ""},
 		{"post", "/printer-connections/{printer}/device", "deviceControl", struct {
-			Control  string `json:"control" doc:"nozzle, bed, chamber, fan, speed (1-4) or light (0/1)"`
+			Control  string `json:"control" doc:"nozzle, bed, chamber, fan, speed (Bambu mode 1-4 or Creality percent 10-200) or light (0/1)"`
 			Fan      string `json:"fan,omitempty"`
 			Extruder *int   `json:"extruder,omitempty"`
 			Value    *int   `json:"value"`

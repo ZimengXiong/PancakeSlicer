@@ -23,6 +23,7 @@ type PrinterStatus struct {
 	Job            *deviceJob         `json:"job,omitempty"`
 	StartedAt      *time.Time         `json:"started_at,omitempty"`
 	SpeedMode      *int               `json:"speed_mode,omitempty"`
+	SpeedPercent   *int               `json:"speed_percent,omitempty"`
 	Light          *bool              `json:"light,omitempty"`
 	Messages       []PrinterMessage   `json:"messages,omitempty"`
 	Printer        string             `json:"printer"`

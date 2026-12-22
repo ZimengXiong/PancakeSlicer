@@ -228,7 +228,7 @@ func mcpTools() []mcpTool {
 			"job_id":      str("Finished slice job ID."),
 			"output_path": str("Destination file path on disk."),
 		}, "job_id", "output_path")},
-		{Name: "printer_status", Description: "Read live status, temperatures, AMS trays, and print progress for a saved printer.", InputSchema: obj(map[string]any{"printer": str("Saved printer ID or name.")}, "printer")},
+		{Name: "printer_status", Description: "Read live status, temperatures, print speed, AMS trays, and print progress for a saved printer.", InputSchema: obj(map[string]any{"printer": str("Saved printer ID or name.")}, "printer")},
 		{Name: "send_job", Description: "Send a finished slice job (job_id) or local .gcode / .gcode.3mf file (file_path) to a saved printer. Requires confirm=true.", InputSchema: obj(map[string]any{
 			"job_id":    str("Finished slice job ID (mutually exclusive with file_path)."),
 			"file_path": str("Local .gcode or .gcode.3mf file path to upload (mutually exclusive with job_id)."),
@@ -241,7 +241,7 @@ func mcpTools() []mcpTool {
 			"action":  map[string]any{"type": "string", "enum": []string{"pause", "resume", "stop"}},
 			"confirm": boo("Must be true to control the printer."),
 		}, "printer", "action", "confirm")},
-		{Name: "printer_device", Description: "Control printer light, temperature targets, fan, or speed.", InputSchema: obj(map[string]any{
+		{Name: "printer_device", Description: "Control printer light, temperature targets, fan, or speed. For Creality LAN printers, speed is a percentage from 10 to 200; Bambu LAN speed uses modes 1 to 4.", InputSchema: obj(map[string]any{
 			"printer":  str("Saved printer ID or name."),
 			"target":   map[string]any{"type": "string", "enum": []string{"light", "nozzle", "bed", "chamber", "fan", "speed"}},
 			"value":    map[string]any{"description": "Target value (number or on/off/true/false)."},

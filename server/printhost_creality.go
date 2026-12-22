@@ -314,6 +314,7 @@ type crealityPacket struct {
 	BoxTemp          *crealityFloat `json:"boxTemp"`
 	TargetBoxTemp    *crealityFloat `json:"targetBoxTemp"`
 	PrintProgress    *crealityFloat `json:"printProgress"`
+	CurFeedratePct   *crealityInt   `json:"curFeedratePct"`
 	PrintJobTime     *crealityInt   `json:"printJobTime"`
 	PrintLeftTime    *crealityInt   `json:"printLeftTime"`
 	Layer            *crealityInt   `json:"layer"`
@@ -328,27 +329,29 @@ type crealityPacket struct {
 }
 
 type crealityState struct {
-	state            int
-	hasNozzle        bool
-	nozzle           float64
-	targetNozzle     float64
-	hasBed           bool
-	bed              float64
-	targetBed        float64
-	hasBox           bool
-	box              float64
-	targetBox        float64
-	hasProgress      bool
-	progress         float64
-	jobTime          int
-	leftTime         int
-	layer            int
-	totalLayer       int
-	fileName         string
-	hasLight         bool
-	light            bool
-	model            string
-	errCode          int
+	state        int
+	hasNozzle    bool
+	nozzle       float64
+	targetNozzle float64
+	hasBed       bool
+	bed          float64
+	targetBed    float64
+	hasBox       bool
+	box          float64
+	targetBox    float64
+	hasSpeed     bool
+	speedPercent int
+	hasProgress  bool
+	progress     float64
+	jobTime      int
+	leftTime     int
+	layer        int
+	totalLayer   int
+	fileName     string
+	hasLight     bool
+	light        bool
+	model        string
+	errCode      int
 }
 
 func (s *crealityState) apply(p crealityPacket) bool {
@@ -384,6 +387,11 @@ func (s *crealityState) apply(p crealityPacket) bool {
 	}
 	if p.TargetBoxTemp != nil {
 		s.targetBox = float64(*p.TargetBoxTemp)
+		changed = true
+	}
+	if p.CurFeedratePct != nil {
+		s.speedPercent = int(*p.CurFeedratePct)
+		s.hasSpeed = true
 		changed = true
 	}
 	if p.PrintProgress != nil {
@@ -455,6 +463,9 @@ func (s *crealityState) status() PrinterStatus {
 	}
 	if s.hasLight {
 		st.Light = ptr(s.light)
+	}
+	if s.hasSpeed {
+		st.SpeedPercent = ptr(s.speedPercent)
 	}
 	if st.State == "printing" || st.State == "paused" {
 		if s.fileName != "" {
@@ -626,8 +637,12 @@ func controlCrealityDevice(ctx context.Context, p *PrinterConfig, in bambuContro
 		return crealitySet(ctx, p, map[string]any{"bedTempControl": map[string]any{"num": 0, "val": v}})
 	case in.Control == "light" && (v == 0 || v == 1):
 		return crealitySet(ctx, p, map[string]any{"lightSw": v})
+	case in.Control == "speed" && v >= crealityMinSpeedPercent && v <= crealityMaxSpeedPercent:
+		return crealitySet(ctx, p, map[string]any{"setFeedratePct": v})
 	case in.Control == "nozzle" || in.Control == "bed":
 		return errors.New("That target temperature is outside your printer's supported range.")
+	case in.Control == "speed":
+		return errors.New("Print speed must be between 10% and 200%.")
 	}
-	return errors.New("This printer connection supports nozzle temperature, bed temperature, and light controls.")
+	return errors.New("This printer connection supports nozzle temperature, bed temperature, print speed, and light controls.")
 }

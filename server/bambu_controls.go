@@ -75,6 +75,29 @@ type bambuControlRequest struct {
 	Value    *int   `json:"value"`
 }
 
+const (
+	crealityMinSpeedPercent = 10
+	crealityMaxSpeedPercent = 200
+)
+
+func printerSpeedCommand(kind string, value int) (map[string]any, error) {
+	switch kind {
+	case "bambu-lan":
+		if value < 1 || value > 4 {
+			return nil, errors.New("Speed mode must be between 1 (Silent) and 4 (Ludicrous).")
+		}
+		return map[string]any{"command": "print_speed", "param": fmt.Sprint(value)}, nil
+	case "creality":
+		if value < crealityMinSpeedPercent || value > crealityMaxSpeedPercent {
+			return nil, errors.New("Print speed must be between 10% and 200%.")
+		}
+		// The Creality control host builds its own WebSocket command.
+		return nil, nil
+	default:
+		return nil, errors.New("This printer connection doesn't support changing print speed.")
+	}
+}
+
 func (c *BambuControls) command(in bambuControlRequest) (map[string]any, error) {
 	if c == nil || in.Value == nil {
 		return nil, errors.New("Please provide a valid printer control and a whole-number value.")
@@ -140,11 +163,7 @@ func (s *Server) deviceControl(w http.ResponseWriter, r *http.Request) {
 				err = errors.New("That target temperature is outside your printer's supported range.")
 			}
 		case "speed":
-			if value >= 1 && value <= 4 {
-				command, err = map[string]any{"command": "print_speed", "param": fmt.Sprint(value)}, nil
-			} else {
-				err = errors.New("Speed mode must be between 1 (Silent) and 4 (Ludicrous).")
-			}
+			command, err = printerSpeedCommand(p.Kind, value)
 		case "light":
 			if value == 0 || value == 1 {
 				scope = "system"
