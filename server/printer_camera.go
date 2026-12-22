@@ -171,6 +171,11 @@ func (s *Server) printerCamera(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "no_camera_set_up")
 		return
 	}
+	if camera.Format == "webrtc" {
+		w.Header().Set("Allow", "POST")
+		fail(w, http.StatusMethodNotAllowed, "camera_requires_offer")
+		return
+	}
 	if r.Method == "HEAD" {
 		content := "video/mp4"
 		if camera.Format == "mjpeg" {
@@ -241,6 +246,16 @@ func cameraSources(ctx context.Context, p *PrinterConfig) ([]cameraSource, error
 	add := func(name, format, upstream string) {
 		id := strconv.Itoa(len(out))
 		out = append(out, cameraSource{ID: id, Name: name, Format: format, URL: "/api/printer-connections/" + url.PathEscape(p.Printer) + "/camera/" + id, upstream: upstream})
+	}
+	if p.Kind == "creality" {
+		available, err := crealityCameraAvailable(ctx, p)
+		if err != nil {
+			return nil, err
+		}
+		if available {
+			add("Chamber camera", "webrtc", "")
+		}
+		return out, nil
 	}
 	if p.Kind == "bambu-lan" {
 		format := "mjpeg"

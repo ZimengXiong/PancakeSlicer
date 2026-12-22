@@ -3,8 +3,9 @@ import { useEffect, useRef, useState } from 'react';
 import { responseError } from '../api/access';
 import { Icon } from '../components/Icon';
 import { Glyph } from '../components/Glyph';
+import { WebRTCCamera } from './WebRTCCamera';
 
-export interface Camera { id: string; name: string; format: 'mjpeg' | 'mp4'; url: string }
+export interface Camera { id: string; name: string; format: 'mjpeg' | 'mp4' | 'webrtc'; url: string }
 
 type ManagedMediaSourceCtor = typeof MediaSource;
 
@@ -152,6 +153,7 @@ export function DeviceCamera({ printer, cover, light, lightLabel, cameraLabel, b
         {loading ? <p role="status">Connecting camera…</p>
           : !camera ? <p>No LAN camera set up</p>
           : camera.format === 'mjpeg' ? <img key={`${camera.url}:${attempt}`} src={camera.url} alt="Live printer camera" onLoad={(e) => { const img = e.currentTarget; if (img.naturalWidth && img.naturalHeight) setRatio(img.naturalWidth / img.naturalHeight); }} onError={() => setError('Oops! Couldn\'t connect to the camera—check your printer\'s access code and make sure LAN Liveview is turned on.')} />
+          : camera.format === 'webrtc' ? <WebRTCCamera key={`${camera.url}:${attempt}`} url={camera.url} onError={setError} onRatio={setRatio} />
           : <MP4Camera key={`${camera.url}:${attempt}`} url={camera.url} onError={setError} onRatio={setRatio} />}
       </div><div className="device-camera-toolbar">
         <span className="device-camera-label">{cameraLabel ?? camera?.name ?? 'Camera'}</span>

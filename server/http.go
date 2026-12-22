@@ -143,6 +143,7 @@ func NewServer(c Config, jobs *JobManager, catalog *resolve.Catalog) http.Handle
 	mux.HandleFunc("GET /api/printer-connections/{printer}/camera", s.printerCameras)
 	mux.HandleFunc("GET /api/printer-connections/{printer}/job-thumbnail", s.printerJobThumbnail)
 	mux.HandleFunc("GET /api/printer-connections/{printer}/camera/{camera}", s.printerCamera)
+	mux.HandleFunc("POST /api/printer-connections/{printer}/camera/{camera}", s.printerCameraOffer)
 	mux.HandleFunc("POST /api/printer-connections/test", s.testConnection)
 	mux.HandleFunc("POST /api/printer-connections/discover", s.discoverPrinters)
 	mux.HandleFunc("PUT /api/printer-connections/{printer}", s.putConnection)

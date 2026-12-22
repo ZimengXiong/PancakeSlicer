@@ -103,6 +103,7 @@ func apiOperations() []apiOperation {
 		}{}, object{}, ""},
 		{"get", "/printer-connections/{printer}/camera", "listCameras", nil, object{}, ""},
 		{"get", "/printer-connections/{printer}/camera/{camera}", "cameraStream", nil, nil, "multipart/x-mixed-replace"},
+		{"post", "/printer-connections/{printer}/camera/{camera}", "negotiateCamera", cameraSDP{}, cameraSDP{}, ""},
 		{"get", "/printer-connections/{printer}/job-thumbnail", "jobThumbnail", nil, nil, "image/png"},
 		{"post", "/printer-connections/{printer}/ams", "refreshAMS", nil, object{}, ""},
 		{"post", "/printer-connections/{printer}/files", "sendFile", nil, Transfer{}, "application/octet-stream"},

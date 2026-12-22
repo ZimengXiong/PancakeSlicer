@@ -369,9 +369,11 @@ func routeScope(r *http.Request) string {
 	if r.Method == "POST" && strings.HasPrefix(path, "/api/printer-connections/") {
 		id, action, ok := strings.Cut(strings.TrimPrefix(path, "/api/printer-connections/"), "/")
 		if ok && id != "" {
-			switch action {
-			case "control", "device", "tray", "unload", "ams", "files":
+			switch {
+			case action == "control" || action == "device" || action == "tray" || action == "unload" || action == "ams" || action == "files":
 				return "print"
+			case strings.HasPrefix(action, "camera/"):
+				return "read"
 			}
 		}
 	}
