@@ -321,6 +321,8 @@ type crealityPacket struct {
 	PrintFileName    *string        `json:"printFileName"`
 	LightSw          *crealityInt   `json:"lightSw"`
 	Model            *string        `json:"model"`
+	CFSConnect       *crealityInt   `json:"cfsConnect"`
+	CFS              *crealityCFS   `json:"boxsInfo"`
 	Err              *struct {
 		ErrCode int `json:"errcode"`
 		Key     int `json:"key"`
@@ -328,31 +330,48 @@ type crealityPacket struct {
 }
 
 type crealityState struct {
-	state            int
-	hasNozzle        bool
-	nozzle           float64
-	targetNozzle     float64
-	hasBed           bool
-	bed              float64
-	targetBed        float64
-	hasBox           bool
-	box              float64
-	targetBox        float64
-	hasProgress      bool
-	progress         float64
-	jobTime          int
-	leftTime         int
-	layer            int
-	totalLayer       int
-	fileName         string
-	hasLight         bool
-	light            bool
-	model            string
-	errCode          int
+	state        int
+	hasNozzle    bool
+	nozzle       float64
+	targetNozzle float64
+	hasBed       bool
+	bed          float64
+	targetBed    float64
+	hasBox       bool
+	box          float64
+	targetBox    float64
+	hasProgress  bool
+	progress     float64
+	jobTime      int
+	leftTime     int
+	layer        int
+	totalLayer   int
+	fileName     string
+	hasLight     bool
+	light        bool
+	model        string
+	errCode      int
+	cfsSlots     int
 }
 
 func (s *crealityState) apply(p crealityPacket) bool {
 	changed := false
+	slots := s.cfsSlots
+	if p.CFS != nil && p.CFS.Boxes != nil {
+		slots = p.CFS.slotCapacity()
+	}
+	if p.CFSConnect != nil {
+		switch *p.CFSConnect {
+		case 0:
+			slots = 0
+		case 1:
+			slots = max(slots, crealitySlotsPerBox)
+		}
+	}
+	if slots != s.cfsSlots {
+		s.cfsSlots = slots
+		changed = true
+	}
 	if p.State != nil {
 		s.state = int(*p.State)
 		changed = true
@@ -429,7 +448,7 @@ func (s *crealityState) apply(p crealityPacket) bool {
 
 func (s *crealityState) status() PrinterStatus {
 	round := func(v float64) float64 { return math.Round(v*10) / 10 }
-	st := PrinterStatus{Online: true, State: "idle"}
+	st := PrinterStatus{Online: true, State: "idle", CFSSlots: s.cfsSlots}
 	switch s.state {
 	case 0, 4:
 		st.State = "idle"
@@ -539,6 +558,7 @@ func pollCreality(ctx context.Context, p *PrinterConfig, publish func(PrinterSta
 	}
 	defer ws.close()
 	var state crealityState
+	cfsRequested := false
 	for {
 		select {
 		case <-poke:
@@ -553,8 +573,18 @@ func pollCreality(ctx context.Context, p *PrinterConfig, publish func(PrinterSta
 			return netError(err, "the printer")
 		}
 		var pkt crealityPacket
-		if json.Unmarshal(raw, &pkt) == nil && state.apply(pkt) {
-			publish(state.status())
+		if json.Unmarshal(raw, &pkt) == nil {
+			if pkt.CFSConnect != nil {
+				if *pkt.CFSConnect == 1 && !cfsRequested {
+					cfsRequested = true
+					_ = ws.requestCFS()
+				} else if *pkt.CFSConnect == 0 {
+					cfsRequested = false
+				}
+			}
+			if state.apply(pkt) {
+				publish(state.status())
+			}
 		}
 	}
 }

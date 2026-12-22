@@ -120,6 +120,8 @@ var failureTexts = map[string]failureText{
 	"calib_params_must_key":                {Text: "calib_params must be key=value pairs separated by commas"},
 	"calibration_takes_no_files":           {Text: "a calibration takes no files, plate or project output"},
 	"camera_unavailable_check_camera":      {Text: "Camera unavailable—check your camera settings, access code, and LAN Liveview toggle on the printer."},
+	"checking_cfs_too_frequently":          {Text: "Checking CFS too frequently. Wait a few seconds and try again."},
+	"cfs_slots_timeout":                    {Text: "The printer didn't report its CFS slots in time."},
 	"checking_ams_too_frequently":          {Text: "Checking AMS too frequently—wait a few seconds and try again."},
 	"controls_internal":                    {Text: "%s"},
 	"couldnt_compress_output_file":         {Text: "Couldn't compress the output file: %s"},
