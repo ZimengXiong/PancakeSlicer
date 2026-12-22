@@ -203,9 +203,6 @@ func (p *PrinterConfig) validate(resources string) error {
 		if p.Auth == "digest" && p.Username == "" {
 			return errors.New("HTTP Digest login requires a username.")
 		}
-		if p.Storage == "" {
-			p.Storage = "usb"
-		}
 	} else if p.Auth != "" || p.Username != "" || p.Storage != "" {
 		return errors.New("Auth mode, username, and storage settings only apply to PrusaLink printers.")
 	}

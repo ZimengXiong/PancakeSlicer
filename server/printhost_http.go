@@ -37,11 +37,17 @@ func sendHTTP(ctx context.Context, u *upload) (string, error) {
 			return "", err
 		}
 	}
+	storage := p.Storage
+	if p.Kind == "prusalink" && storage == "" {
+		if storage, err = prusaLinkStorage(ctx, h, base); err != nil {
+			return "", err
+		}
+	}
 	build := func() (*http.Request, error) {
 		body := progressReader{io.NewSectionReader(u.file, 0, u.size), u.progress}
 		switch p.Kind {
 		case "prusalink":
-			req, err := http.NewRequestWithContext(ctx, "PUT", base.JoinPath("api/v1/files", p.Storage, u.filename).String(), body)
+			req, err := http.NewRequestWithContext(ctx, "PUT", base.JoinPath("api/v1/files", storage, u.filename).String(), body)
 			if err != nil {
 				return nil, err
 			}
@@ -106,6 +112,39 @@ func sendHTTP(ctx context.Context, u *upload) (string, error) {
 		return "Uploaded " + u.filename + " to " + p.Name + " and started printing.", nil
 	}
 	return "Uploaded " + u.filename + " to " + p.Name + ".", nil
+}
+
+func prusaLinkStorage(ctx context.Context, h *hostSession, base *url.URL) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	var reply struct {
+		Storages []struct {
+			Path      string `json:"path"`
+			Available bool   `json:"available"`
+			ReadOnly  bool   `json:"read_only"`
+		} `json:"storage_list"`
+	}
+	code, err := h.call(ctx, "GET", base.JoinPath("api/v1/storage").String(), nil, &reply)
+	if code == 404 {
+		return "usb", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	fallback := ""
+	for _, s := range reply.Storages {
+		name := strings.Trim(s.Path, "/")
+		if name == "" || s.ReadOnly {
+			continue
+		}
+		if s.Available {
+			return name, nil
+		}
+		if fallback == "" {
+			fallback = name
+		}
+	}
+	return cmpOr(fallback, "usb"), nil
 }
 
 func credentialsRejected(*PrinterConfig) error {
