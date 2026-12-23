@@ -258,6 +258,16 @@ func cameraSources(ctx context.Context, p *PrinterConfig) ([]cameraSource, error
 		add("Chamber camera", format, "")
 		return out, nil
 	}
+	if p.Kind == "anycubic" {
+		u, err := anycubicCameraStreamURL(ctx, p)
+		if err != nil {
+			return nil, err
+		}
+		if u != nil {
+			add("Chamber camera", "mp4", u.String())
+		}
+		return out, nil
+	}
 	if p.Kind != "moonraker" && p.Kind != "octoprint" {
 		return out, nil
 	}
@@ -324,6 +334,9 @@ func cameraSources(ctx context.Context, p *PrinterConfig) ([]cameraSource, error
 	return out, nil
 }
 func runCamera(ctx context.Context, p *PrinterConfig, camera cameraSource, emit func([]byte, bool)) error {
+	if p.Kind == "anycubic" {
+		return anycubicCamera(ctx, p, camera, emit)
+	}
 	if p.Kind == "bambu-lan" {
 		secret, err := p.secret()
 		if err != nil {

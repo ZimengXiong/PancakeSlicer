@@ -70,6 +70,8 @@ ExPolygons apply_paint(const PrintObject &object, size_t layer_id, const ExPolyg
     }
     ExPolygons allowed = cache.has_enforce ? intersection_ex(domain, it->second.enforce) :
                          it->second.restrict_auto ? intersection_ex(domain, it->second.auto_domain) : domain;
+    if (cache.block.empty())
+        return allowed;
     return diff_ex(allowed, it->second.block);
 }
 }

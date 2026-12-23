@@ -1068,6 +1068,7 @@ PrintObject::find_nonplanar_surfaces()
     }
 
     m_nonplanar_surfaces.clear();
+    clear_curved_detect_cache();
     m_curved_upward_area = 0.;
     CurvedSurfaceRejections rejections;
 

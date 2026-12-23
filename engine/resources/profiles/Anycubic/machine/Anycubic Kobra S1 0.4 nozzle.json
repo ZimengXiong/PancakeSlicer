@@ -5,6 +5,7 @@
 	"from": "system",
 	"setting_id": "IfuZplbodKgggoSZ",
 	"instantiation": "true",
+	"nonplanar_head": "anycubic-kobra-s1",
 	"printer_technology": "FFF",
 	"printer_settings_id": "Anycubic Kobra S1 0.4 nozzle",
 	"printer_model": "Anycubic Kobra S1",

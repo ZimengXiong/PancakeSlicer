@@ -88,7 +88,7 @@ func discover(ctx context.Context, policy *hostPolicy, env discoveryEnv) ([]Disc
 	}
 	note := func(text string) { mu.Lock(); notes = append(notes, text); mu.Unlock() }
 	var wg sync.WaitGroup
-	for _, run := range []func(context.Context, func(DiscoveredPrinter, netip.Addr), func(string), discoveryEnv){discoverBambu, discoverMDNS, probeLocal} {
+	for _, run := range []func(context.Context, func(DiscoveredPrinter, netip.Addr), func(string), discoveryEnv){discoverBambu, discoverAnycubic, discoverMDNS, probeLocal} {
 		wg.Add(1)
 		go func() { defer wg.Done(); run(ctx, add, note, env) }()
 	}
@@ -163,6 +163,34 @@ func discoverBambu(ctx context.Context, add func(DiscoveredPrinter, netip.Addr),
 		conns = append(conns, c)
 	}
 	readAll(ctx, conns, parse)
+}
+
+func discoverAnycubic(ctx context.Context, add func(DiscoveredPrinter, netip.Addr), note func(string), _ discoveryEnv) {
+	search := "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: ssdp:all\r\n\r\n"
+	c, err := net.ListenPacket("udp4", ":0")
+	if err != nil {
+		return
+	}
+	addr, err := net.ResolveUDPAddr("udp4", "239.255.255.250:1900")
+	if err != nil {
+		c.Close()
+		return
+	}
+	c.WriteTo([]byte(search), addr)
+	seen := map[string]bool{}
+	readAll(ctx, []net.PacketConn{c}, func(packet []byte, from netip.Addr) {
+		text := string(packet)
+		if !strings.Contains(text, "18910/info") && !strings.Contains(strings.ToLower(text), "ac:3dprinter") {
+			return
+		}
+		if seen[from.String()] {
+			return
+		}
+		seen[from.String()] = true
+		if serial, model, ok := anycubicProbe(ctx, from.String()); ok {
+			add(DiscoveredPrinter{Kind: "anycubic", Host: from.String(), Serial: serial, Model: model, Name: model, Source: "ssdp"}, from)
+		}
+	})
 }
 
 func readAll(ctx context.Context, conns []net.PacketConn, handle func([]byte, netip.Addr)) {
@@ -378,6 +406,7 @@ func probeLocal(ctx context.Context, add func(DiscoveredPrinter, netip.Addr), no
 			defer wg.Done()
 			for ip := range work {
 				probeOne(ctx, ip, add)
+				probeAnycubic(ctx, ip, add)
 				probeBambu(ctx, ip, roots, models, add)
 			}
 		}()
@@ -390,6 +419,14 @@ func probeLocal(ctx context.Context, add func(DiscoveredPrinter, netip.Addr), no
 	}
 	close(work)
 	wg.Wait()
+}
+
+func probeAnycubic(ctx context.Context, ip netip.Addr, add func(DiscoveredPrinter, netip.Addr)) {
+	serial, model, ok := anycubicProbe(ctx, ip.String())
+	if !ok {
+		return
+	}
+	add(DiscoveredPrinter{Kind: "anycubic", Host: ip.String(), Serial: serial, Model: model, Name: model, Source: "probe"}, ip)
 }
 
 func probeBambu(ctx context.Context, ip netip.Addr, roots *x509.CertPool, models map[string][2]string, add func(DiscoveredPrinter, netip.Addr)) {

@@ -72,6 +72,7 @@ struct NonplanarDeferral;
 struct NonplanarPlanMemo;
 struct NonplanarClearanceModel;
 class CurvedTopsAccessError;
+struct CurvedTopsFailure { std::string message; std::vector<int> surfaces; };
 class SupportLayer;
 class TreeSupportData;
 class SupportNeighborFootprints;
@@ -308,6 +309,17 @@ private:
     size_t                                      m_ref_cnt{ 0 };
 };
 
+struct CurvedDetectOp
+{
+    int        region_id = 0;
+    size_t     source_layer_id = 0;
+    size_t     home_layer_id = 0;
+    int        surface_id = -1;
+    int        surface_type = 0;
+    float      distance_to_top = 0.f;
+    ExPolygons polygons;
+};
+
 class PrintObject : public PrintObjectBaseWithState<Print, PrintObjectStep, posCount>
 {
 private:
@@ -370,6 +382,8 @@ public:
     NonplanarMode      requested_nonplanar_mode() const { return m_requested_nonplanar_mode; }
     const Nonplanar::RepairHints*     nonplanar_repair() const { return m_nonplanar_repair.get(); }
     const NonplanarDeferral*          wide_tops_plan(size_t &fingerprint) const { fingerprint = m_wide_plan_fingerprint; return m_wide_plan.get(); }
+    const CurvedTopsFailure*          wide_tops_failure() const { return m_wide_plan_failure.get(); }
+    void                              clear_curved_detect_cache() { m_curved_detect_ops.clear(); m_curved_detect_cache_valid = false; }
     static const std::unordered_set<std::string>& gcode_only_options();
     Nonplanar::OneShotState&          oneshot_state();
     const Nonplanar::OneShotState*    oneshot_state() const { return m_oneshot.get(); }
@@ -615,6 +629,7 @@ private:
     std::shared_ptr<Nonplanar::RepairHints>     m_nonplanar_repair;
     std::shared_ptr<const NonplanarDeferral>    m_wide_plan;
     size_t                                      m_wide_plan_fingerprint = 0;
+    std::shared_ptr<const CurvedTopsFailure>    m_wide_plan_failure;
     mutable std::shared_ptr<const NonplanarPlanMemo> m_tops_plan_memo;
     std::string                                 m_stage_cache_key;
     std::shared_ptr<Nonplanar::OneShotState>    m_oneshot;
@@ -625,10 +640,13 @@ private:
     std::string                                        m_native_summary;
 
     bool                    				m_typed_slices = false;
+    std::vector<CurvedDetectOp>            m_curved_detect_ops;
+    bool                                   m_curved_detect_cache_valid = false;
     NonplanarSurfaces                       m_nonplanar_surfaces;
     std::set<int>                          m_curved_planar_surfaces;
     std::vector<CurvedSurfaceDrop>         m_curved_dropped;
     void                                   drop_curved_planar_surfaces();
+    bool                                   replay_nonplanar_detection();
     bool                                   m_sublayer_walls_active = false;
     bool                                   m_curved_fallback_zaa = false;
     bool                                   m_curved_fallback_off = false;

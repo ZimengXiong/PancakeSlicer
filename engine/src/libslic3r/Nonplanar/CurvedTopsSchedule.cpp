@@ -850,6 +850,15 @@ NonplanarDeferral plan_nonplanar_deferral(const PrintObject &object, const Nonpl
     std::vector<char> dependents_known;
     std::vector<std::string> conflicts;
     int conflict_a = -1, conflict_b = -1;
+    std::vector<int> conflict_surfaces;
+    auto note_conflict_surface = [&](int sample) {
+        if (sample < 0)
+            return;
+        const ExtrusionPath &path = *sampled[size_t(all[size_t(sample)].path)].path;
+        if (path.nonplanar_source && path.source_surface_id >= 0 &&
+            std::find(conflict_surfaces.begin(), conflict_surfaces.end(), path.source_surface_id) == conflict_surfaces.end())
+            conflict_surfaces.push_back(path.source_surface_id);
+    };
     using Slot = std::pair<int, int>;
     const Slot before_all {-1, -1}, after_all {std::numeric_limits<int>::max(), std::numeric_limits<int>::max()};
     std::vector<Slot> raw_limit, old_limit;
@@ -1064,6 +1073,11 @@ NonplanarDeferral plan_nonplanar_deferral(const PrintObject &object, const Nonpl
             std::fill(collected_for.begin(), collected_for.end(), -1);
         }
         rebuild_units = false;
+        std::vector<std::pair<Slot, int>> unit_keys;
+        unit_keys.reserve(members.size());
+        for (int v = 0; v < int(members.size()); ++v)
+            unit_keys.emplace_back(Slot{ earliest[size_t(members[size_t(v)].back())], unit_base[size_t(v)] }, v);
+        std::sort(unit_keys.begin(), unit_keys.end());
         auto collect_samples = [&](int u, const std::vector<char> *only, double material_top, const int *first, const int *last, std::vector<int> &out, std::vector<int> &marker) {
             for (const int *t = first; t != last; ++ t) {
                 if (verify_dependents) {
@@ -1131,8 +1145,12 @@ NonplanarDeferral plan_nonplanar_deferral(const PrintObject &object, const Nonpl
             };
             if (only_changed)
                 for (int v : changed_units) pick(v);
-            else
-                for (int v = 0; v < int(members.size()); ++v) pick(v);
+            else {
+                const auto first = std::upper_bound(unit_keys.begin(), unit_keys.end(), from,
+                    [](const Slot &value, const std::pair<Slot, int> &item) { return value < item.first; });
+                for (auto it = first; it != unit_keys.end() && it->first <= to; ++it)
+                    pick(it->second);
+            }
             if (material_top == -std::numeric_limits<double>::max()) return;
             for (int v : out) collected_for[size_t(v)] = u;
             std::fill(collected_for.begin() + members.size(), collected_for.end(), -1);
@@ -1246,7 +1264,7 @@ NonplanarDeferral plan_nonplanar_deferral(const PrintObject &object, const Nonpl
             };
             const double below_margin = std::min(block_dz_min, 0.1 - 1e-6);
             std::vector<int> tried(all.size(), -1);
-            for (size_t T = 0; T < members.size() && conflict_a < 0; ++ T) {
+            for (size_t T = 0; T < members.size(); ++ T) {
                 const int t0 = members[T].front();
                 if (! i_is_conformal(t0))
                     continue;
@@ -1257,13 +1275,14 @@ NonplanarDeferral plan_nonplanar_deferral(const PrintObject &object, const Nonpl
                 for (int t : members[T])
                     top_zmax = std::max(top_zmax, all[size_t(t)].z);
                 const double p_zmax = top_zmax - below_margin + 1e-6;
+                bool blocked = false;
                 for (int t : members[T]) {
-                    if (conflict_a >= 0)
+                    if (blocked)
                         break;
                     throw_if_canceled();
                     const Sample &st = all[size_t(t)];
                     auto candidate = [&](int p) {
-                        if (conflict_a >= 0 || i_is_conformal(p) || tried[size_t(p)] == int(T))
+                        if (blocked || i_is_conformal(p) || tried[size_t(p)] == int(T))
                             return;
                         tried[size_t(p)] = int(T);
                         const int v = unit_of[size_t(p)];
@@ -1281,8 +1300,12 @@ NonplanarDeferral plan_nonplanar_deferral(const PrintObject &object, const Nonpl
                                 back = back || (m != p && unit_of[size_t(m)] == int(T) && rests_on(all[size_t(m)], sp));
                             });
                         if (back) {
-                            conflict_a = t;
-                            conflict_b = p;
+                            if (conflict_a < 0) {
+                                conflict_a = t;
+                                conflict_b = p;
+                            }
+                            blocked = true;
+                            note_conflict_surface(t);
                         }
                     };
                     const double r = reach(t);
@@ -1441,28 +1464,16 @@ NonplanarDeferral plan_nonplanar_deferral(const PrintObject &object, const Nonpl
             const size_t n = cycle.size();
             for (size_t k = 0; k < n && conflicts.size() < 8; ++ k) {
                 const int follower = cycle[k], leader = cycle[(k + 1) % n];
-                for (int t : members[size_t(leader)]) {
-                    bool found = false;
-                    for (int m : members[size_t(follower)]) {
-                        const Sample &st = all[size_t(t)], &sm = all[size_t(m)];
-                        const bool access = blocks(sm, st, true);
-                        const bool rests  = sm.z - st.z > 0.1 && sm.z - st.z < 0.35 &&
-                            std::hypot(sm.x - st.x, sm.y - st.y) < 0.5 * (sm.half_width + st.half_width);
-                        if (access || rests) {
-                            if (conflict_a < 0) {
-                                conflict_a = t;
-                                conflict_b = m;
-                            }
-                            conflicts.emplace_back(describe(sm, i_is_conformal(m) ? "conformal shell" : "planar material") +
-                                (access ? " obstructs the tool at " : " rests on ") +
-                                describe(st, i_is_conformal(t) ? "conformal shell" : "planar material"));
-                            found = true;
-                            break;
-                        }
-                    }
-                    if (found)
-                        break;
+                const int t = members[size_t(leader)].front();
+                const int m = members[size_t(follower)].front();
+                if (conflict_a < 0) {
+                    conflict_a = t;
+                    conflict_b = m;
                 }
+                note_conflict_surface(t);
+                note_conflict_surface(m);
+                conflicts.emplace_back(describe(all[size_t(m)], i_is_conformal(m) ? "conformal shell" : "planar material") +
+                    " precedes " + describe(all[size_t(t)], i_is_conformal(t) ? "conformal shell" : "planar material"));
             }
         }
         if (! progress) {
@@ -1470,6 +1481,8 @@ NonplanarDeferral plan_nonplanar_deferral(const PrintObject &object, const Nonpl
                 conflict_a = members[size_t(cycle[0])].front();
                 conflict_b = members[size_t(cycle[1])].front();
             }
+            for (int c : cycle)
+                note_conflict_surface(members[size_t(c)].front());
             if (conflicts.empty())
             for (int c : cycle)
                 if (conflicts.size() < 8)
@@ -1519,7 +1532,7 @@ NonplanarDeferral plan_nonplanar_deferral(const PrintObject &object, const Nonpl
         char hint[160];
         std::snprintf(hint, sizeof(hint), " Lower \"Maximum nonplanar angle\" to %g° or less and slice again.", nonplanar_suggested_angle(angle));
         message += hint;
-        std::vector<int> surfaces;
+        std::vector<int> surfaces = conflict_surfaces;
         for (int sample : {conflict_a, conflict_b})
             if (sample >= 0) {
                 const ExtrusionPath &path = *sampled[size_t(all[size_t(sample)].path)].path;

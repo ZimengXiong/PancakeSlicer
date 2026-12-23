@@ -282,6 +282,8 @@ func (h *statusHub) run(ctx context.Context, mon *monitor) {
 				err = pollFlashforge(ctx, p, publish, mon.poke)
 			case "creality":
 				err = pollCreality(ctx, p, publish, mon.poke)
+			case "anycubic":
+				err = pollAnycubic(ctx, p, publish, mon.poke)
 			default:
 				err = pollHost(ctx, p, secret, publish, mon.poke)
 			}
@@ -536,6 +538,13 @@ func sendStem(name string) string {
 	return strings.TrimSuffix(strings.TrimSuffix(filepath.Base(name), ".3mf"), ".gcode")
 }
 
+func sendFileMatches(t Transfer, file string) bool {
+	if sendStem(t.Filename) == sendStem(file) {
+		return true
+	}
+	return t.Kind == "anycubic" && sendStem(anycubicSafeFilename(t.Filename)) == sendStem(file)
+}
+
 func (h *sendHistory) confirmStarted(st PrinterStatus) bool {
 	if h == nil || !st.Online || (st.State != "printing" && st.State != "busy" && st.State != "paused") || st.File == "" {
 		return false
@@ -547,7 +556,7 @@ func (h *sendHistory) confirmStarted(st PrinterStatus) bool {
 		if t.Printer != st.Printer || !t.Start {
 			continue
 		}
-		if t.Outcome != "unconfirmed" || st.At.Before(t.Started) || sendStem(t.Filename) != sendStem(st.File) {
+		if t.Outcome != "unconfirmed" || st.At.Before(t.Started) || !sendFileMatches(*t, st.File) {
 			return false
 		}
 		t.Outcome, t.Message = "printing", "Printing started; confirmed by the printer."
@@ -573,7 +582,7 @@ func (h *sendHistory) recordEnd(st PrinterStatus) bool {
 		if t.Printer != st.Printer || !t.Start {
 			continue
 		}
-		if t.Outcome != "printing" || t.JobEnd != "" || st.At.Before(t.Started) || sendStem(t.Filename) != sendStem(st.File) {
+		if t.Outcome != "printing" || t.JobEnd != "" || st.At.Before(t.Started) || !sendFileMatches(*t, st.File) {
 			return false
 		}
 		if running || !t.Running {

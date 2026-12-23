@@ -87,10 +87,10 @@ public:
     void    project_nonplanar_extrusion(ExtrusionEntityCollection* collection, const NonplanarProjectionIndex& index);
     void    project_nonplanar_surfaces();
     std::vector<ExtrusionPath> project_nonplanar_path(const ExtrusionPath& path, const NonplanarProjectionIndex& index);
-    void    remove_nonplanar_slices(SurfaceCollection topNonplanar);
+    void    remove_nonplanar_slices(const SurfaceCollection &topNonplanar, std::vector<BoundingBox> *surface_boxes = nullptr);
     void    clear_nonplanar_surfaces();
     void    merge_nonplanar_shell_slices();
-    void    append_top_nonplanar_slices(SurfaceCollection topNonplanar);
+    void    append_top_nonplanar_slices(const SurfaceCollection &topNonplanar, std::vector<BoundingBox> *surface_boxes = nullptr);
     void    process_external_surfaces(const Layer *lower_layer, const Polygons *lower_layer_covered);
     double  infill_area_threshold() const;
     void    trim_surfaces(const Polygons &trimming_polygons);

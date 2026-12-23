@@ -437,15 +437,67 @@ size_t Layer::get_extruder_id(unsigned int filament_id) const
 }
 
 void
-LayerRegion::remove_nonplanar_slices(SurfaceCollection topNonplanar) {
-    Surfaces planar;
-    Surfaces kept_nonplanar;
-    for (const Surface &s : this->slices.surfaces)
-        (s.is_nonplanar() ? kept_nonplanar : planar).push_back(s);
-
-    this->slices.clear();
-    this->slices.append(diff_ex(union_ex(planar), to_polygons(topNonplanar.surfaces), ApplySafetyOffset::No), stInternal);
-    this->slices.append(std::move(kept_nonplanar));
+LayerRegion::remove_nonplanar_slices(const SurfaceCollection &topNonplanar, std::vector<BoundingBox> *surface_boxes) {
+    BoundingBox remove_box;
+    for (const Surface &surface : topNonplanar.surfaces)
+        remove_box.merge(get_extents(surface.expolygon));
+    std::vector<size_t> planar_untouched, kept_nonplanar;
+    std::vector<BoundingBox> planar_boxes, kept_boxes, new_boxes;
+    planar_untouched.reserve(this->slices.surfaces.size());
+    kept_nonplanar.reserve(this->slices.surfaces.size());
+    if (surface_boxes) {
+        planar_boxes.reserve(surface_boxes->size());
+        kept_boxes.reserve(surface_boxes->size());
+    }
+    SurfacesPtr nearby;
+    nearby.reserve(this->slices.surfaces.size());
+    for (size_t i = 0; i < this->slices.surfaces.size(); ++i) {
+        Surface &s = this->slices.surfaces[i];
+        if (s.is_nonplanar()) {
+            if (surface_boxes && i < surface_boxes->size())
+                kept_boxes.push_back((*surface_boxes)[i]);
+            kept_nonplanar.push_back(i);
+            continue;
+        }
+        const BoundingBox box = surface_boxes && i < surface_boxes->size() ? (*surface_boxes)[i] : get_extents(s.expolygon);
+        if (!remove_box.overlap(box)) {
+            if (surface_boxes && i < surface_boxes->size())
+                planar_boxes.push_back((*surface_boxes)[i]);
+            planar_untouched.push_back(i);
+            continue;
+        }
+        nearby.push_back(&s);
+    }
+    ExPolygons remaining;
+    if (!nearby.empty())
+        remaining = diff_ex(nearby, to_polygons(topNonplanar.surfaces), ApplySafetyOffset::No);
+    if (surface_boxes) {
+        new_boxes = std::move(planar_boxes);
+        for (const ExPolygon &expolygon : remaining)
+            new_boxes.push_back(get_extents(expolygon));
+    }
+    Surfaces out;
+    out.reserve(planar_untouched.size() + remaining.size() + kept_nonplanar.size());
+    for (size_t i : planar_untouched) {
+        out.push_back(std::move(this->slices.surfaces[i]));
+        Surface &moved = out.back();
+        moved.surface_type = stInternal;
+        moved.thickness = -1;
+        moved.thickness_layers = 1;
+        moved.bridge_angle = -1;
+        moved.extra_perimeters = 0;
+        moved.distance_to_top = -1;
+        moved.source_layer_id = size_t(-1);
+        moved.source_surface_id = -1;
+    }
+    surfaces_append(out, std::move(remaining), stInternal);
+    for (size_t i : kept_nonplanar)
+        out.push_back(std::move(this->slices.surfaces[i]));
+    if (surface_boxes) {
+        new_boxes.insert(new_boxes.end(), kept_boxes.begin(), kept_boxes.end());
+        *surface_boxes = std::move(new_boxes);
+    }
+    this->slices.surfaces = std::move(out);
 }
 
 void
@@ -486,8 +538,11 @@ LayerRegion::clear_nonplanar_surfaces() {
 }
 
 void
-LayerRegion::append_top_nonplanar_slices(SurfaceCollection topNonplanar) {
-    this->slices.append(std::move(topNonplanar));
+LayerRegion::append_top_nonplanar_slices(const SurfaceCollection &topNonplanar, std::vector<BoundingBox> *surface_boxes) {
+    if (surface_boxes)
+        for (const Surface &surface : topNonplanar.surfaces)
+            surface_boxes->push_back(get_extents(surface.expolygon));
+    this->slices.append(topNonplanar);
 }
 
 BoundingBox get_extents(const LayerRegion &layer_region)

@@ -81,6 +81,7 @@
 #include "Nonplanar/StageCache.hpp"
 #include "Nonplanar/CurvedTopsAccess.hpp"
 #include "Nonplanar/CurvedTopsSchedule.hpp"
+#include "Nonplanar/CurvedTopsScaffold.hpp"
 #include "GCode/ClearanceVerifier.hpp"
 #include "Nonplanar/HeadEnvelope.hpp"
 #include "Nonplanar/Report.hpp"
@@ -560,6 +561,7 @@ bool Print::invalidate_state_by_config_options(const ConfigOptionResolver & , co
                 object->m_curved_fallback_zaa) {
                 object->m_nonplanar_repair.reset();
                 object->m_curved_planar_surfaces.clear();
+                object->clear_curved_detect_cache();
                 object->m_curved_fallback_off = object->m_curved_fallback_zaa = false;
                 invalidated |= object->invalidate_step(posSlice);
             }
@@ -3534,6 +3536,7 @@ bool Print::drop_unreachable_curved_tops(const CurvedTopsAccessError &error, std
         if (surfaces.empty())
             for (const NonplanarSurface &surface : object->m_nonplanar_surfaces)
                 surfaces.push_back(surface.stable_id);
+        bool object_changed = false;
         for (int surface : surfaces)
             if (object->m_curved_planar_surfaces.insert(surface).second) {
                 const std::string warning = object->model_object()->name + ": curved top surface " +
@@ -3541,10 +3544,18 @@ bool Print::drop_unreachable_curved_tops(const CurvedTopsAccessError &error, std
                 warnings[object->id().id].push_back(warning);
                 BOOST_LOG_TRIVIAL(warning) << warning;
                 changed = true;
+                object_changed = true;
             }
-        if (changed) {
+        if (object_changed) {
             object->drop_curved_planar_surfaces();
-            object->invalidate_step(posPerimeters);
+            const auto scaffold = object->m_nonplanar_repair ? object->m_nonplanar_repair->curved_scaffold : nullptr;
+            if (scaffold && scaffold->owner == object && !scaffold->regions.empty() &&
+                !object->need_z_contouring() && !m_pipeline_plugin_active) {
+                scaffold->restore();
+                object->invalidate_steps({ posNonplanarProjection, posNonplanar, posContouring });
+                this->invalidate_step(psGCodeExport);
+            } else
+                object->invalidate_step(posPerimeters);
         }
     }
     return changed;

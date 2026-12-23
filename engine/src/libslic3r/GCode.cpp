@@ -8,6 +8,7 @@
 #include "GCode/GCodeProcessor.hpp"
 #include "GCode/ConformalEmit.hpp"
 #include "GCode/ClearanceRepair.hpp"
+#include "Nonplanar/CurvedTopsAccess.hpp"
 #include "Nonplanar/NativePrint.hpp"
 #include "Nonplanar/CurvedTopsOrder.hpp"
 #include "Nonplanar/CurvedTopsSurface.hpp"
@@ -3321,6 +3322,9 @@ void GCode::_do_export(Print& print, GCodeOutputStream &file, ThumbnailsGenerato
                 BOOST_LOG_TRIVIAL(warning) << "Nonplanar deposition order: the paths changed after the wide-cap plan; planning again";
                 planned = nullptr;
             }
+            if (planned == nullptr)
+                if (const CurvedTopsFailure *failure = object->wide_tops_failure())
+                    throw CurvedTopsAccessError(failure->message, object->id().id, failure->surfaces);
             m_nonplanar_deferral.emplace(object, planned != nullptr ? *planned : plan_nonplanar_deferral_reusing(*object, m_nonplanar_clearance, paths));
         }
     this->queue_advanced_conformal(print);

@@ -1,6 +1,6 @@
 {
 	"name": "Anycubic",
-	"version": "02.04.00.13",
+	"version": "02.04.00.14",
 	"force_update": "0",
 	"description": "Anycubic configurations",
 	"machine_model_list": [
@@ -557,6 +557,10 @@
 		{
 			"name": "0.20mm Smoothest tops @Anycubic Kobra 3 V2 0.4 nozzle",
 			"sub_path": "process/0.20mm Smoothest tops @Anycubic Kobra 3 V2 0.4 nozzle.json"
+		},
+		{
+			"name": "0.20mm Smoothest tops @Anycubic Kobra S1 0.4 nozzle",
+			"sub_path": "process/0.20mm Smoothest tops @Anycubic Kobra S1 0.4 nozzle.json"
 		},
 		{
 			"name": "0.20mm Smoothest tops @Anycubic Kobra2",

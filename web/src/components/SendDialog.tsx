@@ -5,9 +5,10 @@ import { preprintWarnings } from '../multinozzle/preprint';
 import { trayCode, type SendFilament } from '../multinozzle/ams';
 import { valueAt } from '../multinozzle/config';
 import { nozzleCount } from '../profiles/view';
-import { useEffect, useMemo, useReducer, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useReducer, useState, type ReactNode } from 'react';
 import { SlotChip } from './SlotChip';
 import { Skeleton } from './Skeleton';
+import { NumberBox } from './Field';
 import { printerModel } from '../printers/capabilities';
 import { Check } from './Check';
 import { confirmDialog } from './Ask';
@@ -31,6 +32,24 @@ import { slotFilaments } from '../profiles/slots';
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const errorText = (e: unknown) => sentence(e instanceof Error ? e.message : String(e));
 const setupName = (id: string) => profileInfo(getState(), 'machine', id).name || id;
+
+type AnycubicOptions = { leveling: boolean; flowCali: boolean; vibration: boolean; aiDetect: boolean; timelapse: boolean; drying: boolean; dryTemp: number; dryDuration: number };
+const ANYCUBIC_DEFAULTS: AnycubicOptions = { leveling: false, flowCali: false, vibration: false, aiDetect: false, timelapse: false, drying: false, dryTemp: 45, dryDuration: 240 };
+const anycubicOptionsKey = (printer: string) => `orca.web.anycubicOptions.${printer}`;
+function readAnycubicOptions(printer: string): AnycubicOptions {
+  try {
+    const raw = JSON.parse(localStorage.getItem(anycubicOptionsKey(printer)) ?? 'null') as Partial<AnycubicOptions> | null;
+    if (!raw || typeof raw !== 'object') return { ...ANYCUBIC_DEFAULTS };
+    const dryTemp = Math.round(Number(raw.dryTemp));
+    const dryDuration = Math.round(Number(raw.dryDuration));
+    return {
+      leveling: raw.leveling === true, flowCali: raw.flowCali === true, vibration: raw.vibration === true, aiDetect: raw.aiDetect === true,
+      timelapse: raw.timelapse === true, drying: raw.drying === true,
+      dryTemp: Number.isFinite(dryTemp) ? Math.min(55, Math.max(30, dryTemp)) : 45,
+      dryDuration: Number.isFinite(dryDuration) ? Math.min(1440, Math.max(1, dryDuration)) : 240,
+    };
+  } catch { return { ...ANYCUBIC_DEFAULTS }; }
+}
 function useFilamentLines(products: string[]) {
   const [, bump] = useReducer((x: number) => x + 1, 0), key = products.join('\n');
   useEffect(() => { const stops = products.filter(Boolean).map((p) => lineRead('filaments', p).subscribe(bump)); return () => stops.forEach((stop) => stop()); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -88,16 +107,28 @@ function SendView({ close, printer, head, edit }: { close: () => void; printer: 
   const jobReady = useStore((s) => s.job.state === 'done' && !s.job.stale);
   const plateIndex = useStore((s) => s.plateIndex);
   const output = useStore(outputKind);
-  const kind = connection.kind, bambu = kind === 'bambu-lan';
+  const kind = connection.kind, bambu = kind === 'bambu-lan', anycubic = kind === 'anycubic';
   const fits = connectionOutput(kind) === output;
   const machineConfig = useStore((s) => effectiveConfig(s, 'machine'));
   const record = useStore((s) => setupOf(s, printer));
   const capabilities = printerCapabilities(useStore((s) => printerModel(s, printer)) || connection.model || '');
   const elegoo = kind === 'elegoolink';
-  const [leveling, setLeveling] = useState(kind !== 'elegoolink');
-  const [flowCali, setFlowCali] = useState(false);
-  const [vibration, setVibration] = useState(true);
-  const [timelapse, setTimelapse] = useState(false);
+  const savedAnycubic = useMemo(() => anycubic ? readAnycubicOptions(printer) : ANYCUBIC_DEFAULTS, [anycubic, printer]);
+  const [leveling, setLeveling] = useState(anycubic ? savedAnycubic.leveling : kind !== 'elegoolink');
+  const [flowCali, setFlowCali] = useState(anycubic ? savedAnycubic.flowCali : false);
+  const [vibration, setVibration] = useState(anycubic ? savedAnycubic.vibration : true);
+  const [timelapse, setTimelapse] = useState(anycubic ? savedAnycubic.timelapse : false);
+  const [aiDetect, setAiDetect] = useState(anycubic ? savedAnycubic.aiDetect : false);
+  const [drying, setDrying] = useState(anycubic ? savedAnycubic.drying : false);
+  const [dryTemp, setDryTemp] = useState(anycubic ? savedAnycubic.dryTemp : 45);
+  const [dryDuration, setDryDuration] = useState(anycubic ? savedAnycubic.dryDuration : 240);
+  const dryTempLabel = useId(), dryDurationLabel = useId();
+  useEffect(() => {
+    if (!anycubic) return;
+    try {
+      localStorage.setItem(anycubicOptionsKey(printer), JSON.stringify({ leveling, flowCali, vibration, aiDetect, timelapse, drying, dryTemp, dryDuration }));
+    } catch { /* storage unavailable */ }
+  }, [anycubic, printer, leveling, flowCali, vibration, aiDetect, timelapse, drying, dryTemp, dryDuration]);
   const products = useStore((s) => slotFilaments(s).map((id) => profileInfo(s, 'filament', id).product ?? '').join('\n')).split('\n');
   const lines = useFilamentLines(products), variant = useStore((s) => variantOf(s, printer).id);
   const filamentKey = useStore((s) => JSON.stringify(slotFilaments(s).map((key, i) => {
@@ -164,8 +195,11 @@ function SendView({ close, printer, head, edit }: { close: () => void; printer: 
     if (start && warnings.length && !await confirmDialog('Check printer setup', warnings.join('\n'), ['Print anyway', 'Cancel'])) return;
     if (start && mismatched.length && !await confirmDialog('Print from these trays?', mismatched.map((row) =>
       `Filament ${row.filament} (${where(row)}): the printer reports ${row.reported!.type} there; this print expects ${row.expected.type || 'another material'}.`).join('\n'), ['Print anyway', 'Cancel'])) return;
-    const options = elegoo ? { bed_leveling: leveling, timelapse } : !bambu ? {} : { bed_leveling: leveling, flow_cali: flowCali, vibration_cali: vibration, timelapse: capabilities.timelapse && timelapse,
-      ...(start && mismatched.length ? { override: mismatched.map((row) => row.slot) } : {}) };
+    const options = elegoo ? { bed_leveling: leveling, timelapse }
+      : anycubic ? { bed_leveling: leveling, vibration_cali: vibration, flow_cali: flowCali, ai_detect: aiDetect, timelapse,
+        filament_drying: drying, ...(drying ? { drying_temperature: dryTemp, drying_duration: dryDuration } : {}) }
+      : !bambu ? {} : { bed_leveling: leveling, flow_cali: flowCali, vibration_cali: vibration, timelapse: capabilities.timelapse && timelapse,
+        ...(start && mismatched.length ? { override: mismatched.map((row) => row.slot) } : {}) };
     await printerSend.submit(printer, jobId, { start, filename: exportFilename(), ...options });
   };
   const handOff = async () => {
@@ -237,6 +271,21 @@ function SendView({ close, printer, head, edit }: { close: () => void; printer: 
       {elegoo && fits && <div className="send-options" role="group" aria-label="Print options">
         <label className="modal-check"><Check checked={leveling} disabled={busy} onCheckedChange={setLeveling} />Bed leveling</label>
         <label className="modal-check"><Check checked={timelapse} disabled={busy} onCheckedChange={setTimelapse} />Timelapse</label>
+      </div>}
+      {anycubic && fits && <div className="send-options" role="group" aria-label="Print options">
+        <label className="modal-check"><Check checked={leveling} disabled={busy} onCheckedChange={setLeveling} />Auto leveling</label>
+        <label className="modal-check"><Check checked={vibration} disabled={busy} onCheckedChange={setVibration} />Resonance compensation</label>
+        <label className="modal-check"><Check checked={flowCali} disabled={busy} onCheckedChange={setFlowCali} />Flow calibration</label>
+        <label className="modal-check"><Check checked={aiDetect} disabled={busy} onCheckedChange={setAiDetect} />AI detection</label>
+        <label className="modal-check"><Check checked={timelapse} disabled={busy} onCheckedChange={setTimelapse} />Timelapse</label>
+        <label className="modal-check"><Check checked={drying} disabled={busy} onCheckedChange={setDrying} />Filament drying</label>
+        {drying && <div className="send-dry-settings">
+          <label className="send-dry-field"><span id={dryTempLabel}>Drying temperature</span>
+            <NumberBox labelledBy={dryTempLabel} label="Drying temperature" value={dryTemp} min={30} max={55} unit="°C" readOnly={busy} onCommit={setDryTemp} /></label>
+          <label className="send-dry-field"><span id={dryDurationLabel}>Drying time</span>
+            <NumberBox labelledBy={dryDurationLabel} label="Drying time" value={dryDuration} min={1} max={1440} unit="min" readOnly={busy} onCommit={setDryDuration} /></label>
+          <span className="send-meta">Starts an ACE drying cycle when the print starts.</span>
+        </div>}
       </div>}
       {bambu && fits && (
         <section className="send-section" aria-label="Filaments"><div className="send-section-head"><h3>Filaments</h3></div>
