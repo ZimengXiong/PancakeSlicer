@@ -24,7 +24,7 @@ import { gridOrigin, plateOffset, PlateGrid } from './plateGrid';
 import { canAddPlate, moveToPlate, selectPlate } from './plates';
 import { filamentColor } from './filamentColor';
 import { hoverLink, setHoverLink, subscribeHoverLink } from './hoverLink';
-import { bedKey as bedCacheKey, buildBed, sceneColors, showBedFor, type Bed, token } from './Bed';
+import { bedKey as bedCacheKey, buildBed, sceneColors, showBedFor, type Bed } from './Bed';
 import { outOfReach } from './nozzleReach';
 import { subscribeTheme } from '../theme';
 import { pixelRatio, watchPixelRatio } from './pixelRatio';
@@ -34,7 +34,7 @@ import { cutCenter, cutNormal, cutPoint, cutTarget, setCut } from './cut';
 import { setSlant, slantAngles, slantNormal, slantPoint, slantTarget } from './slant';
 import { CONNECTOR, connectorAt, connectorWorld, planeRotation, planeUV, SECTORS } from './cutJoints';
 import { layOnFace, layOnFacePlanes, type LayOnFacePlane } from './transforms';
-import { AXIS_COLORS, RotateGizmo } from './rotateGizmo';
+import { RotateGizmo } from './rotateGizmo';
 import { MeasureView } from './measureView';
 import { measureState, setMeasure, subscribeMeasure } from './measureState';
 import { layerCursor, layerParams, layerProfileOf, subscribeLayerCursor } from '../components/LayerHeight';
@@ -278,7 +278,7 @@ export default function Plater3D() {
       if (opt.axes && area.length) {
         const xs = area.map((p) => p.x), ys = area.map((p) => p.y);
         const len = 0.1 * Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), height);
-        [[1, 0, 0, AXIS_COLORS[0]], [0, 1, 0, AXIS_COLORS[1]], [0, 0, 1, AXIS_COLORS[2]]].forEach(([x, y, z, c]) =>
+        [[1, 0, 0, 0xe62e2e], [0, 1, 0, 0x2ee62e], [0, 0, 1, 0x2e5ce6]].forEach(([x, y, z, c]) =>
           viewExtras.add(new THREE.ArrowHelper(new THREE.Vector3(x, y, z), new THREE.Vector3(0, 0, 0.01), len, c, len * 0.25, len * 0.12)));
       }
       if (opt.com && ['none', 'move', 'rotate', 'scale', 'flatten'].includes(s.gizmo))
@@ -377,8 +377,9 @@ export default function Plater3D() {
     const selectionBounds = new SelectionBounds();
     scene.add(selectionBounds.group);
     const selectionColours = () => {
-      const outline = token('--bed-outline', SELECTION_COLOR);
-      selectionBounds.recolor(outline, token('--line-strong', HOVER_COLOR));
+      const hex = (name: string, fallback: number) => { const v = parseInt(getComputedStyle(document.documentElement).getPropertyValue(name).trim().slice(1), 16); return Number.isNaN(v) ? fallback : v; };
+      const outline = hex('--bed-outline', SELECTION_COLOR);
+      selectionBounds.recolor(outline, hex('--line-strong', HOVER_COLOR));
       outlineLine.color.setHex(outline);
     };
     selectionColours();
@@ -760,8 +761,7 @@ void main() {
     scene.add(proxy);
     const tc = new TransformControls(views.camera, renderer.domElement);
     followers.tc = tc;
-    tc.setSize(0.8);
-    tc.setColors(AXIS_COLORS[0], AXIS_COLORS[1], AXIS_COLORS[2], 0xffc43d);
+    tc.setSize(0.9);
     const tcHelper = tc.getHelper();
     scene.add(tcHelper);
     tc.addEventListener('change', render);
