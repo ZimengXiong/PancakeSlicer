@@ -171,6 +171,7 @@
 :where(.orca-parity) .source-glyph:hover { color: var(--accent-text); }
 
 :where(.orca-parity) .dynamic-badge { display: inline-block; margin-left: 0.3em; color: var(--accent-text); font-size: 0.9em; line-height: 1; vertical-align: baseline; }
+:where(.orca-parity) :is(.pf-item.is-on, .pk-option[aria-selected=true]) .dynamic-badge { color: inherit; }
 
 @media (pointer: coarse), (hover: none) {
   :where(.orca-parity) .label-tip { display: flex; align-items: center; min-height: 44px; }

@@ -26,7 +26,7 @@
 :where(.orca-parity) .pk-row { display: flex; align-items: stretch; min-height: 28px; border-radius: 3px; }
 :where(.orca-parity) .pk-row:has(> .pk-option[aria-selected=true]) { background: var(--accent); }
 :where(.orca-parity) .pk-row.is-active { background: var(--overlay); }
-:where(.orca-parity) .pk-row.is-active:has(> .pk-option[aria-selected=true]) { background: var(--accent-strong); }
+:where(.orca-parity) .pk-row.is-active:has(> .pk-option[aria-selected=true]) { background: var(--accent); }
 :where(.orca-parity) .pk-row:has(> .pk-option[aria-selected=true]) :is(.pk-option, .pk-sub, .pk-head, .pk-tail, .pk-meta, .pk-status, .pk-star) { color: var(--on-accent); }
 :where(.orca-parity) .pk-row.is-active .pk-star { color: var(--text); }
 :where(.orca-parity) .pk-row[data-child] > .pk-option { padding-left: calc(var(--s-3) + var(--s-5)); }
