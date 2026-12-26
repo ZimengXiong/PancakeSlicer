@@ -1,6 +1,10 @@
 import { documentGeneration, onLeaveDocument } from '../state/history';
+import { preferenceText } from '../saved-preferences';
+import { hasPrintableObjects } from '../slice-input';
 import { getState, setState, subscribeStore } from '../state/store';
+import { isFresh } from './slice';
 import { project } from './project';
+export const AUTO_SLICE_PREVIEW = 'orca.web.autoSlicePreview';
 interface SliceNavigation { token: number; project: string; generation: number; plate: number; signature: string; job?: string }
 let serial = 0, pending: SliceNavigation | null = null, watching = false;
 function watch() {
@@ -8,6 +12,13 @@ function watch() {
   watching = true;
   subscribeStore(() => { const s = getState(); if (s.tab !== 'prepare' || s.job.state === 'failed' || s.job.state === 'canceled') pending = null; });
   onLeaveDocument(() => { pending = null; });
+}
+export function openPreview(slice: () => unknown) {
+  const s = getState();
+  const autoSlice = preferenceText(AUTO_SLICE_PREVIEW) === '1' && s.tab !== 'preview' && !!s.api &&
+    hasPrintableObjects(s) && s.job.state !== 'running' && s.job.state !== 'submitting' && !isFresh();
+  setState({ tab: 'preview' });
+  if (autoSlice) void slice();
 }
 export function beginSlicePreview(signature: string): number {
   watch();

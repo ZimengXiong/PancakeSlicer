@@ -8,9 +8,11 @@ import { setThemePref, subscribeTheme, themePref, type ThemePref } from '../them
 import { cameraPrefsSnapshot, setCameraPrefs, subscribeCamera, type CameraPrefs } from '../camera';
 import { InfoTip } from './InfoTip';
 import { appUrl } from '../app-url';
+import { AUTO_SLICE_PREVIEW } from '../flow/preview-navigation';
 import { writeClipboard } from '../clipboard';
 import { serverUsesAccessTokens } from '../api/client';
 import { Modal, ModalBody, ModalFooter, ModalTitle } from './Modal';
+import { usePreference } from '../saved-preferences';
 
 const About = preloadable(() => import('./About'));
 const PlateSettings = preloadable(() => import('./PlateSettings'));
@@ -43,6 +45,7 @@ function Preferences() {
   const camera = useSyncExternalStore(subscribeCamera, cameraPrefsSnapshot);
   const developerMode = useStore((s) => s.developerMode);
   const mixed = useStore((s) => s.mixedTemperatures);
+  const autoSlicePreview = usePreference(AUTO_SLICE_PREVIEW);
   const desktop = window.orcaDesktop;
   const [localAccess, setLocalAccess] = useState<{ enabled: boolean; printerControl: boolean; url: string; binaryPath: string } | null>(null);
   const [copied, setCopied] = useState(false);
@@ -98,6 +101,8 @@ function Preferences() {
             onChange={(e) => { const v = Number(e.target.value); if (v >= 0.05 && v <= 2) setCameraPrefs({ orbitMult: v }); }} /></label>
         <label className="modal-check"><Check checked={camera.zoomToMouse} onCheckedChange={(next) => setCameraPrefs({ zoomToMouse: next })} />Zoom to mouse position</label>
         <label className="modal-check"><Check checked={camera.reverseZoom} onCheckedChange={(next) => setCameraPrefs({ reverseZoom: next })} />Reverse zoom direction</label>
+        <h3 className="modal-group">Preview</h3>
+        <label className="modal-check"><Check checked={autoSlicePreview === '1'} onCheckedChange={(next) => savePreferences({ [AUTO_SLICE_PREVIEW]: next ? '1' : '0' })} />Slice automatically when opening Preview</label>
         {localAccess && (
           <>
             <h3 className="modal-group">CLI &amp; MCP</h3>
@@ -127,7 +132,7 @@ const SHORTCUTS: [string, [string, string][]][] = [
     [`${mod}+N`, 'New project'], [`${mod}+O`, 'Open project'], [`${mod}+S`, 'Save'], [`${mod}+Shift+S`, 'Save as'],
     [`${mod}+I`, 'Import models'], [`${mod}+G`, 'Export'],
     [`${mod}+Z`, 'Undo'], [`${mod}+Y / ${mod}+Shift+Z`, 'Redo'], [`${mod}+F`, 'Search settings'], [`${mod}+P`, 'Preferences'],
-    [`${mod}+\\`, 'Hide / show sidebar'], ['Tab', 'Prepare / Preview (in a 3D view)'], ['Shift+Tab / Esc', 'Leave the 3D view'], ['?', 'Shortcuts'],
+    [`${mod}+\\`, 'Hide / show sidebar'], ['Ctrl+Tab / Ctrl+Shift+Tab', 'Switch between Prepare and Preview'], ['Tab', 'Prepare / Preview (in a 3D view)'], ['Shift+Tab / Esc', 'Leave the 3D view'], ['?', 'Shortcuts'],
     ['0 … 6', 'Views: default, top, bottom, front, rear, left, right'], ['I / O', 'Zoom in / out'],
   ]],
   ['Prepare', [

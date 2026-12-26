@@ -41,6 +41,7 @@ import { sliceAllMethods, useMethods } from '../methods';
 import { settingsChangedSinceSlice } from '../compare-settings';
 import { useMachine } from '../flow/fsm';
 import { choicePending, OFFER_UNDECIDED, projectSlots } from '../flow/project-slots';
+import { openPreview } from '../flow/preview-navigation';
 
 type MenuItem = MenuEntry;
 function Menu({title, items}: {title: string; items: MenuItem[]}) { return <MenuButton label={title} items={items} className="menu-title" />; }
@@ -244,7 +245,7 @@ export function TabBar() {
         <button type="button" aria-label="Prepare" aria-pressed={tab === 'prepare'} className="view-tab" onClick={() => setState({ tab: 'prepare' })}>
           <span>Prepare</span>
         </button>
-        <button type="button" aria-label="Preview" aria-pressed={tab === 'preview'} className="view-tab" onClick={() => setState({ tab: 'preview' })}>
+        <button type="button" aria-label="Preview" aria-pressed={tab === 'preview'} className="view-tab" onClick={() => openPreview(slice)}>
           <span>Preview</span>
         </button>
         <button type="button" aria-label="Device" aria-pressed={tab === 'device'} className="view-tab" onClick={() => setState({ tab: 'device' })}>

@@ -5,7 +5,7 @@ import { openPalette } from './commands/registry';
 import { Suspense, useEffect, useRef, useState, type ComponentType } from 'react';
 import { isPaint, paintKeyTool, setPaintTool, togglePaint, type PaintKind } from './plater/paint';
 import { toggleViewOption } from './plater/viewOptions';
-import { addInstance, arrangeAll, download, importFiles, newProject, openFileDialog, openProjectDialog, removeInstance, toolbarOperation, saveProject, toggleBoolean, toggleText } from './actions';
+import { addInstance, arrangeAll, download, importFiles, newProject, openFileDialog, openProjectDialog, removeInstance, slice, toolbarOperation, saveProject, toggleBoolean, toggleText } from './actions';
 import { setCut, toggleCut } from './plater/cut';
 import { LoadingState } from './components/Notices';
 import { SidebarSkeleton } from './components/SidebarSkeleton';
@@ -59,6 +59,7 @@ import { assembly, setAssembly, useAssembly } from './plater/assembly';
 import { toggleSidebar, useRailWidth, useSidebarHidden } from './sidebar';
 import { RailResizer } from './components/RailResizer';
 import { loadedPreviewView, loadPreviewView } from './components/preview-loader';
+import { openPreview } from './flow/preview-navigation';
 
 const PresetDialog = preloadable(() => import('./components/Dialogs').then((m) => ({ default: m.PresetDialog })));
 const PresetUx = preloadable(() => import('./components/PresetUx'));
@@ -171,6 +172,22 @@ export default function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab' || !e.ctrlKey || e.altKey || e.metaKey || e.repeat || e.defaultPrevented) return;
+      const s = getState();
+      if (s.tab !== 'prepare' && s.tab !== 'preview' ||
+          s.dialog || s.flushDialog || s.appDialog || s.calibDialog || s.sessionDialog ||
+          e.target instanceof Element && e.target.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (s.tab === 'prepare') openPreview(slice);
+      else setState({ tab: 'prepare' });
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
       if (ownsKeys(e) || getState().dialog || getState().flushDialog || getState().appDialog || getState().calibDialog || getState().sessionDialog) return;
       const ctrl = e.ctrlKey || e.metaKey;
       const prepare = getState().tab === 'prepare';
@@ -196,7 +213,8 @@ export default function App() {
       else if (ctrl) return;
       else if (e.key === 'Tab' && !e.shiftKey && !e.altKey && document.activeElement instanceof HTMLCanvasElement) {
         e.preventDefault();
-        setState((s) => ({ tab: s.tab === 'prepare' ? 'preview' : 'prepare' }));
+        if (getState().tab === 'prepare') openPreview(slice);
+        else setState({ tab: 'prepare' });
         focusSoon(visibleCanvas);
       }
       else if (!prepare) return;
