@@ -159,6 +159,8 @@ func (moonrakerDriver) cameras(ctx context.Context, p *PrinterConfig) (cameraLis
 	if _, err = h.call(ctx, "GET", base.JoinPath("server/webcams/list").String(), nil, &response); err != nil {
 		return nil, err
 	}
+	web := *base
+	web.Host = strings.TrimSuffix(base.Host, ":7125")
 	list := cameraList{}
 	for _, cam := range response.Result.Webcams {
 		if cam.Enabled {
@@ -166,7 +168,7 @@ func (moonrakerDriver) cameras(ctx context.Context, p *PrinterConfig) (cameraLis
 			if strings.Contains(strings.ToLower(cam.Service), "webrtc") || strings.Contains(stream, "webrtc") {
 				stream = cam.Snapshot
 			}
-			list.addHTTP(ctx, p, base, cam.Name, stream)
+			list.addHTTP(ctx, p, &web, cam.Name, stream)
 		}
 	}
 	return list, nil
