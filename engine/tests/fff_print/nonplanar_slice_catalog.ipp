@@ -478,8 +478,15 @@ struct Catalog
         std::vector<nlohmann::ordered_json> out;
         for (auto &[id, sources] : groups) {
             nlohmann::ordered_json from;
-            const nlohmann::ordered_json base = base_of(id, type, sources, from);
+            nlohmann::ordered_json base = base_of(id, type, sources, from);
             const auto owner = owners(sources);
+            if (type == Preset::TYPE_FILAMENT && from.value("rule", "") == "ancestor" && base.contains("filament_type")) {
+                std::set<std::string> materials;
+                for (const auto &entry : owner)
+                    materials.insert(entry.second->values.value("filament_type", std::string{}));
+                if (materials.size() == 1 && !materials.begin()->empty())
+                    base["filament_type"] = *materials.begin();
+            }
             for (const Source *s : sources) product_of[{type, s->name}] = id;
             nlohmann::ordered_json product = {{"id", id}};
             if (type == Preset::TYPE_FILAMENT) {
