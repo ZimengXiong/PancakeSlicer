@@ -19,6 +19,7 @@ import { setThemePref } from '../theme';
 import { canEditLayers } from '../components/LayerHeight';
 import { registerCommand, type Command } from './registry';
 import { reportProblem } from '../build-info';
+import { openPreview } from '../flow/preview-navigation';
 
 const s = getState;
 const objects = () => s().objects.length > 0 || 'Add a model first';
@@ -119,7 +120,7 @@ export const CORE: Command[] = [
   { id: 'plate.flush', title: 'Flushing volumes…', group: 'Plate', keywords: 'purge wipe', run: () => setState({ flushDialog: true }) },
 
   { id: 'view.prepare', title: 'Model', group: 'View', keys: 'L', keywords: 'prepare tab switch 3d', run: () => setState({ tab: 'prepare' }) },
-  { id: 'view.preview', title: 'Layers', group: 'View', keys: 'L', keywords: 'preview tab switch toolpaths', run: () => setState({ tab: 'preview' }) },
+  { id: 'view.preview', title: 'Layers', group: 'View', keys: 'L', keywords: 'preview tab switch toolpaths', run: () => openPreview(slice) },
   { id: 'view.fit', title: 'Zoom to selection', group: 'View', keywords: 'fit frame focus', run: () => window.dispatchEvent(new Event('camera-fit')) },
   ...CAMERA_VIEWS.map((label, i): Command => ({ id: `view.cam.${VIEW_DIRECTIONS[i]}`, title: i ? `${label} view` : label, group: 'View', keys: String(i), keywords: 'camera', run: () => cameraCommand(VIEW_DIRECTIONS[i]) })),
   { id: 'view.sidebar', title: 'Show / hide sidebar', group: 'View', keys: 'Mod+\\', run: () => toggleSidebar() },
@@ -148,6 +149,7 @@ export const CORE: Command[] = [
   { id: 'calib.save', title: 'Calibrate: Save result', group: 'Calibration', keywords: 'pressure advance temperature flow retraction', enabled: () => !!latestCalibration(s()) || 'Slice a calibration test first', run: () => { const run = latestCalibration(s()); if (run) setState({ calibDialog: `save:${run.test}` }); } },
 
   { id: 'key.tab', title: 'Model / Layers (in a 3D view)', group: 'View', keys: 'Tab' },
+  { id: 'key.switch-view', title: 'Switch between Prepare and Preview', group: 'View', keys: 'Ctrl+Tab / Ctrl+Shift+Tab' },
   { id: 'key.views', title: 'Views', group: 'View', keys: '0 … 6' },
   { id: 'key.leave', title: 'Leave the 3D view', group: 'View', keys: 'Shift+Tab / Esc' },
   { id: 'key.zoom', title: 'Zoom in / out', group: 'View', keys: 'I / O' },
