@@ -59,7 +59,7 @@ jobs:
       - name: Install runtime libraries
         if: inputs.os == 'linux'
         run: |
-          .github/scripts/build/apt-install.sh patchelf rpm fakeroot libcurl4-openssl-dev libssl-dev libgl-dev libdbus-1-dev \
+          .github/scripts/build/apt-install.sh patchelf rpm fakeroot libarchive-tools libcurl4-openssl-dev libssl-dev libgl-dev libdbus-1-dev \
             libfontconfig1-dev libfreetype-dev libx11-dev libudev-dev libva-dev libjpeg-turbo8-dev liblzma-dev libxkbcommon-dev \
             libwayland-dev libegl-dev
       - name: Check Rosetta
@@ -141,6 +141,7 @@ jobs:
           path: |
             desktop/dist/*.AppImage
             desktop/dist/*.deb
+            desktop/dist/*.pkg.tar.xz
             desktop/dist/*.tar.gz
             desktop/dist/*.dmg
             desktop/dist/*.exe
@@ -151,7 +152,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          .github/scripts/build/attach.sh desktop/dist/*.AppImage desktop/dist/*.deb desktop/dist/*.tar.gz \
+          .github/scripts/build/attach.sh desktop/dist/*.AppImage desktop/dist/*.deb desktop/dist/*.pkg.tar.xz desktop/dist/*.tar.gz \
             desktop/dist/*.dmg desktop/dist/*.exe desktop/dist/*.zip desktop/build/PancakeSlicer-*-qualification.zip
       - name: Build and test the Docker image
         if: inputs.os == 'linux'
