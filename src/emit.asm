@@ -1081,8 +1081,8 @@ phase_paths:
     cmp dword [seam], 2
     jne .emit
 .wait:
-    mov esi, [emit_next]
-    cmp esi, [T + TC.layer]
+    mov edx, [emit_next]
+    cmp edx, [T + TC.layer]
     je .emit
     lea rdi, [emit_next]
     call futex_wait
