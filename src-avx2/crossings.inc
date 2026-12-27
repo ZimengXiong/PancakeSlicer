@@ -533,16 +533,6 @@ test_edges:
     and edi, 2
     dec edi
     mov [T + EV_SIGN + rdx * 4 + 4], edi
-    push rsi
-    push r8
-    mov eax, [T + SCRATCH + 528]
-    vmovapd xmm14, xmm0
-    call add_event
-    inc edx
-    mov eax, [T + SCRATCH + 532]
-    vmovapd xmm14, xmm1
-    call add_event
-    pop r8
-    pop rsi
+    ADD_EVENTS
 .ret:
     ret

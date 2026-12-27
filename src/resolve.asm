@@ -326,23 +326,137 @@ winding:
     mov eax, edx
     ret
 
-add_event:
-    lea rdi, [T + EV_T]
-    lea r8, [T + EV_NEXT]
-    lea rsi, [T + HEAD]
-    lea rsi, [rsi + rax * 4]
-.walk:
-    mov ecx, [rsi]
-    test ecx, ecx
-    jz .insert
-    vucomisd FP_TEMP, [rdi + rcx * 8]
-    jb .insert
-    lea rsi, [r8 + rcx * 4]
-    jmp .walk
+%macro ADD_EVENTS 0
+    mov eax, [T + SCRATCH + 528]
+    mov ecx, [T + SCRATCH + 532]
+    mov edi, [T + HEAD + rax * 4]
+    mov [T + HEAD + rax * 4], edx
+    mov [T + EV_NEXT + rdx * 4], edi
+    mov edi, [T + HEAD + rcx * 4]
+    lea eax, [rdx + 1]
+    mov [T + HEAD + rcx * 4], eax
+    mov [T + EV_NEXT + rdx * 4 + 4], edi
+    vunpcklpd xmm0, xmm0, xmm1
+    vmovupd [T + EV_T + rdx * 8], xmm0
+%endmacro
+
+order_events:
+    push rax
+    push rcx
+    push rdx
+    push r8
+    push r9
+    push r12
+    push r13
+    push r14
+    mov r12d, ebp
+    lea r8, [T + EV_T]
+    mov rdi, r10
+    mov rbx, r11
+.group:
+    mov r14d, ebp
+    inc ebp
 .insert:
-    mov [r8 + rdx * 4], ecx
-    mov [rsi], edx
-    vmovsd [rdi + rdx * 8], FP_TEMP
+    mov edx, ebp
+    vmovsd xmm0, [r8 + rsi * 8]
+.walk:
+    mov eax, [rdi + rdx * 4 - 4]
+    vucomisd xmm0, [r8 + rax * 8]
+    ja .put
+    mov [rdi + rdx * 4], eax
+    dec edx
+    cmp edx, r14d
+    ja .walk
+.put:
+    mov [rdi + rdx * 4], esi
+    mov esi, [r9 + rsi * 4]
+    test esi, esi
+    jz .loaded
+    inc ebp
+    mov eax, ebp
+    sub eax, r14d
+    cmp eax, 8
+    jb .insert
+    mov [rdi + rbp * 4], esi
+    mov esi, [r9 + rsi * 4]
+    test esi, esi
+    jnz .group
+    inc ebp
+    jmp .size
+.loaded:
+    inc ebp
+.size:
+    mov r13d, 8
+    mov eax, ebp
+    sub eax, r12d
+    cmp eax, r13d
+    jbe .fill
+.pass:
+    mov edx, r12d
+.part:
+    mov esi, edx
+    lea ecx, [rdx + r13]
+    lea r14d, [rcx + r13]
+    cmp r14d, ebp
+    cmova r14d, ebp
+    mov r9d, ecx
+    cmp ecx, ebp
+    jae .copy
+.merge:
+    mov eax, [rdi + rsi * 4]
+    vmovsd xmm0, [r8 + rax * 8]
+    mov r10d, [rdi + rcx * 4]
+    vucomisd xmm0, [r8 + r10 * 8]
+    jb .left
+    mov [rbx + rdx * 4], r10d
+    inc edx
+    inc ecx
+    cmp ecx, r14d
+    jb .merge
+    jmp .copy
+.left:
+    mov [rbx + rdx * 4], eax
+    inc edx
+    inc esi
+    cmp esi, r9d
+    jb .merge
+    mov esi, ecx
+.copy:
+    mov eax, [rdi + rsi * 4]
+    mov [rbx + rdx * 4], eax
+    inc edx
+    inc esi
+    cmp edx, r14d
+    jb .copy
+    cmp edx, ebp
+    jb .part
+    xchg rdi, rbx
+    add r13d, r13d
+    lea eax, [r12 + r13]
+    cmp eax, ebp
+    jb .pass
+    lea r10, [T + SEQ_EV]
+    cmp rdi, r10
+    je .fill
+    lea rsi, [rdi + r12 * 4]
+    lea rdi, [r10 + r12 * 4]
+    mov ecx, ebp
+    sub ecx, r12d
+    rep movsd
+.fill:
+    lea rdi, [r11 + r12 * 4]
+    mov ecx, ebp
+    sub ecx, r12d
+    pop r14
+    pop r13
+    pop r12
+    pop r9
+    pop r8
+    pop rax
+    rep stosd
+    mov edx, eax
+    pop rcx
+    pop rax
     ret
 
 %define RADIX_COUNTS (SCRATCH + 1024)
@@ -877,17 +991,7 @@ test_edges:
     and edi, 2
     dec edi
     mov [T + EV_SIGN + rdx * 4 + 4], edi
-    push rsi
-    push r8
-    mov eax, [T + SCRATCH + 528]
-    vmovapd xmm30, xmm0
-    call add_event
-    inc edx
-    mov eax, [T + SCRATCH + 532]
-    vmovapd xmm30, xmm1
-    call add_event
-    pop r8
-    pop rsi
+    ADD_EVENTS
 .ret:
     ret
 %endif
@@ -1158,13 +1262,29 @@ resolve:
     blsr eax, eax
     add edx, ecx
     mov esi, [r8 + rdx * 4]
-.scan_event:
     mov [r10 + rbp * 4], esi
     mov [r11 + rbp * 4], edx
     inc ebp
     mov esi, [r9 + rsi * 4]
     test esi, esi
-    jnz .scan_event
+    jz .ordered_edge
+    cmp dword [r9 + rsi * 4], 0
+    jne .many
+    mov edi, [r10 + rbp * 4 - 4]
+    vmovsd xmm0, [T + EV_T + rsi * 8]
+    vucomisd xmm0, [T + EV_T + rdi * 8]
+    ja .second
+    mov [r10 + rbp * 4 - 4], esi
+    mov esi, edi
+.second:
+    mov [r10 + rbp * 4], esi
+    mov [r11 + rbp * 4], edx
+    inc ebp
+    jmp .ordered_edge
+.many:
+    dec ebp
+    call order_events
+.ordered_edge:
     test eax, eax
     jnz .scan_edge
 .scan_next:
