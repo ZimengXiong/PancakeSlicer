@@ -1,3 +1,89 @@
+trim_insets:
+    ldr x21, [x28, #TC.src]
+    ldp x8, x9, [x21]
+    ldp x10, x11, [x21, #SET.cs]
+    area x3, LEN
+    area x6, UX
+    area x7, UY
+    ldr d14, [x28, #TC.md_max]
+    ldr d15, [x24, #core_eps]
+    fadd d14, d14, d15
+    fneg d15, d15
+    mov w19, #0
+    mov w20, #0
+Ltrim_insets_loop:
+    ldr w22, [x10, x19, lsl #2]
+    ldr w1, [x11, x19, lsl #2]
+    add w23, w22, w1
+    mov w0, w22
+    cmp w1, #8
+    b.hi Ltrim_insets_edge
+    ldr d0, [x3, x22, lsl #3]
+    add w1, w22, #1
+Ltrim_insets_longest:
+    ldr d1, [x3, x1, lsl #3]
+    fcmp d0, d1
+    csel w0, w1, w0, lo
+    fmax d0, d0, d1
+    add w1, w1, #1
+    cmp w1, w23
+    b.lo Ltrim_insets_longest
+Ltrim_insets_edge:
+    ldr w14, [x8, x0, lsl #2]
+    ldr w15, [x9, x0, lsl #2]
+    ldr d0, [x6, x0, lsl #3]
+    ldr d1, [x7, x0, lsl #3]
+    add w1, w22, w23
+    lsr w1, w1, #1
+    mov w2, w22
+Ltrim_insets_project:
+    ldr w12, [x8, x1, lsl #2]
+    ldr w13, [x9, x1, lsl #2]
+    sub w12, w12, w14
+    sub w13, w13, w15
+    scvtf d2, w12
+    scvtf d3, w13
+    fnmul d2, d2, d1
+    fmadd d2, d3, d0, d2
+    fcmp d2, d14
+    b.gt Ltrim_insets_keep
+    fcmp d2, d15
+    b.lt Ltrim_insets_keep
+    mov w1, w2
+    add w2, w2, #1
+    cmp w1, w23
+    b.lo Ltrim_insets_project
+    address x16, x28, RAW_CS
+    address x17, x28, RAW_CN
+    ldr w22, [x16, x19, lsl #2]
+    ldr w1, [x17, x19, lsl #2]
+    add w23, w22, w1
+    mov w0, w22
+    fmov d0, xzr
+    fmov d2, #1.0
+    invoke mark_range
+    ldp x8, x9, [x21]
+    ldp x10, x11, [x21, #SET.cs]
+    b Ltrim_insets_next
+Ltrim_insets_keep:
+    cmp w20, w19
+    b.eq Ltrim_insets_kept
+    address x16, x28, RAW_CS
+    address x17, x28, RAW_CN
+    ldr w0, [x16, x19, lsl #2]
+    ldr w1, [x17, x19, lsl #2]
+    str w0, [x16, x20, lsl #2]
+    str w1, [x17, x20, lsl #2]
+Ltrim_insets_kept:
+    add w20, w20, #1
+Ltrim_insets_next:
+    add w19, w19, #1
+    ldr w0, [x21, #SET.nc]
+    cmp w19, w0
+    b.lo Ltrim_insets_loop
+    str w20, [x28, #TC.setRaw + SET.nc]
+    ret
+
 medial:
     ldr w12, [x28, #TC.dropped]
     cbnz w12, Lmedial_work
@@ -2408,6 +2494,20 @@ Lflush_medial_point:
     scvtf v6.2d, v6.2d
     fsub v4.2d, v4.2d, v0.2d
     fsub v6.2d, v6.2d, v0.2d
+    ldr w12, [x28, #TC.med_role]
+    cbnz w12, Lflush_medial_angle
+    fsub v8.2d, v6.2d, v4.2d
+    fmul v10.2d, v8.2d, v4.2d
+    faddp d10, v10.2d
+    fcmp d10, #0.0
+    b.ge Lflush_medial_angle
+    fmul v8.2d, v8.2d, v8.2d
+    faddp d8, v8.2d
+    ldr d12, [x24, #medial_space]
+    fmul d12, d12, d12
+    fcmp d8, d12
+    b.lt Lflush_medial_point
+Lflush_medial_angle:
     ext v8.16b, v6.16b, v6.16b, #8
     fmul v8.2d, v8.2d, v4.2d
     dup v29.2d, v8.d[1]

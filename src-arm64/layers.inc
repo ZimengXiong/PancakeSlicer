@@ -193,8 +193,11 @@ outer_layer:
     fmul d2, d2, d29
     fadd d0, d0, d2
     str d0, [x28, #TC.save + 128]
-    ldr x0, [x24, #margin_wall]
-    str x0, [x28, #TC.save + 136]
+    ldr d29, [x24, #half]
+    fmul d2, d2, d29
+    ldr d29, [x24, #margin_wall]
+    fmax d2, d2, d29
+    str d2, [x28, #TC.save + 136]
     ldr x0, [x24, #thin_least]
     str x0, [x28, #TC.md_min]
     str wzr, [x28, #TC.med_role]

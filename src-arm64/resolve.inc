@@ -1394,6 +1394,7 @@ Lcopy_range_done:
     ret
 
 resolve:
+    str wzr, [x28, #TC.dropped]
     ldr w1, [x28, #TC.setRaw + SET.ns]
     add w1, w1, #15
     lsr w1, w1, #4
@@ -1419,6 +1420,7 @@ Lresolve_clear_flags:
     add x5, x5, #64
     subs w1, w1, #1
     b.ne Lresolve_clear_flags
+    invoke trim_insets
 Lresolve_cleared:
     invoke scan_blocks
     str wzr, [x28, #TC.errors]
@@ -1429,7 +1431,6 @@ Lresolve_cleared:
     str w13, [x0, #SET.ns]
     mov w13, #1
     str w13, [x28, #TC.nchain]
-    str wzr, [x28, #TC.dropped]
     str wzr, [x28, #TC.contour]
 Lresolve_contour:
     ldr w0, [x28, #TC.contour]
@@ -1731,6 +1732,36 @@ Lresolve_closed:
     cmp w1, #3
     b.lo Lresolve_trace_next
     ldr x5, [x28, #TC.dst]
+    b.ne Lresolve_finish
+    ldr w12, [x28, #TC.track]
+    cbz w12, Lresolve_finish
+    ldr w12, [x28, #TC.med_role]
+    cbnz w12, Lresolve_finish
+    area x8, CH_HI
+    ldr w12, [x8, x19, lsl #2]
+    cmp w23, w12
+    b.eq Lresolve_finish
+    ldp x8, x9, [x5]
+    add x8, x8, x0, lsl #2
+    add x9, x9, x0, lsl #2
+    ldr w10, [x8]
+    ldr w11, [x9]
+    ldp w12, w13, [x8, #4]
+    ldp w14, w15, [x9, #4]
+    sub w12, w12, w10
+    sub w13, w13, w10
+    sub w14, w14, w11
+    sub w15, w15, w11
+    smull x12, w12, w15
+    smsubl x12, w13, w14, x12
+    scvtf d0, x12
+    fabs d0, d0
+    ldr d1, [x24, #half]
+    fmul d0, d0, d1
+    ldr d1, [x24, #wall_area]
+    fcmp d0, d1
+    b.lt Lresolve_trace_next
+Lresolve_finish:
     invoke close_contour
 Lresolve_trace_next:
     add w19, w19, #1
