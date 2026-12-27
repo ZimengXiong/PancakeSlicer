@@ -1,3 +1,84 @@
+trim_insets:
+    mov r12, [T + TC.src]
+    mov r8, [r12 + SET.x]
+    mov r9, [r12 + SET.y]
+    mov r10, [r12 + SET.cs]
+    mov r11, [r12 + SET.cn]
+    vmovsd xmm6, [T + TC.md_max]
+    vaddsd xmm6, xmm6, [core_eps]
+    vxorpd xmm7, xmm7, xmm7
+    vsubsd xmm7, xmm7, [core_eps]
+    xor ebx, ebx
+    xor ebp, ebp
+.loop:
+    mov esi, [r10 + rbx * 4]
+    mov ecx, [r11 + rbx * 4]
+    lea edi, [rsi + rcx]
+    mov eax, esi
+    cmp ecx, 8
+    ja .edge
+    vmovsd xmm0, [T + LEN + rsi * 8]
+    lea ecx, [rsi + 1]
+.longest:
+    vucomisd xmm0, [T + LEN + rcx * 8]
+    cmovb eax, ecx
+    vmaxsd xmm0, xmm0, [T + LEN + rcx * 8]
+    inc ecx
+    cmp ecx, edi
+    jb .longest
+.edge:
+    mov r13d, [r8 + rax * 4]
+    mov r14d, [r9 + rax * 4]
+    vmovsd xmm0, [T + UX + rax * 8]
+    vmovsd xmm1, [T + UY + rax * 8]
+    lea ecx, [rsi + rdi]
+    shr ecx, 1
+    mov edx, esi
+.project:
+    mov eax, [r8 + rcx * 4]
+    sub eax, r13d
+    vcvtsi2sd xmm2, FP_SRC, eax
+    mov eax, [r9 + rcx * 4]
+    sub eax, r14d
+    vcvtsi2sd xmm3, FP_SRC, eax
+    vmulsd xmm2, xmm2, xmm1
+    vfmsub231sd xmm2, xmm3, xmm0
+    vucomisd xmm2, xmm6
+    ja .keep
+    vucomisd xmm2, xmm7
+    jb .keep
+    mov ecx, edx
+    inc edx
+    cmp ecx, edi
+    jb .project
+    mov r13d, [T + RAW_CS + rbx * 4]
+    mov ecx, [T + RAW_CN + rbx * 4]
+    lea r14d, [r13 + rcx]
+    mov eax, r13d
+    vxorpd xmm0, xmm0, xmm0
+    vmovsd xmm1, [one]
+    call mark_range
+    mov r8, [r12 + SET.x]
+    mov r9, [r12 + SET.y]
+    mov r10, [r12 + SET.cs]
+    mov r11, [r12 + SET.cn]
+    jmp .next
+.keep:
+    cmp ebp, ebx
+    je .kept
+    mov eax, [T + RAW_CS + rbx * 4]
+    mov ecx, [T + RAW_CN + rbx * 4]
+    mov [T + RAW_CS + rbp * 4], eax
+    mov [T + RAW_CN + rbp * 4], ecx
+.kept:
+    inc ebp
+.next:
+    inc ebx
+    cmp ebx, [r12 + SET.nc]
+    jb .loop
+    mov [T + TC.setRaw + SET.nc], ebp
+    ret
+
 medial:
     cmp dword [T + TC.dropped], 0
     jne .work

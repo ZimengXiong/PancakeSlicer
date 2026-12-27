@@ -1165,6 +1165,22 @@ copy_range:
     ret
 
 resolve:
+    mov dword [T + TC.dropped], 0
+    cmp dword [T + TC.track], 0
+    je .cleared
+    mov rax, [T + TC.src]
+    mov ecx, [rax + SET.ns]
+    add ecx, 63
+    shr ecx, 6
+    lea rdi, [T + FLAG]
+    ZERO64
+.clear_flags:
+    CLEAR64 rdi
+    add rdi, 64
+    dec ecx
+    jnz .clear_flags
+    call trim_insets
+.cleared:
     lea rbx, [T + RAW_BLOCKS]
     lea rsi, [T + TC.setRaw]
     call make_blocks
@@ -1193,26 +1209,12 @@ resolve:
     add rdi, 64
     dec ecx
     jnz .clear
-    cmp dword [T + TC.track], 0
-    je .cleared
-    mov rax, [T + TC.src]
-    mov ecx, [rax + SET.ns]
-    add ecx, 63
-    shr ecx, 6
-    lea rdi, [T + FLAG]
-.clear_flags:
-    CLEAR64 rdi
-    add rdi, 64
-    dec ecx
-    jnz .clear_flags
-.cleared:
     mov dword [T + TC.errors], 0
     call find_crossings
     mov rax, [T + TC.dst]
     mov dword [rax + SET.nc], 0
     mov dword [rax + SET.ns], 16
     mov dword [T + TC.nchain], 1
-    mov dword [T + TC.dropped], 0
     mov dword [T + TC.contour], 0
 .contour:
     mov eax, [T + TC.contour]

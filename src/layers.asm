@@ -249,7 +249,9 @@ outer_layer:
     vmulsd xmm1, xmm1, [units]
     vaddsd xmm0, xmm0, xmm1
     vmovsd [T + TC.save + 128], xmm0
-    PARAM save + 136, margin_wall
+    vmulsd xmm1, xmm1, [half]
+    vmaxsd xmm1, xmm1, [margin_wall]
+    vmovsd [T + TC.save + 136], xmm1
     PARAM md_min, thin_least
     mov dword [T + TC.med_role], ROLE_OUTER
     lea r12, [T + TC.setN0]
