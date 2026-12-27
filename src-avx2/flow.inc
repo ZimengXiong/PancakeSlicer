@@ -36,6 +36,8 @@
 .converted:
     vbroadcastsd ymm13, [T + TC.flow]
     vbroadcastsd ymm14, [T + TC.loss]
+    cmp r13d, ROLE_ROOF
+    je .bead
     cmp r13d, ROLE_FOOT
     jb .bead
     vbroadcastsd ymm9, [half]

@@ -11,80 +11,127 @@ bridge_axis:
     imul rax, rcx
     add rax, [need_grid]
     mov [T + TC.map], rax
-    mov rdi, rax
-    sub rdi, r14
-    xor ebx, ebx
-    xor ebp, ebp
-    xor r8d, r8d
-    xor r9d, r9d
-    xor r10d, r10d
     xor r13d, r13d
+    xor edx, edx
 .score:
-    mov rdx, [rax]
-    test rdx, rdx
+    mov rsi, [rax]
+    test rsi, rsi
     jz .next
-    popcnt rsi, rdx
-    add r10d, esi
-    mov r11, [rax + r14 * 2]
-    and r11, [rdi]
-    and r11, [rax + r14]
-    and r11, [rdi - 0]
-    and r11, rdx
-    mov r12, r11
-    shr r12, 1
-    and r11, r12
-    mov r12, r11
-    shr r12, 2
-    and r11, r12
-    popcnt r11, r11
-    add r13d, r11d
-    mov rsi, [rax - 8]
-    mov r11, rdx
-    shld r11, rsi, 1
-    andn r11, r11, rdx
-    popcnt r11, r11
-    add ebx, r11d
-    mov rsi, [rdi]
-    andn r11, rsi, rdx
-    popcnt r11, r11
-    add ebp, r11d
-    mov r11, [rdi - 8]
-    mov r12, rsi
-    shld r12, r11, 1
-    andn r12, r12, rdx
-    popcnt r12, r12
-    add r8d, r12d
-    mov r11, [rdi + 8]
-    shrd rsi, r11, 1
-    andn rsi, rsi, rdx
-    popcnt rsi, rsi
-    add r9d, esi
+    inc edx
+    and rsi, [rax + r14]
+    and rsi, [rax + r14 * 2]
+    mov rdi, rsi
+    shr rdi, 1
+    and rdi, rsi
+    mov rsi, rdi
+    shr rdi, 2
+    and rdi, rsi
+    popcnt rdi, rdi
+    add r13d, edi
+    cmp r13d, 12
+    jae .large
 .next:
     add rax, 8
-    add rdi, 8
     sub rcx, 8
     jnz .score
-    test r10d, r10d
+    test edx, edx
     jz .done
+.large:
     mov dword [T + TC.grounded], 0
-    cmp r13d, 12
-    jb .done
-    xor eax, eax
-    cmp r9d, r8d
-    seta al
-    cmova r8d, r9d
-    imul r8d, r8d, 100
-    imul ebx, ebx, 141
-    imul ebp, ebp, 141
-    mov edx, 2
-    cmp ebx, r8d
-    cmova eax, edx
-    cmova r8d, ebx
-    inc edx
-    cmp ebp, r8d
-    cmova eax, edx
-    mov [T + TC.direction], eax
 .done:
+    ret
+
+prepare_core:
+    mov r8, [rsi + SET.x]
+    mov r9, [rsi + SET.y]
+    mov r10, [rsi + SET.cs]
+    mov r11, [rsi + SET.cn]
+    xor ebx, ebx
+    mov eax, [T + TC.direction]
+    mov [T + TC.axes], ebx
+    mov [T + TC.scoring], ebx
+    cmp r13d, 12
+    jb .contour
+    cmp dword [T + TC.grounded], 0
+    jne .contour
+    mov dword [T + TC.scoring], 1
+.contour:
+    mov ecx, [r10 + rbx * 4]
+    mov edx, [r11 + rbx * 4]
+    add edx, ecx
+    xor edi, edi
+.edge:
+    mov [T + RAW_SRC + rcx * 4], ebx
+    movsxd rax, dword [r8 + rcx * 4]
+    movsxd rbp, dword [r9 + rcx * 4 + 4]
+    imul rax, rbp
+    add rdi, rax
+    movsxd rax, dword [r9 + rcx * 4]
+    movsxd rbp, dword [r8 + rcx * 4 + 4]
+    imul rax, rbp
+    sub rdi, rax
+    inc ecx
+    cmp ecx, edx
+    jb .edge
+    mov rax, 300000000000
+    cmp rdi, rax
+    setb [T + FLAG + rbx]
+    mov eax, [T + TC.direction]
+    mov [T + RAW_X + rbx * 4], eax
+    mov qword [T + LEN + rbx * 8], 0
+    mov [T + RAW_Y + rbx * 4], ebx
+    test rdi, rdi
+    jns .next
+    mov dword [T + RAW_Y + rbx * 4], -1
+.next:
+    inc ebx
+    cmp ebx, [rsi + SET.nc]
+    jb .contour
+    ret
+
+score_bridges:
+    mov rsi, [T + TC.core]
+    mov ecx, [rsi + SET.nc]
+    lea rdi, [T + UX]
+    xor eax, eax
+    rep stosq
+    xor ebx, ebx
+.stroke:
+    cmp ebx, [T + TC.nsolid]
+    jae .choose
+    cmp dword [T + SO_KIND + rbx * 4], ROLE_BRIDGE
+    jne .next
+    mov edx, [T + SO_IA + rbx * 4]
+    mov eax, [T + SO_B + rbx * 4]
+    sub eax, [T + SO_A + rbx * 4]
+    cmp dword [T + TC.dir], 2
+    jae .axial
+    vcvtsi2sd xmm0, xmm0, eax
+    vdivsd xmm0, xmm0, [root2]
+    vcvtsd2si eax, xmm0
+.axial:
+    cmp dword [T + SO_IB + rbx * 4], 3
+    je .held
+    neg eax
+    cdqe
+.held:
+    add [T + UX + rdx * 8], rax
+.next:
+    inc ebx
+    jmp .stroke
+.choose:
+    mov edx, [T + TC.dir]
+    mov ecx, [rsi + SET.nc]
+.loop:
+    dec ecx
+    mov rax, [T + UX + rcx * 8]
+    cmp rax, [T + LEN + rcx * 8]
+    jle .skip
+    mov [T + LEN + rcx * 8], rax
+    mov [T + RAW_X + rcx * 4], edx
+.skip:
+    test ecx, ecx
+    jnz .loop
     ret
 
 mark_overhangs:
@@ -109,14 +156,7 @@ mark_overhangs:
     mov eax, [T + PA_R + rbx * 4]
     inc ebx
     cmp eax, ROLE_INNER
-    jbe .wall
-    cmp eax, ROLE_BOTTOM
-    jb .path
-    cmp eax, ROLE_TOP
     ja .path
-    mov r10d, ROLE_BRIDGE
-    mov r11d, 6
-    jmp .walk
 .wall:
     cmp dword [T + PA_W + rbx * 4 - 4], 0
     je .path
@@ -277,51 +317,6 @@ mark_overhangs:
     mov [T + PA_S + rbx * 4 - 4], r11d
     mov [T + PA_C + rbx * 4 - 4], ebp
     mov byte [T + PA_SPLIT + rbx - 1], 1
-    jmp .path
-.walk:
-    mov esi, [T + PA_S + rbx * 4 - 4]
-    mov ebp, [T + PA_C + rbx * 4 - 4]
-    add ebp, esi
-    LOADPT xmm0, r8, r9, rsi
-    vmulpd xmm0, xmm0, xmm6
-.edge:
-    inc esi
-    LOADPT xmm1, r8, r9, rsi
-    vmulpd xmm1, xmm1, xmm6
-    vsubpd xmm2, xmm1, xmm0
-    vandpd xmm3, xmm2, [abs_mask]
-    vunpckhpd xmm4, xmm3, xmm3
-    vmaxsd xmm3, xmm3, xmm4
-    vcvttsd2si ecx, xmm3
-    inc ecx
-    vcvtsi2sd xmm3, xmm3, ecx
-    vmovddup xmm3, xmm3
-    vdivpd xmm2, xmm2, xmm3
-.point:
-    vcvtpd2dq xmm3, xmm0
-    vpsubd xmm3, xmm3, xmm7
-    vmovd eax, xmm3
-    vpextrd edx, xmm3, 1
-    cmp eax, r12d
-    jae .skip
-    cmp edx, [raster_rows]
-    jae .skip
-    imul edx, r14d
-    bt [rdi + rdx], eax
-    jnc .skip
-    dec r11d
-    jz .found
-.skip:
-    vaddpd xmm0, xmm0, xmm2
-    dec ecx
-    jnz .point
-    vmovapd xmm0, xmm1
-    lea eax, [rsi + 1]
-    cmp eax, ebp
-    jb .edge
-    jmp .path
-.found:
-    mov [T + PA_R + rbx * 4 - 4], r10d
     jmp .path
 .done:
     ret

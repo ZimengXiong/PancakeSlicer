@@ -296,6 +296,7 @@ plan_beads:
     vmovsd [rdi + ROLE_TOP * 8], xmm8
     vmovsd [rdi + ROLE_SPARSE * 8], xmm9
     vmovsd [rdi + ROLE_BRIDGE * 8], xmm8
+    vmovsd [rdi + ROLE_ROOF * 8], xmm8
     vmovsd [rdi + ROLE_OVERHANG * 8], xmm9
     vmovsd [rdi + ROLE_BRIM * 8], xmm9
     vmovsd [rdi + ROLE_SKIRT * 8], xmm9

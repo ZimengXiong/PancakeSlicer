@@ -179,9 +179,8 @@ int_bias: dd BIAS
 jitter_table: dd 29, 26, 7, 3, 25, 18, 127, 63
 jitter_mul: dd 0x9E3779B1
 leading_line: dd 0x00406030
-shell_least: dd 70711
+shell_least: dd 12000
 shell_anchor: dd 113137
-sparse_least: dd 212132
 solid_least: dd 14142
 solid_reach: dd 141421
 sparse_reach: dd 1414214
@@ -214,6 +213,7 @@ role_text:
     ROLE "Brim"
     ROLE "Support interface"
     ROLE "Support interface"
+    ROLE "Internal Bridge"
 
 STRING text_layer, ";LAYER_CHANGE", 10, ";Z:"
 STRING text_height, 10, ";HEIGHT:"
@@ -352,7 +352,7 @@ arg_bed: dq 350.0
 arg_threads: dq 0.0
 width_outer: dq 0.42
 width_inner: dq 0.45
-role_speed: dq 120.0, 200.0, 100.0, 100.0, 200.0, 100.0, 200.0, 30.0, 35.0, 90.0, 50.0, 50.0, 50.0, 35.0, 25.0
+role_speed: dq 120.0, 200.0, 100.0, 100.0, 200.0, 100.0, 200.0, 30.0, 35.0, 90.0, 50.0, 50.0, 50.0, 35.0, 25.0, 30.0
 arg_first: dq 0.0
 arg_width: dq 0.0
 bed_x: dq 350.0

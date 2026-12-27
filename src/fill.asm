@@ -116,7 +116,7 @@ add_loops:
 .done:
     ret
 
-covered:
+coverage:
     xor edx, edx
     test rsi, rsi
     jz .done
@@ -134,74 +134,132 @@ covered:
     mov r9d, [rdi + rcx * 4]
     mov r10d, [rdi + rcx * 4 + 4]
     add ecx, 2
-    cmp r9d, eax
-    cmovl r9d, eax
-    cmp r10d, r11d
-    cmovg r10d, r11d
-    sub r10d, r9d
+    cmp r10d, eax
     jle .pair
-    add edx, r10d
-    jmp .pair
+    cmp r9d, r11d
+    jge .done
+    cmp r9d, eax
+    jg .air
+    cmp r10d, r11d
+    cmovl r11d, r10d
+    inc edx
+    ret
+.air:
+    mov r11d, r9d
 .done:
     ret
 
 put_solid:
-    mov r11d, eax
-    mov eax, r8d
-    mov ecx, r11d
-    sub ecx, eax
-    cmp ecx, [solid_least]
-    jge .keep
-    ret
+    cmp dword [T + TC.pass], 0
+    jne .done
+    mov ecx, [T + TC.owner]
+    mov ecx, [T + RAW_X + rcx * 4]
+    cmp ecx, [T + TC.dir]
+    je .keep
+    cmp dword [T + TC.scoring], 0
+    je .done
 .keep:
     push rdi
     push r8
     push r9
     push r10
+    push rax
+    mov eax, r8d
+    mov r11d, [rsp]
+    mov edi, ROLE_BOTTOM
+    cmp dword [T + TC.layer], 0
+    je .store
+.next:
+    mov r11d, [rsp]
+    mov rsi, [T + TC.save + 48]
+    call coverage
+    test edx, edx
+    jz .unsupported
+    cmp r11d, [rsp]
+    je .supported
+    sub r11d, [T + TC.anchor]
+    lea ecx, [rax + 20000]
+    cmp r11d, ecx
+    jg .supported
+    mov r10d, [T + TC.anchor]
+    lea r11d, [r11 + r10]
+    jmp .start_bridge
+.supported:
+    cmp dword [T + TC.scoring], 0
+    jne .advance
+    mov rsi, [T + TC.save + 40]
+    call coverage
+    mov edi, ROLE_TOP
+    test edx, edx
+    jz .store
+    mov edi, ROLE_SOLID
+    cmp dword [T + TC.small], 0
+    jne .store
+    cmp qword [T + TC.near_top], 0
+    je .store
+    mov rsi, [T + TC.near_top]
+    call coverage
+    test edx, edx
+    jz .solid
+    mov rsi, [T + TC.far_top]
+    call coverage
+    test edx, edx
+    jnz .solid
+    mov edi, ROLE_ROOF
+    jmp .store
+.solid:
+    mov edi, ROLE_SOLID
+    jmp .store
+.start_bridge:
+    push rax
+    mov eax, r11d
+    mov r11d, [rsp + 8]
+    mov rsi, [T + TC.save + 48]
+    call coverage
+    pop rax
+.unsupported:
+    mov edi, ROLE_BRIDGE
+    xor edx, edx
+    cmp eax, [rsp + 24]
+    setg dl
+    cmp r11d, [rsp]
+    jge .bridge
+    add edx, 2
+    add r11d, [T + TC.anchor]
+    cmp r11d, [rsp]
+    cmovg r11d, [rsp]
+.bridge:
+    mov ecx, r11d
+    sub ecx, eax
+    cmp ecx, 60000
+    jae .store
+    mov edi, ROLE_BOTTOM
+.store:
+    mov ecx, r11d
+    sub ecx, eax
+    cmp ecx, [solid_least]
+    jl .advance
     mov ecx, [T + TC.nsolid]
     cmp ecx, SLOTS - 65536
     ja too_complex
-    lea rsi, [T + SO_A]
-    mov [rsi + rcx * 4], eax
-    lea rsi, [T + SO_B]
-    mov [rsi + rcx * 4], r11d
-    lea rsi, [T + SO_IA]
-    mov [rsi + rcx * 4], r9d
-    lea rsi, [T + SO_IB]
-    mov [rsi + rcx * 4], edx
-    lea rsi, [T + SO_J]
-    mov [rsi + rcx * 4], ebp
-    mov rsi, [T + TC.save + 40]
-    call covered
-    mov ecx, r11d
-    sub ecx, eax
-    lea edi, [rdx * 2]
-    cmp edi, ecx
-    mov edi, 1
-    jl .kind
-    mov rsi, [T + TC.save + 48]
-    call covered
-    mov ecx, r11d
-    sub ecx, eax
-    lea edi, [rdx * 2]
-    xor r8d, r8d
-    cmp edi, ecx
-    setl r8b
-    lea edi, [r8 * 2]
-.kind:
-    cmp dword [T + TC.layer], 0
-    jne .store
-    mov edi, 2
-.store:
-    mov ecx, [T + TC.nsolid]
-    lea rsi, [T + SO_KIND]
-    mov [rsi + rcx * 4], edi
-    inc ecx
-    mov [T + TC.nsolid], ecx
+    mov [T + SO_A + rcx * 4], eax
+    mov [T + SO_B + rcx * 4], r11d
+    mov [T + SO_KIND + rcx * 4], edi
+    mov [T + SO_J + rcx * 4], ebp
+    mov edi, [T + TC.owner]
+    mov [T + SO_IA + rcx * 4], edi
+    mov [T + SO_IB + rcx * 4], edx
+    inc dword [T + TC.nsolid]
+.advance:
+    mov eax, r11d
+    cmp eax, [rsp]
+    jl .next
+    add rsp, 8
     pop r10
     pop r9
     pop r8
     pop rdi
+.done:
     ret
 
 put_sparse:
@@ -236,6 +294,40 @@ fill:
     ret
 .some:
     mov dword [T + TC.pass], 0
+    call prepare_core
+    cmp dword [T + TC.scoring], 0
+    je .normal
+    mov dword [T + TC.solid_dir], 3
+.score:
+    mov eax, [T + TC.solid_dir]
+    mov rsi, [T + TC.core]
+    call .pass
+    call score_bridges
+    dec dword [T + TC.solid_dir]
+    jns .score
+    mov dword [T + TC.scoring], 0
+    mov rsi, [T + TC.core]
+    mov ecx, [rsi + SET.nc]
+    xor eax, eax
+.axes:
+    dec ecx
+    mov edx, [T + RAW_X + rcx * 4]
+    bts eax, edx
+    test ecx, ecx
+    jnz .axes
+    mov edx, [T + TC.direction]
+    btr eax, edx
+    mov [T + TC.axes], eax
+.extra:
+    bsf eax, [T + TC.axes]
+    jz .normal
+    btr [T + TC.axes], eax
+    mov rsi, [T + TC.core]
+    call .pass
+    call link_solid
+    jmp .extra
+.normal:
+    mov rsi, [T + TC.core]
     mov eax, [T + TC.direction]
     call .pass
     call link_solid
@@ -292,6 +384,12 @@ fill:
     xor r9d, r9d
     mov qword [T + TC.save + 40], 0
     mov qword [T + TC.save + 48], 0
+    mov qword [T + TC.far_top], 0
+    mov qword [T + TC.near_top], 0
+    mov edx, 80000
+    cmp dword [T + TC.dir], 2
+    cmovb edx, [shell_anchor]
+    mov [T + TC.anchor], edx
     mov ecx, 1
 .above:
     lea edx, [rax + rcx]
@@ -303,6 +401,21 @@ fill:
     jne .above_far
     mov [T + TC.save + 40], r10
 .above_far:
+    cmp eax, [opt_bottom]
+    jbe .ordinary
+    vmovsd xmm0, [arg_infill]
+    vucomisd xmm0, [hundred]
+    jae .ordinary
+    mov edx, [opt_top]
+    cmp ecx, edx
+    jne .near
+    mov [T + TC.far_top], r10
+.near:
+    dec edx
+    cmp ecx, edx
+    jne .ordinary
+    mov [T + TC.near_top], r10
+.ordinary:
     cmp ecx, [opt_top]
     ja .above_done
     mov [rdi + r8 * 8], r10
@@ -444,6 +557,7 @@ fill:
     mov [T + TC.save + 80], r9
     mov [T + TC.save + 88], ebx
     xor r14d, r14d
+    mov dword [T + TC.owner], 0
 .interval:
     mov r8d, [r12 + 4]
     mov r9d, [r12]
@@ -453,12 +567,29 @@ fill:
     mov [T + TC.save + 96], eax
     mov [T + TC.save + 100], r8d
     add r12, 16
+    mov eax, [T + RAW_SRC + r9 * 4]
+    mov ecx, [T + RAW_Y + rax * 4]
+    test ecx, ecx
+    jns .owner
+    mov ecx, [T + TC.owner]
+    mov [T + RAW_Y + rax * 4], ecx
+.owner:
+    mov [T + TC.owner], ecx
+    movzx eax, byte [T + FLAG + rcx]
+    mov [T + TC.small], eax
+    test eax, eax
+    jnz .interval_end
 .sub:
     mov rdi, [T + TC.save + 72]
     mov rsi, [T + TC.save + 80]
     cmp r14d, [T + TC.save + 88]
     jae .interval_end
     mov eax, [rdi + r14 * 4]
+    cmp eax, [T + TC.save + 100]
+    jge .current
+    inc r14d
+    jmp .sub
+.current:
     cmp eax, [T + TC.save + 92]
     jge .interval_end
     mov r11d, [rsi + r14 * 4]
@@ -502,7 +633,7 @@ fill:
 .sized:
     mov ecx, r11d
     sub ecx, eax
-    cmp ecx, [sparse_least]
+    cmp ecx, [solid_least]
     jl .sub
     push r11
     push rdx
@@ -583,8 +714,8 @@ put_point:
     jl .start_next
     mov eax, [T + TC.npoint]
     mov [T + TC.save + 4], eax
-    vpxor xmm0, xmm0, xmm0
-    vmovdqu [T + TC.save + 8], xmm0
+    mov eax, [rsi + rbx * 4]
+    mov [T + TC.kind], eax
     mov ebp, ebx
     xor r14d, r14d
 .walk:
@@ -595,9 +726,6 @@ put_point:
     lea rdi, [T + %2_B]
     mov r12d, [rsi + rbp * 4]
     mov r13d, [rdi + rbp * 4]
-    mov eax, r13d
-    sub eax, r12d
-    add [T + TC.save + 8 + rcx * 4], eax
     test r14d, r14d
     jz .forward
     xchg r12d, r13d
@@ -627,8 +755,9 @@ put_point:
 .candidate:
     cmp edx, r8d
     jae .picked
-    cmp dword [rsi + rdx * 4], 0
-    jl .candidate_next
+    mov eax, [T + TC.kind]
+    cmp dword [rsi + rdx * 4], eax
+    jne .candidate_next
     mov eax, [rdi + rdx * 4]
     sub eax, r13d
     mov ecx, eax
@@ -670,15 +799,7 @@ put_point:
     mov edx, [T + TC.save + 4]
     sub edx, esi
 %ifidn %2, SO
-    mov eax, [T + TC.save + 8]
-    mov ecx, ROLE_SOLID
-    mov edi, ROLE_TOP
-    cmp eax, [T + TC.save + 12]
-    cmovl ecx, edi
-    cmovl eax, [T + TC.save + 12]
-    mov edi, ROLE_BOTTOM
-    cmp eax, [T + TC.save + 16]
-    cmovl ecx, edi
+    mov ecx, [T + TC.kind]
 %else
     mov ecx, ROLE_SPARSE
 %endif

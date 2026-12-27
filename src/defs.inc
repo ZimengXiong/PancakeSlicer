@@ -51,7 +51,8 @@ default rel
 %define ROLE_BRIM 12
 %define ROLE_FOOT 13
 %define ROLE_LOW 14
-%define ROLES 15
+%define ROLE_ROOF 15
+%define ROLES 16
 
 %define EQ 0
 %define LT 1
@@ -341,6 +342,15 @@ struc TC
 .turned resd 1
 .grounded resd 1
 .normalizing resd 1
+.axes resd 1
+.scoring resd 1
+.owner resd 1
+.anchor resd 1
+.far_top resq 1
+.near_top resq 1
+.small resd 1
+.kind resd 1
+.solid_dir resd 1
 endstruc
 %if TC_size > 4096
 %error thread header too large

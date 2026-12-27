@@ -500,7 +500,7 @@ emit_layer:
     call take_path
     jmp .wall
 .walls_done:
-    mov eax, 1 << ROLE_GAP | 1 << ROLE_BOTTOM | 1 << ROLE_SOLID | 1 << ROLE_SPARSE | 1 << ROLE_TOP | 1 << ROLE_BRIDGE
+    mov eax, 1 << ROLE_GAP | 1 << ROLE_BOTTOM | 1 << ROLE_SOLID | 1 << ROLE_SPARSE | 1 << ROLE_TOP | 1 << ROLE_BRIDGE | 1 << ROLE_ROOF
     call emit_group
     mov eax, [T + TC.layer]
     mov rcx, [layer_filament]
@@ -663,6 +663,8 @@ emit_span:
 .converted:
     vbroadcastsd zmm13, [T + TC.flow]
     vbroadcastsd zmm14, [T + TC.loss]
+    cmp r13d, ROLE_ROOF
+    je .bead
     cmp r13d, ROLE_FOOT
     jb .bead
     vmulpd zmm13, zmm13, [half]{1to8}
@@ -785,8 +787,13 @@ emit_span:
     je .same_role
     mov eax, [T + TC.last_role]
     mov [T + TC.last_role], r13d
+    cmp r13d, ROLE_ROOF
+    je .full_height
     cmp r13d, ROLE_FOOT
     jae .half_height
+.full_height:
+    cmp eax, ROLE_ROOF
+    je .role
     cmp eax, ROLE_FOOT
     jl .role
     mov eax, [T + TC.height]
