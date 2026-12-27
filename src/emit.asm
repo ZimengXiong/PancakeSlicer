@@ -296,8 +296,8 @@ measure:
     mov edx, [r8 + rcx * 4]
     mov esi, [r9 + rcx * 4]
     dec esi
-    cmp byte [T + PA_SPLIT + rcx], 0
-    jne .split
+    cmp byte [T + PA_SPLIT + rcx], 1
+    je .split
 %ifdef AVX2
 %include "src-avx2/measure.inc"
 %else
@@ -663,6 +663,11 @@ emit_path:
     pop rax
     test eax, eax
     jz emit_span
+    cmp eax, 1
+    je .roles
+    lea edx, [rax - 2]
+    jmp emit_span
+.roles:
     lea r10, [T + PV_ROLE + rsi]
     lea rax, [T + E_X]
     cmp r8, rax

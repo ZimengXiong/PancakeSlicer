@@ -190,7 +190,7 @@ mark_overhangs:
     ja .path
 .wall:
     cmp dword [T + PA_W + rbx * 4 - 4], 0
-    je .path
+    je .thin
     mov esi, [T + PA_S + rbx * 4 - 4]
     mov ebp, [T + PA_C + rbx * 4 - 4]
     add ebp, esi
@@ -415,6 +415,45 @@ mark_overhangs:
     mov [T + PA_C + rbx * 4 - 4], ebp
     xor r12d, r12d
     mov byte [T + PA_SPLIT + rbx - 1], 1
+    jmp .path
+.thin:
+    mov esi, [T + PA_S + rbx * 4 - 4]
+    mov ebp, [T + PA_C + rbx * 4 - 4]
+    lea ebp, [rsi + rbp - 1]
+    LOADPT xmm0, r8, r9, rsi
+    LOADPT xmm1, r8, r9, rbp
+    vmulpd xmm0, xmm0, xmm6
+    vmulpd xmm1, xmm1, xmm6
+    vcvttpd2dq xmm0, xmm0
+    vcvttpd2dq xmm1, xmm1
+    vpunpcklqdq xmm0, xmm0, xmm1
+    vpsubd xmm0, xmm0, xmm7
+    vpackssdw xmm0, xmm0, xmm0
+    vpmaddwd xmm0, xmm0, xmm8
+    vmovd edx, xmm0
+    vpextrd ecx, xmm0, 1
+    lea rdi, [T + WALL_TILES]
+%macro ANCHORED 2
+    lea eax, [%1 - 1]
+    mov r10d, eax
+    shr r10d, 3
+    and eax, 7
+    lea r11, [rdi + r10]
+    sub r11, r14
+    movzx r10d, word [r11]
+    movzx r11d, word [r11 + r14 * 2]
+    or r10d, r11d
+    shrx r10d, r10d, eax
+    test r10d, 7
+    setnz %2
+%endmacro
+    ANCHORED rdx, r13b
+    ANCHORED rcx, dl
+    mov al, r13b
+    cmp al, dl
+    je .path
+    add dl, 2
+    mov [T + PA_SPLIT + rbx - 1], dl
     jmp .path
 .done:
     ret

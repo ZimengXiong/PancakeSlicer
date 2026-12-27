@@ -373,7 +373,8 @@ Lmeasure_path:
     sub w4, w4, #1
     area x16, PA_SPLIT
     ldrb w12, [x16, x1]
-    cbnz w12, Lmeasure_split
+    cmp w12, #1
+    b.eq Lmeasure_split
     cmp w4, #1
     b.ne Lmeasure_multi
     add x16, x11, x2, lsl #2
@@ -906,6 +907,11 @@ Lemit_path_selected:
     ldr x19, [sp], #16
     ldr x0, [sp], #16
     cbz w0, emit_span
+    cmp w0, #1
+    b.eq Lemit_path_roles
+    sub w2, w0, #2
+    b emit_span
+Lemit_path_roles:
     add x10, x28, x4
     area_add x10, x10, PV_ROLE
     area x0, MD_X

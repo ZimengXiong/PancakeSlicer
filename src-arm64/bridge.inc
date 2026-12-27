@@ -227,7 +227,6 @@ Lmark_overhangs_wall:
     add x16, x28, x19, lsl #2
     area_add x16, x16, PA_W-4
     ldr w12, [x16]
-    cbz w12, Lmark_overhangs_path
     add x16, x28, x19, lsl #2
     area_add x16, x16, PA_S-4
     ldr w4, [x16]
@@ -236,6 +235,7 @@ Lmark_overhangs_wall:
     ldr w20, [x16]
     add w20, w20, w4
     ldr x5, [x28, #TC.save + 160]
+    cbz w12, Lmark_overhangs_thin
     add x6, x5, x23
     area x7, SAMPLE_CELL
     area x3, SAMPLE_EDGE
@@ -528,6 +528,50 @@ Lmark_overhangs_store:
     add x16, x28, x19
     area_add x16, x16, PA_SPLIT-1
     strb w13, [x16]
+    b Lmark_overhangs_path
+Lmark_overhangs_thin:
+    sub w20, w20, #1
+    mov w10, #0
+Lmark_overhangs_tip:
+    ldr s0, [x8, x4, lsl #2]
+    add x16, x9, x4, lsl #2
+    ld1 {v0.s}[1], [x16]
+    sxtl v0.2d, v0.2s
+    scvtf v0.2d, v0.2d
+    fmul v0.2d, v0.2d, v12.2d
+    fcvtzs v0.2d, v0.2d
+    xtn v0.2s, v0.2d
+    sub v0.2s, v0.2s, v14.2s
+    fmov w0, s0
+    umov w2, v0.s[1]
+    madd w2, w2, w21, w0
+    sub w2, w2, #1
+    add x13, x5, x2, lsr #3
+    sub x14, x13, x23
+    ldrh w0, [x14]
+    ldrh w12, [x13]
+    orr w0, w0, w12
+    ldrh w12, [x13, x23]
+    orr w0, w0, w12
+    add x14, x13, x23, lsl #1
+    ldrh w12, [x14]
+    orr w0, w0, w12
+    and w2, w2, #7
+    lsr w0, w0, w2
+    tst w0, #15
+    cset w0, ne
+    cbnz w10, Lmark_overhangs_both
+    mov w10, #1
+    mov w11, w0
+    mov w4, w20
+    b Lmark_overhangs_tip
+Lmark_overhangs_both:
+    cmp w0, w11
+    b.eq Lmark_overhangs_path
+    add w0, w0, #2
+    add x16, x28, x19
+    area_add x16, x16, PA_SPLIT-1
+    strb w0, [x16]
     b Lmark_overhangs_path
 Lmark_overhangs_done:
     ret
