@@ -419,7 +419,14 @@ mark_overhangs:
 .thin:
     mov esi, [T + PA_S + rbx * 4 - 4]
     mov ebp, [T + PA_C + rbx * 4 - 4]
+    cmp ebp, 2
+    jne .path
     lea ebp, [rsi + rbp - 1]
+    vmovss xmm0, [T + PV_W + rsi * 4]
+    vminss xmm0, xmm0, [T + PV_W + rbp * 4]
+    vcvtss2sd xmm0, xmm0, xmm0
+    vucomisd xmm0, [width_outer]
+    jb .path
     LOADPT xmm0, r8, r9, rsi
     LOADPT xmm1, r8, r9, rbp
     vmulpd xmm0, xmm0, xmm6

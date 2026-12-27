@@ -530,7 +530,18 @@ Lmark_overhangs_store:
     strb w13, [x16]
     b Lmark_overhangs_path
 Lmark_overhangs_thin:
+    sub w0, w20, w4
+    cmp w0, #2
+    b.ne Lmark_overhangs_path
     sub w20, w20, #1
+    area x16, PV_W
+    ldr s0, [x16, x4, lsl #2]
+    ldr s1, [x16, x20, lsl #2]
+    fmin s0, s0, s1
+    fcvt d0, s0
+    ldr d1, [x25, #width_outer]
+    fcmp d0, d1
+    b.lo Lmark_overhangs_path
     mov w10, #0
 Lmark_overhangs_tip:
     ldr s0, [x8, x4, lsl #2]

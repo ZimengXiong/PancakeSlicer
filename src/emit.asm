@@ -665,6 +665,17 @@ emit_path:
     jz emit_span
     cmp eax, 1
     je .roles
+    mov ecx, [r8 + rdx * 4]
+    sub ecx, [T + TC.posx]
+    add ecx, 100
+    cmp ecx, 200
+    ja .orient
+    mov ecx, [r9 + rdx * 4]
+    sub ecx, [T + TC.posy]
+    add ecx, 100
+    cmp ecx, 200
+    jbe emit_span
+.orient:
     lea edx, [rax - 2]
     jmp emit_span
 .roles:

@@ -909,6 +909,19 @@ Lemit_path_selected:
     cbz w0, emit_span
     cmp w0, #1
     b.eq Lemit_path_roles
+    ldr w12, [x8, x2, lsl #2]
+    ldr w13, [x28, #TC.posx]
+    sub w12, w12, w13
+    add w12, w12, #100
+    cmp w12, #200
+    b.hi Lemit_path_orient
+    ldr w12, [x9, x2, lsl #2]
+    ldr w13, [x28, #TC.posy]
+    sub w12, w12, w13
+    add w12, w12, #100
+    cmp w12, #200
+    b.ls emit_span
+Lemit_path_orient:
     sub w2, w0, #2
     b emit_span
 Lemit_path_roles:
