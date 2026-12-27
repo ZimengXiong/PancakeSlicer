@@ -1,5 +1,5 @@
 thread_setup:
-    movz x0, #0x22a0, lsl #16
+    movz x0, #0x22e0, lsl #16
     add x0, x0, x28
     str x0, [x28, #TC.persist]
     address x0, x28, A_X
@@ -54,10 +54,11 @@ Lparse_args_option:
     ldr x4, [x19]
     cbz x4, Lparse_args_check
     add x19, x19, #8
-    address x8, x24, option_table
+    add x8, x24, #option_table
 Lparse_args_match:
-    ldr x2, [x8]
-    cbz x2, Lparse_args_usage
+    ldr w2, [x8]
+    cbz w2, Lparse_args_usage
+    add x2, x24, x2
     mov x1, x4
 Lparse_args_char:
     ldrb w0, [x1]
@@ -67,7 +68,8 @@ Lparse_args_char:
     add x1, x1, #1
     add x2, x2, #1
     cbnz w0, Lparse_args_char
-    ldr x2, [x8, #8]
+    ldr w2, [x8, #4]
+    add x2, x25, x2
     add x0, x25, #supports
     cmp x2, x0
     b.ne Lparse_args_value
@@ -78,23 +80,24 @@ Lparse_args_value:
     ldr x5, [x19]
     cbz x5, Lparse_args_usage
     add x19, x19, #8
-    address x10, x24, pattern_names
+    add x10, x24, #pattern_names
     add x0, x25, #pattern
     cmp x2, x0
     b.eq Lparse_args_enum
-    address x10, x24, seam_names
+    add x10, x24, #seam_names
     add x0, x25, #seam
     cmp x2, x0
     b.eq Lparse_args_enum
     invoke parse_number
     b.lo Lparse_args_usage
-    ldr d29, [x8, #16]
+    ldr d29, [x8, #8]
     fcmp d0, d29
     b.lt Lparse_args_range
-    ldr d29, [x8, #24]
+    ldr d29, [x8, #16]
     fcmp d0, d29
     b.gt Lparse_args_range
-    ldr x2, [x8, #8]
+    ldr w2, [x8, #4]
+    add x2, x25, x2
     str d0, [x2]
     add x0, x25, #arg_bed
     cmp x2, x0
@@ -126,7 +129,7 @@ Lparse_args_skip:
     b.lo Lparse_args_try
     b Lparse_args_usage
 Lparse_args_next:
-    add x8, x8, #32
+    add x8, x8, #24
     b Lparse_args_match
 Lparse_args_check:
     ldr d29, [x25, #arg_walls]
@@ -261,6 +264,39 @@ Lparse_args_ready:
     fmul d0, d0, d29
     fcvtns w0, d0
     str w0, [x25, #bed_limit + 4]
+    ldr x12, [x25, #bed_z]
+    cbnz x12, Lparse_args_limit
+    mov w0, #400
+    ldr w12, [x25, #bed_limit]
+    movz w13, #0xec0, lsl #0
+    movk w13, #0x216, lsl #16
+    cmp w12, w13
+    b.ne Lparse_args_generic
+    ldr w12, [x25, #bed_limit + 4]
+    movz w13, #0x4800, lsl #0
+    movk w13, #0x1e8, lsl #16
+    cmp w12, w13
+    b.ne Lparse_args_generic
+    mov w0, #325
+Lparse_args_generic:
+    scvtf d0, w0
+    str d0, [x25, #bed_z]
+Lparse_args_limit:
+    ldr d0, [x25, #bed_z]
+    ldr d29, [x24, #thousand]
+    fmul d0, d0, d29
+    fcvtns w0, d0
+    str w0, [x25, #z_limit]
+    scvtf d0, w0
+    ldr d29, [x24, #thousand]
+    fdiv d0, d0, d29
+    str d0, [x25, #bed_z]
+    ldr d0, [x25, #max_flow]
+    ldr d29, [x24, #per_filament]
+    fmul d0, d0, d29
+    ldr d29, [x24, #sixty]
+    fmul d0, d0, d29
+    str d0, [x25, #flow_limit]
     ldr d0, [x25, #arg_first]
     ldr d29, [x24, #round_loss]
     fmul d2, d0, d29
@@ -291,7 +327,7 @@ Lparse_args_ready:
     str d0, [x25, #role_speed + 1 * 8]
     str d0, [x25, #role_speed + 4 * 8]
     str d0, [x25, #role_speed + 6 * 8]
-    mov w1, #14
+    mov w1, #15
     add x4, x25, #role_speed
 Lparse_args_cap:
     ldr d29, [x4, x1, lsl #3]
@@ -314,10 +350,10 @@ Lparse_args_cap:
     str s0, [x25, rot_s]
     ret
 Lparse_args_range:
-    address x4, x25, loc155_message
+    address x4, x25, loc159_message
     b die
 Lparse_args_usage:
-    address x4, x25, loc158_message
+    address x4, x25, loc162_message
     b die
 
 parse_number:

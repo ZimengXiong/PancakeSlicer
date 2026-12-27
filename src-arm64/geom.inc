@@ -91,11 +91,17 @@ Lsimplify_interpolate:
     mov w2, w0
     mov w13, #127
     and w2, w2, w13
-    add x16, x24, x2, lsl #3
-    ldr w13, [x16, #invlen_table + 4]
-    mul w4, w4, w13
-    add x16, x24, x2, lsl #3
+    add x16, x24, x2, lsl #2
     ldr w2, [x16, #invlen_table]
+    str x1, [sp, #-16]!
+    mov w1, w2
+    mov w13, #1023
+    and w1, w1, w13
+    mul w4, w4, w1
+    ldr x1, [sp], #16
+    mov w13, #-1024
+    and w2, w2, w13
+    lsr w2, w2, #3
     sub w2, w2, w4
     lsr w2, w2, #9
     lsr w0, w0, #6
@@ -466,7 +472,7 @@ raw_offset:
     ldr x10, [x4, #SET.cs]
     ldr x11, [x4, #SET.cn]
     ldr w0, [x4, #SET.nc]
-    str w0, [x28, #TC.save]
+    str w0, [x28]
     mov w19, #0
     str wzr, [x28, #TC.setRaw + SET.nc]
     mov w13, #16
@@ -480,7 +486,7 @@ raw_offset:
     ldr q0, [x1, x0]
     str q0, [x28, #TC.jitter]
 Lraw_offset_contour:
-    ldr w13, [x28, #TC.save]
+    ldr w13, [x28]
     cmp w19, w13
     b.hs Lraw_offset_done
     ldr w21, [x10, x19, lsl #2]
@@ -905,4 +911,97 @@ Lraw_offset_store:
     area x0, RAW_SRC
     str w1, [x0, x4, lsl #2]
     add w4, w4, #1
+    ret
+
+reject_collapsed:
+    ldr x8, [x21]
+    ldr x9, [x21, #SET.y]
+    ldr x10, [x21, #SET.cs]
+    ldr x11, [x21, #SET.cn]
+    ldr x0, [x28, #TC.parent]
+    ldr x22, [x0]
+    ldr x23, [x0, #SET.y]
+    ldr d0, [x28, #TC.save + 128]
+    ldr d29, [x24, #half]
+    fmul d0, d0, d29
+    fcvtns w20, d0
+    mov w19, #0
+    mov w5, #0
+Lreject_collapsed_loop:
+    ldr w13, [x21, #SET.nc]
+    cmp w19, w13
+    b.hs Lreject_collapsed_done
+    ldr w0, [x10, x19, lsl #2]
+    ldr w1, [x11, x19, lsl #2]
+    add w19, w19, #1
+    cmp w1, #8
+    b.hi Lreject_collapsed_keep
+    add w2, w1, w0
+    mov w4, w0
+    ldr s0, [x8, x0, lsl #2]
+    add x16, x9, x0, lsl #2
+    ld1 {v0.s}[1], [x16]
+    mov v2.16b, v0.16b
+Lreject_collapsed_bounds:
+    ldr s4, [x8, x4, lsl #2]
+    add x16, x9, x4, lsl #2
+    ld1 {v4.s}[1], [x16]
+    smin v0.4s, v0.4s, v4.4s
+    smax v2.4s, v2.4s, v4.4s
+    add w4, w4, #1
+    cmp w4, w2
+    b.lo Lreject_collapsed_bounds
+    sub v2.4s, v2.4s, v0.4s
+    fmov w4, s2
+    lsr w4, w4, #1
+    cmp w4, w20
+    b.hi Lreject_collapsed_keep
+    umov w4, v2.s[1]
+    lsr w4, w4, #1
+    cmp w4, w20
+    b.hi Lreject_collapsed_keep
+    add v2.4s, v2.4s, v0.4s
+    add v2.4s, v2.4s, v0.4s
+    sshr v2.4s, v2.4s, #1
+    ldr x2, [x28, #TC.parent]
+    ldr w4, [x2, #SET.nc]
+    str x19, [sp, #-16]!
+    str x5, [sp, #-16]!
+Lreject_collapsed_parent:
+    subs w4, w4, #1
+    b.mi Lreject_collapsed_clear
+    ldr x19, [x2, #SET.cs]
+    ldr w5, [x19, x4, lsl #2]
+    ldr x19, [x2, #SET.cn]
+    ldr w19, [x19, x4, lsl #2]
+Lreject_collapsed_match:
+    ldr s0, [x22, x5, lsl #2]
+    add x16, x23, x5, lsl #2
+    ld1 {v0.s}[1], [x16]
+    sub v0.4s, v0.4s, v2.4s
+    abs v0.4s, v0.4s
+    rev64 v4.4s, v0.4s
+    smax v4.4s, v0.4s, v4.4s
+    fmov w8, s4
+    cmp w8, w20
+    ldr x8, [x21]
+    b.lo Lreject_collapsed_reject
+    add w5, w5, #1
+    subs w19, w19, #1
+    b.ne Lreject_collapsed_match
+    b Lreject_collapsed_parent
+Lreject_collapsed_reject:
+    ldr x5, [sp], #16
+    ldr x19, [sp], #16
+    b Lreject_collapsed_loop
+Lreject_collapsed_clear:
+    ldr x5, [sp], #16
+    ldr x19, [sp], #16
+Lreject_collapsed_keep:
+    str w0, [x10, x5, lsl #2]
+    str w1, [x11, x5, lsl #2]
+    add w5, w5, #1
+    b Lreject_collapsed_loop
+Lreject_collapsed_done:
+    str w5, [x21, #SET.nc]
     ret

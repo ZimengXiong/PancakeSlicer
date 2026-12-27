@@ -20,11 +20,38 @@ Lclaim_buffer:
     b.hs Lend_paths
     str w0, [x28, TC.layer]
     bl path_layer
+    ldr w0, [x25, seam]
+    cmp w0, #2
+    b.ne Lemit_ready
+    ldr w1, [x28, TC.layer]
+    add x3, x25, emit_next
+Lwait_turn:
+    ldaxr w0, [x3]
+    cmp w0, w1
+    b.eq Lgot_turn
+    wfe
+    b Lwait_turn
+Lgot_turn:
+    clrex
+Lemit_ready:
     ldr w0, [x28, TC.buffer]
     ldr x5, [x25, out_buffers]
     add x5, x5, x0, lsl #28
     str x5, [sp, #-16]!
     bl emit_layer
+    ldr w0, [x25, seam]
+    cmp w0, #2
+    b.ne Lemitted
+    ldr w0, [x28, TC.npath]
+    cbz w0, Ladvance
+    ldr x0, [x28, TC.posx]
+    str x0, [x25, last_xy]
+Ladvance:
+    ldr w0, [x28, TC.layer]
+    add w0, w0, #1
+    add x3, x25, emit_next
+    stlr w0, [x3]
+Lemitted:
     ldr x4, [sp], #16
     sub x5, x5, x4
     ldr w0, [x28, TC.layer]
@@ -116,7 +143,7 @@ Lwrite:
     ldp x21, x22, [sp], #16
     ret
 write_failed:
-    address x4, x25, loc371_message
+    address x4, x25, loc375_message
     b die
 
 open_output:
@@ -136,7 +163,7 @@ open_output:
     ldp x29, x30, [sp], #16
     ret
 Lopen_error:
-    address x4, x25, loc374_message
+    address x4, x25, loc378_message
     b die
 
 copy_bytes:

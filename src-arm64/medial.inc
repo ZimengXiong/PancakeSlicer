@@ -85,6 +85,17 @@ Lmedial_contour_end:
     b.ne Lmedial_contour
     ldr w12, [x28, #TC.med_role]
     cbnz w12, Lmedial_contour
+    mov w1, w22
+Lmedial_check_dot:
+    add x16, x28, x1
+    movz x17, #0x6940, lsl #0
+    movk x17, #0x6db, lsl #16
+    add x16, x16, x17
+    ldrb w12, [x16]
+    cbz w12, Lmedial_contour
+    add w1, w1, #1
+    cmp w1, w23
+    b.lo Lmedial_check_dot
     invoke emit_dot
     b Lmedial_contour
 Lmedial_done:
@@ -199,6 +210,11 @@ Lemit_dot_done:
 
 add_path:
     ldr w0, [x28, #TC.npath]
+    add x16, x28, x0
+    movz x17, #0xbb80, lsl #0
+    movk x17, #0x1dae, lsl #16
+    add x16, x16, x17
+    strb wzr, [x16]
     area x5, PA_S
     str w4, [x5, x0, lsl #2]
     area x5, PA_C
@@ -1429,6 +1445,13 @@ Lflush_medial_last:
     faddp v16.2d, v16.2d, v16.2d
     fsqrt d16, d16
     fadd d18, d18, d16
+    ldr w12, [x28, #TC.med_role]
+    cmp w12, #2
+    b.ne Lflush_medial_thin
+    ldr d29, [x24, #units]
+    fcmp d18, d29
+    b.lt Lflush_medial_drop
+Lflush_medial_thin:
     ldr d29, [x24, #medial_least]
     fcmp d18, d29
     b.lt Lflush_medial_drop

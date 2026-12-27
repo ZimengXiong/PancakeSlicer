@@ -26,7 +26,8 @@ phase_bbox:
     ins v24.d[0], v14.d[0]
 Lphase_bbox_claim:
     mov w0, #2048
-    ldaddal w0, w0, [x25]
+    add x16, x25, #next_tri
+    ldaddal w0, w0, [x16]
     ldr w1, [x25, #ntri]
     subs w1, w1, w0
     b.ls Lphase_bbox_done
@@ -135,7 +136,7 @@ plan_layers:
     mov w2, #0
     ldr w1, [x25, #nthreads]
     ldr x4, [x25, #arena]
-    movz x0, #0x22a0, lsl #16
+    movz x0, #0x22e0, lsl #16
     movk x0, #0x1, lsl #32
 Lplan_layers_reduce:
     add x16, x4, #TC.bbox_lo
@@ -152,7 +153,7 @@ Lplan_layers_reduce:
     subs w1, w1, #1
     b.ne Lplan_layers_reduce
     cbz w2, Lplan_layers_finite
-    address x4, x25, loc174_message
+    address x4, x25, loc178_message
     b die
 Lplan_layers_finite:
     movi v6.2d, #0
@@ -190,14 +191,14 @@ Lplan_layers_finite:
     fadd v12.2d, v6.2d, v8.2d
     ldr q29, [x24, #half]
     fmul v12.2d, v12.2d, v29.2d
-    add x16, x25, #bed_x
-    ldr q14, [x16]
+    ldr q14, [x25, #bed_x]
     ldr q29, [x24, #half]
     fmul v14.2d, v14.2d, v29.2d
     fsub v14.2d, v14.2d, v12.2d
     ldr q29, [x24, #units]
     fmul v14.2d, v14.2d, v29.2d
-    str q14, [x25, #shift_xy]
+    add x16, x25, #shift_xy
+    str q14, [x16]
     ldr d12, [x25, #arg_scale]
     ldr d29, [x24, #units]
     fmul d14, d12, d29
@@ -221,12 +222,16 @@ Lplan_layers_finite:
     fsub d18, d22, d18
     str d18, [x25, #level_shift]
     fmadd d20, d16, d20, d18
+    ldr d29, [x24, #tolerance]
+    fadd d20, d20, d29
     ldr d29, [x25, #first_plane]
     fcmp d20, d29
-    b.le Lplan_layers_flat
+    b.lt Lplan_layers_flat
+    frintm d20, d20
+    ldr d29, [x24, #one]
+    fadd d20, d20, d29
     ldr d29, [x24, #one]
     fmaxnm d20, d20, d29
-    frintp d20, d20
     fcvtzs w0, d20
     cmp w0, #1
     b.lt Lplan_layers_flat
@@ -240,10 +245,7 @@ Lplan_layers_finite:
     mul w1, w1, w13
     ldr w13, [x25, #first_um]
     add w1, w1, w13
-    ldr w13, [x25, #hop_um]
-    add w1, w1, w13
-    movz w13, #0x1a80, lsl #0
-    movk w13, #0x6, lsl #16
+    ldr w13, [x25, #z_limit]
     cmp w1, w13
     b.hi Lplan_layers_tall
     lsl w1, w0, #2
@@ -274,7 +276,7 @@ Lplan_layers_finite:
     mul x1, x1, x0
     mov x21, x1
     ldr w0, [x25, #nlayers]
-    mov w14, #120
+    mov w14, #136
     mul w0, w0, w14
     add x0, x0, #64
     mov x22, x0
@@ -303,13 +305,13 @@ Lplan_layers_finite:
     invoke plan_beads
     b plan_raster
 Lplan_layers_large:
-    address x4, x25, loc177_message
+    address x4, x25, loc181_message
     b die
 Lplan_layers_flat:
-    address x4, x25, loc180_message
+    address x4, x25, loc184_message
     b die
 Lplan_layers_tall:
-    address x4, x25, loc183_message
+    address x4, x25, loc187_message
     b die
 
 plan_beads:
@@ -326,41 +328,44 @@ plan_beads:
     fsub d6, d6, d2
     str d4, [x25, #space_outer]
     str d6, [x25, #space_inner]
+    ldr d29, [x24, #units]
+    fmul d18, d6, d29
+    fcvtns w0, d18
+    str w0, [x25, #rib_pitch]
+    ldr d18, [x25, #width_inner]
+    ldr d29, [x24, #units]
+    fmul d18, d18, d29
+    fcvtns w0, d18
+    mov w14, #5
+    mul w2, w0, w14
+    lsr w2, w2, #3
+    str w2, [x25, #rib_reach]
+    mov w13, #10000
+    add w0, w0, w13
+    mov w2, #0
+    mov w1, #20000
+    udiv w12, w0, w1
+    msub w2, w12, w1, w0
+    mov w0, w12
+    str w0, [x25, #rib_clearance]
     str d2, [x25, #cap_loss]
-    ldr d8, [x24, #hundred]
-    ldr d10, [x25, #arg_infill]
-    ldr d29, [x24, #tolerance]
-    fcmp d10, d29
-    b.le Lplan_beads_no_sparse
+    ldr d29, [x25, #first_loss]
+    fsub d18, d2, d29
+    str d18, [x25, #first_spacing]
+    ldr d8, [x25, #arg_infill]
     ldr d29, [x24, #hundred]
-    fcmp d10, d29
-    b.ge Lplan_beads_no_sparse
-    fdiv d8, d8, d10
+    fdiv d8, d8, d29
     ldr w12, [x25, #pattern]
     cmp w12, #1
     b.ne Lplan_beads_single
-    fadd d8, d8, d8
+    ldr d29, [x24, #half]
+    fmul d8, d8, d29
 Lplan_beads_single:
-    ldr d29, [x24, #bias_d]
-    fminnm d8, d8, d29
-    frintn d12, d8
-    ldr d29, [x24, #one]
-    fmaxnm d12, d12, d29
-    fcvtzs w0, d12
-    str w0, [x25, #sparse_step]
-    ldr w12, [x25, #pattern]
-    cmp w12, #2
-    b.eq Lplan_beads_wave
-    fdiv d14, d8, d12
-    fmul d14, d14, d6
-    b Lplan_beads_spacing
-Lplan_beads_no_sparse:
-    movz w13, #0x100, lsl #16
-    str w13, [x25, #sparse_step]
-Lplan_beads_wave:
+    ldr d29, [x24, #fraction_scale]
+    fmul d8, d8, d29
+    fcvtns w0, d8
+    str w0, [x25, #sparse_rate]
     mov v14.16b, v6.16b
-Lplan_beads_spacing:
-    str d14, [x25, #space_fill]
     ldr d29, [x24, #units]
     fmul d18, d14, d29
     fcvtns w0, d18
@@ -393,6 +398,7 @@ Lplan_beads_spacing:
     str d16, [x5, #40]
     str d18, [x5, #48]
     str d16, [x5, #56]
+    str d16, [x5, #120]
     str d18, [x5, #64]
     str d18, [x5, #96]
     str d18, [x5, #88]
@@ -469,15 +475,23 @@ Lphase_count_triangle:
     mov v16.16b, v29.16b
     fmla v16.2d, v3.2d, v31.2d
     mov v3.16b, v16.16b
-    frintp v4.2d, v2.2d
-    frintp v5.2d, v3.2d
+    add x16, x24, #tolerance
+    ld1r {v4.2d}, [x16]
+    mov v5.16b, v4.16b
+    fadd v2.2d, v2.2d, v4.2d
+    fadd v3.2d, v3.2d, v5.2d
+    frintm v4.2d, v2.2d
+    frintm v5.2d, v3.2d
+    add x16, x24, #one
+    ld1r {v6.2d}, [x16]
+    mov v7.16b, v6.16b
+    fadd v4.2d, v4.2d, v6.2d
+    fadd v5.2d, v5.2d, v7.2d
     add x16, x25, #first_plane
     ld1r {v6.2d}, [x16]
     mov v7.16b, v6.16b
-    fcmge v6.2d, v6.2d, v2.2d
-    fcmge v7.2d, v7.2d, v3.2d
-    not v6.16b, v6.16b
-    not v7.16b, v7.16b
+    fcmge v6.2d, v2.2d, v6.2d
+    fcmge v7.2d, v3.2d, v7.2d
     add x16, x24, #one
     ld1r {v8.2d}, [x16]
     mov v9.16b, v8.16b
@@ -592,7 +606,7 @@ Lplan_segments_running:
     str x0, [x25, #segments]
     ret
 Lplan_segments_large:
-    address x4, x25, loc190_message
+    address x4, x25, loc194_message
     b die
 
 phase_cut:
@@ -607,7 +621,8 @@ phase_cut:
     add x16, x25, #units_per
     ld1r {v26.2d}, [x16]
     mov v27.16b, v26.16b
-    ldr q24, [x25, #shift_xy]
+    add x16, x25, #shift_xy
+    ldr q24, [x16]
     mov v25.16b, v24.16b
     add x16, x24, #int_one
     ld1r {v20.4s}, [x16]
@@ -651,15 +666,23 @@ Lphase_cut_triangle:
     mov v8.16b, v29.16b
     fmla v8.2d, v3.2d, v31.2d
     mov v3.16b, v8.16b
-    frintp v4.2d, v2.2d
-    frintp v5.2d, v3.2d
+    add x16, x24, #tolerance
+    ld1r {v4.2d}, [x16]
+    mov v5.16b, v4.16b
+    fadd v2.2d, v2.2d, v4.2d
+    fadd v3.2d, v3.2d, v5.2d
+    frintm v4.2d, v2.2d
+    frintm v5.2d, v3.2d
+    add x16, x24, #one
+    ld1r {v6.2d}, [x16]
+    mov v7.16b, v6.16b
+    fadd v4.2d, v4.2d, v6.2d
+    fadd v5.2d, v5.2d, v7.2d
     add x16, x25, #first_plane
     ld1r {v6.2d}, [x16]
     mov v7.16b, v6.16b
-    fcmge v6.2d, v6.2d, v2.2d
-    fcmge v7.2d, v7.2d, v3.2d
-    not v6.16b, v6.16b
-    not v7.16b, v7.16b
+    fcmge v6.2d, v2.2d, v6.2d
+    fcmge v7.2d, v3.2d, v7.2d
     add x16, x24, #one
     ld1r {v8.2d}, [x16]
     mov v9.16b, v8.16b
@@ -699,7 +722,8 @@ Lphase_cut_triangle:
     b.eq Lphase_cut_next
     sub w21, w21, w9
     sub w21, w21, w0
-    lsl w8, w8, #6
+    mov w13, #36
+    mul w8, w8, w13
     add x10, x24, #cut_table
     add x10, x10, x8
     ldp q2, q3, [x4]

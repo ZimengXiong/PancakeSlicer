@@ -401,11 +401,55 @@ Lgyroid_locate:
     add w2, w2, #1
     b Lgyroid_locate
 Lgyroid_inside:
+    str w2, [x28, #TC.save + 104]
+    ldr w13, [x28, #TC.npoint]
+    cmp w20, w13
+    b.ne Lgyroid_regular
+    cbz w19, Lgyroid_regular
+    add x16, x8, x19, lsl #2
+    ldr w1, [x16, #-4]
+    add w1, w1, w23
+    mov w4, #-10000
+    invoke Lgyroid_clip
+    b Lgyroid_next
+Lgyroid_regular:
+    mov w4, #0
+    mov w1, w10
+    invoke Lgyroid_point
+    b Lgyroid_next
+Lgyroid_clip:
+    add x16, x28, x2, lsl #2
+    movz x17, #0x2040, lsl #0
+    movk x17, #0x198e, lsl #16
+    add x16, x16, x17
+    ldr w0, [x16]
+    cmp w1, w0
+    b.lt Lgyroid_cut
+    add x16, x28, x2, lsl #2
+    movz x17, #0x3180, lsl #0
+    movk x17, #0x1a0e, lsl #16
+    add x16, x16, x17
+    ldr w0, [x16]
+    cmp w1, w0
+    b.gt Lgyroid_cut
+    add w1, w1, w10
+    asr w1, w1, #1
+    asr w4, w4, #1
+    b Lgyroid_point
+Lgyroid_cut:
+    sub w1, w1, w10
+    mov w5, w0
+    sub w0, w0, w10
+    mul w0, w0, w4
+    sdiv w0, w0, w1
+    mov w4, w0
+    mov w1, w5
+Lgyroid_point:
     ldr w0, [x28, #TC.jbase]
     add w0, w0, w19
     mov w14, #10000
     mul w0, w0, w14
-    mov w1, w10
+    add w0, w0, w4
     ldr w12, [x28, #TC.wave_axis]
     cmp w12, #3
     b.eq Lgyroid_xy
@@ -428,11 +472,20 @@ Lgyroid_xy:
     add x16, x16, x17
     str w1, [x16]
     add w20, w20, #1
-    b Lgyroid_next
+    ret
 Lgyroid_outside:
     ldr w13, [x28, #TC.npoint]
     cmp w20, w13
     b.eq Lgyroid_next
+    sub w20, w20, #1
+    sub w19, w19, #1
+    ldr w2, [x28, #TC.save + 104]
+    mov w1, w10
+    ldr w10, [x8, x19, lsl #2]
+    add w10, w10, w23
+    mov w4, #10000
+    invoke Lgyroid_clip
+    add w19, w19, #1
     invoke Lgyroid_finish
 Lgyroid_next:
     add w19, w19, #1

@@ -1,8 +1,7 @@
 plan_raster:
     add x16, x25, #model_size
     ldr q0, [x16]
-    add x16, x25, #bed_x
-    ldr q2, [x16]
+    ldr q2, [x25, #bed_x]
     fsub v2.2d, v2.2d, v0.2d
     ldr q29, [x24, #half]
     fmul v2.2d, v2.2d, v29.2d
@@ -176,13 +175,13 @@ Lrasterize_path:
     cmp w19, w13
     b.hs Lrasterize_done
     add x16, x28, x19, lsl #2
-    movz x17, #0xbb80, lsl #0
-    movk x17, #0x1e0e, lsl #16
+    movz x17, #0xde00, lsl #0
+    movk x17, #0x1e32, lsl #16
     add x16, x16, x17
     ldr w4, [x16]
     add x16, x28, x19, lsl #2
-    movz x17, #0xccc0, lsl #0
-    movk x17, #0x1e1e, lsl #16
+    movz x17, #0xef40, lsl #0
+    movk x17, #0x1e42, lsl #16
     add x16, x16, x17
     ldr w20, [x16]
     add w20, w20, w4
@@ -269,15 +268,23 @@ Lrasterize_done:
     orr v21.16b, v21.16b, v17.16b
 .endm
 
-dilate_three:
+box_5:
+    mov w13, #5
+    b Ldilate
+exclude_model:
+    mov x11, x4
+    ldr w13, [x25, #rib_clearance]
+    cmp w13, #3
+    b.hs box_5
     mov w13, #3
     b Ldilate
-dilate_two:
+box_2:
     mov w13, #2
     b Ldilate
-dilate_one:
+box_1:
     mov w13, #1
 Ldilate:
+    mov x0, x11
     ldp q0, q1, [x0]
     ldur q2, [x0, #-8]
     ldur q3, [x0, #24]
@@ -299,6 +306,10 @@ Lmerge_rows:
     expand_bits 2
     b.eq Ldilated
     expand_bits 3
+    cmp w13, #3
+    b.eq Ldilated
+    expand_bits 4
+    expand_bits 5
 Ldilated:
     ret
 
@@ -328,8 +339,8 @@ Lphase_need_claim:
     mov x2, x4
     sub x2, x2, x21
 Lphase_need_fine:
-    mov x0, x2
-    bl dilate_one
+    mov x11, x2
+    bl box_1
     ldp q28, q29, [x4]
     orr v20.16b, v20.16b, v28.16b
     orr v21.16b, v21.16b, v29.16b
@@ -339,12 +350,12 @@ Lphase_need_pitch:
     ldr w12, [x25, #height_um]
     cmp w12, #300
     b.lo Lphase_need_standard
-    mov x0, x4
-    bl dilate_two
+    mov x11, x4
+    bl box_2
     b Lphase_need_write
 Lphase_need_standard:
-    mov x0, x4
-    bl dilate_one
+    mov x11, x4
+    bl box_1
 Lphase_need_write:
     add x16, x4, x22
     ldp q28, q29, [x16]
@@ -390,8 +401,8 @@ Lphase_columns_claim:
 Lphase_columns_down:
     sub x4, x4, x22
     sub x2, x2, x22
-    mov x0, x5
-    bl dilate_three
+    mov x11, x5
+    bl box_5
     mov v12.16b, v20.16b
     mov v13.16b, v21.16b
     orr v10.16b, v10.16b, v20.16b
@@ -401,8 +412,7 @@ Lphase_columns_down:
     umaxv b28, v28.16b
     umov w12, v28.b[0]
     cbz w12, Lphase_columns_next
-    mov x0, x4
-    bl dilate_three
+    bl exclude_model
     bic v10.16b, v10.16b, v20.16b
     bic v11.16b, v11.16b, v21.16b
     mov x8, x4
@@ -411,23 +421,23 @@ Lphase_columns_down:
 Lphase_columns_gap:
     add x8, x8, x22
     sub x9, x9, x22
-    mov x0, x8
-    bl dilate_two
+    mov x11, x8
+    bl box_2
     bic v10.16b, v10.16b, v20.16b
     bic v11.16b, v11.16b, v21.16b
     ldr w12, [x25, #gap_steps]
     cmp w12, #1
     b.ne Lphase_columns_fullgap
-    mov x0, x9
-    bl dilate_two
+    mov x11, x9
+    bl box_2
     bic v20.16b, v20.16b, v12.16b
     bic v21.16b, v21.16b, v13.16b
     bic v10.16b, v10.16b, v20.16b
     bic v11.16b, v11.16b, v21.16b
     b Lphase_columns_tight
 Lphase_columns_fullgap:
-    mov x0, x9
-    bl dilate_two
+    mov x11, x9
+    bl box_2
     bic v10.16b, v10.16b, v20.16b
     bic v11.16b, v11.16b, v21.16b
 Lphase_columns_tight:
@@ -440,12 +450,11 @@ Lphase_columns_next:
     ldr x5, [x25, #need_grid]
     add x5, x5, x19
     add x5, x5, x22
-    mov x0, x5
-    bl dilate_two
+    mov x11, x5
+    bl box_2
     mov v8.16b, v20.16b
     mov v9.16b, v21.16b
-    mov x0, x4
-    bl dilate_three
+    bl exclude_model
     bic v8.16b, v8.16b, v20.16b
     bic v9.16b, v9.16b, v21.16b
     bic v10.16b, v10.16b, v8.16b
@@ -481,12 +490,12 @@ Lground_columns_up:
     umaxv b28, v28.16b
     umov w12, v28.b[0]
     cbz w12, Lground_columns_next
-    mov x0, x4
-    bl dilate_one
+    mov x11, x4
+    bl box_1
     mov v12.16b, v20.16b
     mov v13.16b, v21.16b
-    mov x0, x5
-    bl dilate_one
+    mov x11, x5
+    bl box_1
     orr v20.16b, v20.16b, v12.16b
     orr v21.16b, v21.16b, v13.16b
     ldr w0, [x25, #gap_steps]
@@ -509,96 +518,117 @@ Lground_columns_next:
 Lground_columns_done:
     ret x15
 
-support_paths:
-    ldr w12, [x25, #supports]
-    cbz w12, Lsupport_paths_done
-    ldr w0, [x28, #TC.layer]
+phase_ribs:
+    mov w0, #1
+    add x16, x25, #next_rib
+    ldaddal w0, w0, [x16]
+    ldr w13, [x25, #nlayers]
+    cmp w0, w13
+    b.hs Lphase_ribs_done
+    str w0, [x28, #TC.layer]
+    mov w14, #136
+    mul w19, w0, w14
+    ldr x13, [x25, #layers]
+    add x19, x19, x13
+    ldr x2, [x28, #TC.persist]
+    str x2, [x19, #LAYER.ribs]
+    str x19, [sp, #-16]!
     ldr x23, [x25, #raster_size]
     mul x0, x0, x23
     ldr x13, [x25, #support_grid]
     add x0, x0, x13
     mov x21, x0
     ldr w22, [x25, #raster_stride]
-    str wzr, [x28, #TC.light]
+    ldr w0, [x25, #raster_rows]
+    str w0, [x28, #TC.rows]
+    str wzr, [x28, #TC.turned]
+    ldr w0, [x25, #rib_pitch]
+    str w0, [x28, #TC.rib_pitch]
     ldr w12, [x28, #TC.layer]
-    cbnz w12, Lsupport_paths_normal
+    cbnz w12, Lphase_ribs_normal
+    ldr d0, [x25, #width_inner]
+    ldr d29, [x25, #first_loss]
+    fsub d0, d0, d29
+    ldr d29, [x24, #units]
+    fmul d0, d0, d29
+    fcvtns w0, d0
+    str w0, [x28, #TC.rib_pitch]
     str x21, [sp, #-16]!
     ldr x21, [x25, #low_grid]
-    mov w13, #1
-    str w13, [x28, #TC.light]
-    invoke Lsupport_paths_normal
+    mov w13, #14
+    str w13, [x28, #TC.rib_kind]
+    invoke Lphase_ribs_rows
     ldr x21, [sp], #16
-    str wzr, [x28, #TC.light]
-Lsupport_paths_normal:
-    mov x0, x21
-    ldr x13, [x25, #support_grid]
-    sub x0, x0, x13
-    sub x0, x0, x23
-    ldr x13, [x25, #model_grid]
-    add x0, x0, x13
-    str x0, [x28, #TC.map]
-    ldr w1, [x25, #raster_rows]
-    str w1, [x28, #TC.rows]
-    str wzr, [x28, #TC.turned]
+Lphase_ribs_normal:
     ldr w12, [x28, #TC.layer]
     mov w13, #1
     tst w12, w13
-    b.eq Lsupport_paths_along
+    b.eq Lphase_ribs_along
     invoke cross_support
-Lsupport_paths_along:
-    mov w20, #0
-Lsupport_paths_row:
-    add x8, x21, x22
-    mov x9, x21
+Lphase_ribs_along:
+    mov w13, #10
+    str w13, [x28, #TC.rib_kind]
+    invoke Lphase_ribs_rows
+    mov w13, #9
+    str w13, [x28, #TC.rib_kind]
+    ldr w12, [x28, #TC.layer]
+    cbz w12, Lphase_ribs_base
+    ldr w13, [x28, #TC.rib_pitch]
+    lsl w0, w13, #1
+    str w0, [x28, #TC.rib_pitch]
+Lphase_ribs_base:
+    invoke Lphase_ribs_rows
+    ldr x19, [sp], #16
+    ldr x0, [x28, #TC.persist]
+    str x0, [x19, #LAYER.limit]
+    b phase_ribs
+Lphase_ribs_rows:
+    str wzr, [x28, #TC.rib_row]
+    str wzr, [x28, #TC.light]
+Lphase_ribs_row:
+    ldr w0, [x28, #TC.rib_row]
+    mov w13, #10000
+    add w0, w0, w13
+    mov w2, #0
+    mov w1, #20000
+    udiv w12, w0, w1
+    msub w2, w12, w1, w0
+    mov w0, w12
+    mov w20, w0
+    ldr w13, [x28, #TC.rows]
+    cmp w20, w13
+    b.hs Lphase_ribs_done
+    mul x0, x0, x22
+    add x9, x21, x0
+    add x8, x9, x22
     mov w19, #0
     mov w10, #0
-Lsupport_paths_word:
+Lphase_ribs_word:
     ldr x0, [x9]
-    mov w13, #1
-    tst w20, w13
-    b.eq Lsupport_paths_regular
-    mov x2, x9
-    sub x2, x2, x22
-    ldr x1, [x2]
-    ldr x13, [x9, x22]
-    orr x1, x1, x13
-    bic x0, x0, x1
-Lsupport_paths_regular:
-    mov w11, #14
-    ldr w12, [x28, #TC.light]
-    cbnz w12, Lsupport_paths_scan
-    ldr w12, [x28, #TC.turned]
-    cbnz w12, Lsupport_paths_body
+    ldr w11, [x28, #TC.rib_kind]
+    cbz x0, Lphase_ribs_scan
+    cmp w11, #14
+    b.eq Lphase_ribs_scan
     ldr x1, [x9, x23]
+    ldr w12, [x28, #TC.turned]
+    cbnz w12, Lphase_ribs_mask
     add x16, x9, x23, lsl #1
     ldr x13, [x16]
     and x1, x1, x13
-    mvn x1, x1
-    and x1, x1, x0
-    mov w11, #10
-    cbnz x1, Lsupport_paths_scan
-Lsupport_paths_body:
-    mov w11, #9
-    ldr w12, [x28, #TC.layer]
-    cbz w12, Lsupport_paths_scan
-    mov w13, #3
-    tst w20, w13
-    b.eq Lsupport_paths_scan
-    lsl x1, x22, #1
-    mov x4, x9
-    sub x4, x4, x1
-    ldr x2, [x4]
-    ldr x13, [x9, x1]
-    and x2, x2, x13
-    bic x0, x0, x2
-Lsupport_paths_scan:
-    cbnz w10, Lsupport_paths_continue
-Lsupport_paths_find:
-    cbz x0, Lsupport_paths_next
+Lphase_ribs_mask:
+    cmp w11, #9
+    b.eq Lphase_ribs_body
+    bic x0, x0, x1
+    b Lphase_ribs_scan
+Lphase_ribs_body:
+    and x0, x0, x1
+Lphase_ribs_scan:
+    cbnz w10, Lphase_ribs_continue
+Lphase_ribs_find:
+    cbz x0, Lphase_ribs_next
     rbit x1, x0
     clz x1, x1
     add w10, w19, w1
-    str w11, [x28, #TC.save + 152]
     mov x2, #-1
     mov x12, #-1
     lsl x12, x12, x1
@@ -606,9 +636,9 @@ Lsupport_paths_find:
     csel x12, x12, xzr, lo
     bic x2, x2, x12
     orr x0, x0, x2
-Lsupport_paths_continue:
+Lphase_ribs_continue:
     mvn x0, x0
-    cbz x0, Lsupport_paths_next
+    cbz x0, Lphase_ribs_next
     rbit x1, x0
     clz x1, x1
     add w2, w19, w1
@@ -620,46 +650,82 @@ Lsupport_paths_continue:
     str x8, [sp, #-16]!
     str x9, [sp, #-16]!
     str x11, [sp, #-16]!
-    invoke Lsupport_paths_line
+    invoke Lphase_ribs_line
     ldr x11, [sp], #16
     ldr x9, [sp], #16
     ldr x8, [sp], #16
     ldr x0, [sp], #16
     mov w10, #0
-    b Lsupport_paths_find
-Lsupport_paths_next:
+    b Lphase_ribs_find
+Lphase_ribs_next:
     add w19, w19, #64
     add x9, x9, #8
     cmp x9, x8
-    b.lo Lsupport_paths_word
-    add x21, x21, x22
-    ldr x0, [x28, #TC.map]
-    add x0, x0, x22
-    str x0, [x28, #TC.map]
-    add w20, w20, #1
-    ldr w13, [x28, #TC.rows]
-    cmp w20, w13
-    b.lo Lsupport_paths_row
-Lsupport_paths_done:
+    b.lo Lphase_ribs_word
+    ldr w0, [x28, #TC.rib_pitch]
+    ldr w12, [x28, #TC.rib_row]
+    add w12, w12, w0
+    str w12, [x28, #TC.rib_row]
+    ldr w12, [x28, #TC.light]
+    mov w13, #1
+    eor w12, w12, w13
+    str w12, [x28, #TC.light]
+    b Lphase_ribs_row
+Lphase_ribs_done:
     ret
-Lsupport_paths_line:
+Lphase_ribs_line:
     sub w2, w2, w10
-    cmp w2, #2
-    b.lo Lsupport_paths_done
+    cmp w2, #3
+    b.lo Lphase_ribs_done
+    ldr w12, [x28, #TC.rib_kind]
+    cmp w12, #9
+    b.ne Lphase_ribs_valid
+    cmp w2, #6
+    b.lo Lphase_ribs_done
     ldr w12, [x28, #TC.layer]
-    cbz w12, Lsupport_paths_emit
-    ldr w12, [x28, #TC.turned]
-    cbnz w12, Lsupport_paths_across
-    ldr x5, [x28, #TC.map]
+    cbz w12, Lphase_ribs_valid
+    ldr w12, [x28, #TC.light]
+    cbz w12, Lphase_ribs_valid
+    lsr w0, w2, #1
+    add w0, w0, w10
     str x2, [sp, #-16]!
-    str x10, [sp, #-16]!
-    invoke touches_model
-    ldr x10, [sp], #16
+    str x0, [sp, #-16]!
+    ldr w0, [x28, #TC.rib_pitch]
+    mov w13, #10000
+    add w0, w0, w13
+    mov w2, #0
+    mov w1, #20000
+    udiv w12, w0, w1
+    msub w2, w12, w1, w0
+    mov w0, w12
+    mov w1, w20
+    sub w1, w1, w0
+    mul w1, w1, w22
+    mov w4, w20
+    add w4, w4, w0
+    mul w4, w4, w22
+    ldr x0, [sp], #16
     ldr x2, [sp], #16
-    cbz w0, Lsupport_paths_emit
-    mov w13, #13
-    str w13, [x28, #TC.save + 152]
-Lsupport_paths_emit:
+    add x16, x21, x1
+    asr w13, w0, #5
+    add x16, x16, w13, sxtw #2
+    ldr w12, [x16]
+    mov w14, #1
+    lsl w14, w14, w0
+    and w12, w12, w14
+    cbz w12, Lphase_ribs_valid
+    add x16, x21, x4
+    asr w13, w0, #5
+    add x16, x16, w13, sxtw #2
+    ldr w12, [x16]
+    mov w14, #1
+    lsl w14, w14, w0
+    and w12, w12, w14
+    cbnz w12, Lphase_ribs_done
+Lphase_ribs_valid:
+    ldr w12, [x28, #TC.turned]
+    cbnz w12, Lphase_ribs_across
+Lphase_ribs_emit:
     ldr w13, [x25, #raster_x]
     add w10, w10, w13
     add w2, w2, w10
@@ -668,10 +734,11 @@ Lsupport_paths_emit:
     mul w10, w10, w14
     mov w14, #20000
     mul w2, w2, w14
-    ldr w1, [x25, #raster_y]
-    add w1, w1, w20
+    ldr w13, [x25, #raster_y]
     mov w14, #20000
-    mul w1, w1, w14
+    mul w1, w13, w14
+    ldr w13, [x28, #TC.rib_row]
+    add w1, w1, w13
     ldr w0, [x25, #bed_limit]
     ldr w13, [x25, #support_margin]
     sub w0, w0, w13
@@ -681,37 +748,16 @@ Lsupport_paths_emit:
     cmp w10, w0
     csel w10, w0, w10, lt
     cmp w2, w10
-    b.le Lsupport_paths_done
+    b.le Lphase_ribs_done
     cmp w1, w0
-    b.lt Lsupport_paths_done
+    b.lt Lphase_ribs_done
     ldr w0, [x25, #bed_limit + 4]
     ldr w13, [x25, #support_margin]
     sub w0, w0, w13
     cmp w1, w0
-    b.gt Lsupport_paths_done
-    ldr w4, [x28, #TC.npoint]
-    add x16, x28, x4, lsl #2
-    movz x17, #0x87c0, lsl #0
-    movk x17, #0x1c8e, lsl #16
-    add x16, x16, x17
-    str w10, [x16]
-    add x16, x28, x4, lsl #2
-    movz x17, #0x87c4, lsl #0
-    movk x17, #0x1c8e, lsl #16
-    add x16, x16, x17
-    str w2, [x16]
-    add x16, x28, x4, lsl #2
-    movz x17, #0x9900, lsl #0
-    movk x17, #0x1d0e, lsl #16
-    add x16, x16, x17
-    str w1, [x16]
-    add x16, x28, x4, lsl #2
-    movz x17, #0x9904, lsl #0
-    movk x17, #0x1d0e, lsl #16
-    add x16, x16, x17
-    str w1, [x16]
-    b Lsupport_paths_path
-Lsupport_paths_across:
+    b.gt Lphase_ribs_done
+    b Lphase_ribs_path
+Lphase_ribs_across:
     ldr w13, [x25, #raster_y]
     add w10, w10, w13
     add w2, w2, w10
@@ -720,10 +766,11 @@ Lsupport_paths_across:
     mul w10, w10, w14
     mov w14, #20000
     mul w2, w2, w14
-    ldr w1, [x25, #raster_x]
-    add w1, w1, w20
+    ldr w13, [x25, #raster_x]
     mov w14, #20000
-    mul w1, w1, w14
+    mul w1, w13, w14
+    ldr w13, [x28, #TC.rib_row]
+    add w1, w1, w13
     ldr w0, [x25, #bed_limit + 4]
     ldr w13, [x25, #support_margin]
     sub w0, w0, w13
@@ -733,157 +780,33 @@ Lsupport_paths_across:
     cmp w10, w0
     csel w10, w0, w10, lt
     cmp w2, w10
-    b.le Lsupport_paths_done
+    b.le Lphase_ribs_done
     cmp w1, w0
-    b.lt Lsupport_paths_done
+    b.lt Lphase_ribs_done
     ldr w0, [x25, #bed_limit]
     ldr w13, [x25, #support_margin]
     sub w0, w0, w13
     cmp w1, w0
-    b.gt Lsupport_paths_done
-    ldr w4, [x28, #TC.npoint]
-    add x16, x28, x4, lsl #2
-    movz x17, #0x9900, lsl #0
-    movk x17, #0x1d0e, lsl #16
-    add x16, x16, x17
-    str w10, [x16]
-    add x16, x28, x4, lsl #2
-    movz x17, #0x9904, lsl #0
-    movk x17, #0x1d0e, lsl #16
-    add x16, x16, x17
-    str w2, [x16]
-    add x16, x28, x4, lsl #2
-    movz x17, #0x87c0, lsl #0
-    movk x17, #0x1c8e, lsl #16
-    add x16, x16, x17
-    str w1, [x16]
-    add x16, x28, x4, lsl #2
-    movz x17, #0x87c4, lsl #0
-    movk x17, #0x1c8e, lsl #16
-    add x16, x16, x17
-    str w1, [x16]
-Lsupport_paths_path:
-    mov w2, #2
-    ldr w1, [x28, #TC.save + 152]
-    ldr d29, [x25, #width_inner]
-    fcvt s0, d29
-    b add_path
-
-touches_model:
-    sub w4, w10, #2
-    add w2, w2, w10
-    add w2, w2, #1
-    mov w1, w4
-    lsr w4, w4, #6
-    add x5, x5, x4, lsl #3
-    mov x0, #-1
-    lsl x0, x0, x1
-    mov w1, w2
-    lsr w2, w2, #6
-    sub w2, w2, w4
-    mvn w1, w1
-    mov x4, #-1
-    lsr x4, x4, x1
-Ltouches_model_check:
-    cbnz w2, Ltouches_model_word
-    and x0, x0, x4
-Ltouches_model_word:
-    mov x1, x5
-    sub x1, x1, x22
-    ldr x8, [x5]
-    ldr x13, [x1]
-    orr x8, x8, x13
-    ldr x13, [x5, x22]
-    orr x8, x8, x13
-    sub x1, x1, x22
-    ldr x13, [x1]
-    orr x8, x8, x13
-    add x16, x5, x22, lsl #1
-    ldr x13, [x16]
-    orr x8, x8, x13
-    tst x8, x0
-    b.ne Ltouches_model_yes
-    add x5, x5, #8
-    mov x0, #-1
-    subs w2, w2, #1
-    b.pl Ltouches_model_check
-    mov w0, #0
-    ret
-Ltouches_model_yes:
-    mov w0, #1
+    b.gt Lphase_ribs_done
+Lphase_ribs_path:
+    ldr x4, [x28, #TC.persist]
+    mov x0, x4
+    sub x0, x0, x28
+    movz x5, #0xfff0, lsl #0
+    movk x5, #0x22df, lsl #16
+    movk x5, #0x1, lsl #32
+    cmp x0, x5
+    b.hi too_complex
+    str w10, [x4]
+    str w2, [x4, #4]
+    str w1, [x4, #8]
+    str w11, [x4, #12]
+    ldr x12, [x28, #TC.persist]
+    add x12, x12, #16
+    str x12, [x28, #TC.persist]
     ret
 
 cross_support:
-    mov x4, x21
-    sub x4, x4, x23
-    mov w1, #0
-    movi v6.2d, #0
-    movi v7.2d, #0
-Lcross_support_check:
-    add x16, x21, x1
-    ldp q0, q1, [x16]
-    add x16, x4, x1
-    ldp q2, q3, [x16]
-    add x0, x21, x1
-    add x16, x0, x23
-    ldp q28, q29, [x16]
-    and v2.16b, v2.16b, v28.16b
-    and v3.16b, v3.16b, v29.16b
-    add x16, x0, x23, lsl #1
-    ldp q28, q29, [x16]
-    and v2.16b, v2.16b, v28.16b
-    and v3.16b, v3.16b, v29.16b
-    bic v2.16b, v0.16b, v2.16b
-    bic v3.16b, v1.16b, v3.16b
-    orr v28.16b, v2.16b, v3.16b
-    umaxv b28, v28.16b
-    umov w12, v28.b[0]
-    cbnz w12, Lcross_support_done
-    shl v10.2d, v0.2d, #1
-    shl v11.2d, v1.2d, #1
-    sub x16, x0, #8
-    ldp q14, q15, [x16]
-    ushr v14.2d, v14.2d, #63
-    ushr v15.2d, v15.2d, #63
-    orr v10.16b, v10.16b, v14.16b
-    orr v11.16b, v11.16b, v15.16b
-    ushr v12.2d, v0.2d, #1
-    ushr v13.2d, v1.2d, #1
-    add x16, x0, #8
-    ldp q14, q15, [x16]
-    shl v14.2d, v14.2d, #63
-    shl v15.2d, v15.2d, #63
-    orr v12.16b, v12.16b, v14.16b
-    orr v13.16b, v13.16b, v15.16b
-    orr v10.16b, v10.16b, v12.16b
-    orr v11.16b, v11.16b, v13.16b
-    bic v10.16b, v0.16b, v10.16b
-    bic v11.16b, v1.16b, v11.16b
-    orr v28.16b, v10.16b, v11.16b
-    umaxv b28, v28.16b
-    umov w12, v28.b[0]
-    cbnz w12, Lcross_support_done
-    add x16, x0, x22
-    ldp q4, q5, [x16]
-    sub x0, x0, x22
-    ldp q28, q29, [x0]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    bic v4.16b, v0.16b, v4.16b
-    bic v5.16b, v1.16b, v5.16b
-    orr v28.16b, v4.16b, v5.16b
-    umaxv b28, v28.16b
-    umov w12, v28.b[0]
-    cbnz w12, Lcross_support_done
-    orr v6.16b, v6.16b, v0.16b
-    orr v7.16b, v7.16b, v1.16b
-    add x1, x1, #32
-    cmp x1, x23
-    b.lo Lcross_support_check
-    orr v28.16b, v6.16b, v7.16b
-    umaxv b28, v28.16b
-    umov w12, v28.b[0]
-    cbz w12, Lcross_support_done
     mov w13, #1
     str w13, [x28, #TC.turned]
     lsl w0, w22, #3
@@ -895,7 +818,8 @@ Lcross_support_check:
     mul w0, w0, w11
     mov w23, w0
     area x5, RAW_X
-    address w1, w0, 4096
+    lsl w1, w0, #1
+    address w1, w1, 4096
     lsr w1, w1, #3
     mov w0, #0
 1:
@@ -912,6 +836,7 @@ Lcross_support_word:
 Lcross_support_bits:
     rbit x1, x0
     clz x1, x1
+    mov w9, w1
     sub x12, x0, #1
     and x0, x0, x12
     add x1, x1, x19, lsl #3
@@ -924,6 +849,26 @@ Lcross_support_bits:
     lsl w14, w14, w20
     orr w12, w12, w14
     str w12, [x16]
+    ldr x2, [x25, #raster_size]
+    add x4, x21, x19
+    ldr x8, [x4, x2]
+    add x16, x4, x2, lsl #1
+    ldr x13, [x16]
+    and x8, x8, x13
+    mov x14, #1
+    lsl x14, x14, x9
+    and x12, x8, x14
+    cbz x12, Lcross_support_bit_done
+    add x1, x1, x23
+    add x16, x5, x1
+    asr w13, w20, #5
+    add x16, x16, w13, sxtw #2
+    ldr w12, [x16]
+    mov w14, #1
+    lsl w14, w14, w20
+    orr w12, w12, w14
+    str w12, [x16]
+Lcross_support_bit_done:
     cbnz x0, Lcross_support_bits
 Lcross_support_next:
     add w19, w19, #8
@@ -937,4 +882,316 @@ Lcross_support_next:
     mov x21, x5
     mov w22, w11
 Lcross_support_done:
+    ret
+
+ground_ribs:
+    ldr x21, [x25, #layers]
+    mov w20, #1
+    ldr w22, [x25, #rib_reach]
+Lground_ribs_layer:
+    ldr w13, [x25, #nlayers]
+    cmp w20, w13
+    b.hs Lground_ribs_done
+    add x21, x21, #136
+    ldr x23, [x21, #LAYER.ribs]
+    mov x19, x23
+Lground_ribs_rib:
+    ldr x13, [x21, #LAYER.limit]
+    cmp x19, x13
+    b.hs Lground_ribs_next
+    ldr w12, [x25, #gap_steps]
+    cmp w12, #1
+    b.ne Lground_ribs_ground
+    ldr w10, [x19, #8]
+    mov w0, w20
+    sub w0, w0, #1
+    invoke Lground_ribs_project
+    ldr w8, [x25, #raster_stride]
+    lsl w8, w8, #3
+Lground_ribs_near:
+    sub w2, w0, #2
+    sub w2, w2, w8
+    sub w2, w2, w8
+    mov w9, #5
+Lground_ribs_row:
+    lsr w10, w2, #3
+    mov w11, w2
+    mov w13, #7
+    and w11, w11, w13
+    ldrh w10, [x5, x10]
+    lsr w10, w10, w11
+    mov w13, #31
+    tst w10, w13
+    b.ne Lground_ribs_foot
+    add w2, w2, w8
+    subs w9, w9, #1
+    b.ne Lground_ribs_row
+    add w0, w0, w4
+    cmp w0, w1
+    b.le Lground_ribs_near
+    b Lground_ribs_ground
+Lground_ribs_foot:
+    mov w13, #13
+    str w13, [x19, #12]
+    b Lground_ribs_keep
+Lground_ribs_ground:
+    ldr w8, [x19]
+    ldr w9, [x19, #4]
+    ldr w10, [x19, #8]
+    sub w8, w8, w22
+    add w9, w9, w22
+    ldr x4, [x21, #-16]
+Lground_ribs_scan:
+    ldr x13, [x21, #-8]
+    cmp x4, x13
+    b.hs Lground_ribs_model
+    ldr w0, [x4, #8]
+    cmp w0, w8
+    b.lt Lground_ribs_skip
+    cmp w0, w9
+    b.gt Lground_ribs_skip
+    ldr w0, [x4]
+    sub w0, w0, w22
+    cmp w10, w0
+    b.lt Lground_ribs_skip
+    ldr w0, [x4, #4]
+    add w0, w0, w22
+    cmp w10, w0
+    b.gt Lground_ribs_skip
+    ldr w12, [x4, #12]
+    cmp w12, #14
+    b.ne Lground_ribs_keep
+Lground_ribs_skip:
+    add x4, x4, #16
+    b Lground_ribs_scan
+Lground_ribs_model:
+    mov w0, w20
+    ldr w13, [x25, #gap_steps]
+    sub w0, w0, w13
+    subs w0, w0, #1
+    b.mi Lground_ribs_drop
+    invoke Lground_ribs_project
+Lground_ribs_point:
+    asr w13, w0, #5
+    add x16, x5, w13, sxtw #2
+    ldr w12, [x16]
+    mov w14, #1
+    lsl w14, w14, w0
+    and w12, w12, w14
+    cbnz w12, Lground_ribs_keep
+    add w0, w0, w4
+    cmp w0, w1
+    b.le Lground_ribs_point
+    b Lground_ribs_drop
+Lground_ribs_project:
+    ldr x13, [x25, #raster_size]
+    mul x0, x0, x13
+    ldr x13, [x25, #model_grid]
+    add x0, x0, x13
+    mov x5, x0
+    add x16, x24, #cell_inv
+    ld1r {v0.2d}, [x16]
+    ldr d2, [x19]
+    ins v2.s[2], w10
+    sxtl2 v3.2d, v2.4s
+    sxtl v2.2d, v2.2s
+    scvtf v2.2d, v2.2d
+    scvtf v3.2d, v3.2d
+    mov v1.16b, v0.16b
+    fmul v2.2d, v2.2d, v0.2d
+    fmul v3.2d, v3.2d, v1.2d
+    fcvtns v2.2d, v2.2d
+    xtn v2.2s, v2.2d
+    fcvtns v3.2d, v3.2d
+    xtn2 v2.4s, v3.2d
+    fmov w0, s2
+    umov w1, v2.s[1]
+    umov w2, v2.s[2]
+    ldr w4, [x25, #raster_stride]
+    lsl w4, w4, #3
+    mov w13, #1
+    tst w20, w13
+    b.ne Lground_ribs_across
+    ldr w13, [x25, #raster_y]
+    sub w2, w2, w13
+    mul w2, w2, w4
+    ldr w13, [x25, #raster_x]
+    sub w2, w2, w13
+    add w0, w0, w2
+    add w1, w1, w2
+    mov w4, #1
+    ret
+Lground_ribs_across:
+    ldr w13, [x25, #raster_x]
+    sub w2, w2, w13
+    ldr w13, [x25, #raster_y]
+    sub w0, w0, w13
+    ldr w13, [x25, #raster_y]
+    sub w1, w1, w13
+    mul w0, w0, w4
+    mul w1, w1, w4
+    add w0, w0, w2
+    add w1, w1, w2
+    ret
+Lground_ribs_drop:
+    add x19, x19, #16
+    b Lground_ribs_rib
+Lground_ribs_keep:
+    ldr q0, [x19]
+    str q0, [x23]
+    add x23, x23, #16
+    b Lground_ribs_drop
+Lground_ribs_next:
+    str x23, [x21, #LAYER.limit]
+    add w20, w20, #1
+    b Lground_ribs_layer
+Lground_ribs_done:
+    ret
+
+support_paths:
+    ldr w12, [x25, #supports]
+    cbz w12, Lsupport_paths_done
+    ldr w0, [x28, #TC.layer]
+    mov w14, #136
+    mul w0, w0, w14
+    ldr x13, [x25, #layers]
+    add x0, x0, x13
+    ldr x19, [x0, #LAYER.ribs]
+    ldr x20, [x0, #LAYER.limit]
+    area x21, PV_X
+    area x22, PV_Y
+    ldr w12, [x28, #TC.layer]
+    mov w13, #1
+    tst w12, w13
+    b.eq Lsupport_paths_rib
+    mov x12, x21
+    mov x21, x22
+    mov x22, x12
+Lsupport_paths_rib:
+    cmp x19, x20
+    b.hs Lsupport_paths_done
+    ldr w4, [x28, #TC.npoint]
+    ldr w1, [x19, #12]
+    mov w2, w4
+    mov w23, #0
+Lsupport_paths_append:
+    movz w13, #0x1c, lsl #16
+    cmp w2, w13
+    b.hs too_complex
+    ldr w0, [x19, x23, lsl #2]
+    str w0, [x21, x2, lsl #2]
+    mov w13, #1
+    eor w23, w23, w13
+    ldr w0, [x19, x23, lsl #2]
+    add x16, x21, x2, lsl #2
+    str w0, [x16, #4]
+    ldr w8, [x19, #8]
+    str w8, [x22, x2, lsl #2]
+    add x16, x22, x2, lsl #2
+    str w8, [x16, #4]
+    add w2, w2, #2
+    add x19, x19, #16
+    cmp x19, x20
+    b.hs Lsupport_paths_flush
+    ldr w13, [x19, #12]
+    cmp w1, w13
+    b.ne Lsupport_paths_flush
+    ldr w13, [x19, x23, lsl #2]
+    cmp w0, w13
+    b.ne Lsupport_paths_flush
+    ldr w0, [x19, #8]
+    sub w0, w0, w8
+    ldr w9, [x25, #rib_pitch]
+    cmp w1, #9
+    b.ne Lsupport_paths_close
+    lsl w9, w9, #2
+Lsupport_paths_close:
+    cmp w0, w9
+    b.hi Lsupport_paths_flush
+    mov w13, #60000
+    cmp w0, w13
+    b.ls Lsupport_paths_append
+    str x2, [sp, #-16]!
+    str x1, [sp, #-16]!
+    str x4, [sp, #-16]!
+    ldr w0, [x28, #TC.layer]
+    ldr x13, [x25, #raster_size]
+    mul x0, x0, x13
+    ldr x13, [x25, #support_grid]
+    add x0, x0, x13
+    mov x5, x0
+    ldr w0, [x19, x23, lsl #2]
+    ldr w2, [x19, #8]
+    mov w13, #10000
+    sub w2, w2, w13
+    mov w13, #10000
+    add w8, w8, w13
+    fmov s0, w0
+    ins v0.s[1], w8
+    ins v0.s[2], w2
+    sxtl2 v1.2d, v0.4s
+    sxtl v0.2d, v0.2s
+    scvtf v0.2d, v0.2d
+    scvtf v1.2d, v1.2d
+    add x16, x24, #cell_inv
+    ld1r {v2.2d}, [x16]
+    mov v3.16b, v2.16b
+    fmul v0.2d, v0.2d, v2.2d
+    fmul v1.2d, v1.2d, v3.2d
+    fcvtns v0.2d, v0.2d
+    xtn v0.2s, v0.2d
+    fcvtns v1.2d, v1.2d
+    xtn2 v0.4s, v1.2d
+    fmov w0, s0
+    umov w1, v0.s[1]
+    umov w2, v0.s[2]
+    ldr w4, [x25, #raster_stride]
+    lsl w4, w4, #3
+    ldr w12, [x28, #TC.layer]
+    mov w13, #1
+    tst w12, w13
+    b.eq Lsupport_paths_along
+    ldr w13, [x25, #raster_y]
+    sub w0, w0, w13
+    mul w0, w0, w4
+    ldr w13, [x25, #raster_x]
+    sub w0, w0, w13
+    add w1, w1, w0
+    add w2, w2, w0
+    mov w4, #1
+    b Lsupport_paths_test
+Lsupport_paths_along:
+    ldr w13, [x25, #raster_x]
+    sub w0, w0, w13
+    ldr w13, [x25, #raster_y]
+    sub w1, w1, w13
+    ldr w13, [x25, #raster_y]
+    sub w2, w2, w13
+    mul w1, w1, w4
+    mul w2, w2, w4
+    add w1, w1, w0
+    add w2, w2, w0
+Lsupport_paths_test:
+    asr w13, w1, #5
+    add x16, x5, w13, sxtw #2
+    ldr w12, [x16]
+    mov w14, #1
+    lsl w14, w14, w1
+    and w12, w12, w14
+    cbz w12, Lsupport_paths_blocked
+    add w1, w1, w4
+    cmp w1, w2
+    b.le Lsupport_paths_test
+Lsupport_paths_blocked:
+    ldr x4, [sp], #16
+    ldr x1, [sp], #16
+    ldr x2, [sp], #16
+    cbnz w12, Lsupport_paths_append
+Lsupport_paths_flush:
+    sub w2, w2, w4
+    ldr d29, [x25, #width_inner]
+    fcvt s0, d29
+    invoke add_path
+    b Lsupport_paths_rib
+Lsupport_paths_done:
     ret

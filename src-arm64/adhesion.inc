@@ -5,36 +5,48 @@ adhesion:
     ldr w13, [x25, #brim_count]
     add w0, w0, w13
     str w0, [x28, #TC.brims]
-Ladhesion_loop:
-    ldr w0, [x28, #TC.brims]
     cbz w0, Ladhesion_done
+    area x5, UMC
+    movz w1, #0x800, lsl #0
+    movk w1, #0x4, lsl #16
+    mov w0, #0
+1:
+    str x0, [x5], #8
+    subs x1, x1, #1
+    b.ne 1b
+    str wzr, [x28, #TC.save + 160]
+    str wzr, [x28, #TC.save + 164]
+    ldr x4, [x25, #layers]
+    add x5, x28, #TC.setN0
+Ladhesion_loop:
+    ldr w12, [x4, #SET.nc]
+    cbz w12, Ladhesion_done
     mov w1, #12
+    ldr d0, [x25, #width_inner]
+    ldr d29, [x25, #first_loss]
+    fsub d0, d0, d29
+    ldr w0, [x28, #TC.save + 160]
+    cbnz w0, Ladhesion_outer
+    ldr d29, [x24, #half]
+    fmul d0, d0, d29
+Ladhesion_outer:
     ldr w13, [x25, #brim_count]
     cmp w0, w13
-    b.ls Ladhesion_offset
+    b.lo Ladhesion_offset
     mov w1, #11
-Ladhesion_offset:
-    str w1, [x28, #TC.save + 152]
-    ldr w12, [x28, #TC.brims]
-    sub w12, w12, #1
-    str w12, [x28, #TC.brims]
-    scvtf d0, w0
-    ldr d29, [x24, #half]
-    fsub d0, d0, d29
-    ldr d2, [x25, #width_inner]
-    ldr d29, [x25, #first_loss]
-    fsub d2, d2, d29
-    fmul d0, d0, d2
-    cmp w1, #11
-    b.ne Ladhesion_brim
+    b.ne Ladhesion_offset
     ldr d29, [x24, #skirt_gap]
     fadd d0, d0, d29
-Ladhesion_brim:
+Ladhesion_offset:
+    str w1, [x28, #TC.save + 152]
     ldr d29, [x24, #units]
     fmul d0, d0, d29
-    ldr x0, [x25, #layers]
-    ldr d2, [x0, #LAYER.grow]
-    fsub d0, d2, d0
+    ldr q29, [x24, #sign_both]
+    eor v0.16b, v0.16b, v29.16b
+    cbnz w0, Ladhesion_ready
+    ldr d29, [x4, #LAYER.grow]
+    fadd d0, d0, d29
+Ladhesion_ready:
     str wzr, [x28, #TC.track]
     str wzr, [x28, #TC.lazy]
     ldr x0, [x24, #wall_eps]
@@ -43,19 +55,28 @@ Ladhesion_brim:
     str x0, [x28, #TC.eps2]
     ldr x0, [x24, #wall_area]
     str x0, [x28, #TC.min_area]
-    ldr x4, [x25, #layers]
-    ldr w12, [x4, #SET.nc]
-    cbz w12, Ladhesion_done
-    add x5, x28, #TC.setN0
     invoke offset
     invoke clip_adhesion
+    ldr w12, [x28, #TC.save + 160]
+    add w12, w12, #1
+    str w12, [x28, #TC.save + 160]
+    ldr w12, [x28, #TC.brims]
+    subs w12, w12, #1
+    str w12, [x28, #TC.brims]
+    b.eq Ladhesion_done
+    ldr x4, [x28, #TC.dst]
+    add x5, x28, #TC.setN0
+    add x0, x28, #TC.setN1
+    cmp x5, x4
+    csel x5, x0, x5, eq
     b Ladhesion_loop
 Ladhesion_done:
     ret
 
 clip_adhesion:
-    area x8, 47902528
-    area x9, 56291456
+    ldr x0, [x28, #TC.dst]
+    ldr x8, [x0]
+    ldr x9, [x0, #SET.y]
     ldr d0, [x25, #width_inner]
     ldr d29, [x24, #units]
     fmul d0, d0, d29
@@ -71,15 +92,14 @@ clip_adhesion:
     ldr d14, [x25, #raster_x]
     mov w19, #0
 Lclip_adhesion_contour:
-    ldr w13, [x28, #TC.setN0 + SET.nc]
+    ldr x0, [x28, #TC.dst]
+    ldr w13, [x0, #SET.nc]
     cmp w19, w13
     b.hs Lclip_adhesion_done
-    add x16, x28, x19, lsl #2
-    address x16, x16, 3801152
-    ldr w21, [x16]
-    add x16, x28, x19, lsl #2
-    address x16, x16, 4329856
-    ldr w22, [x16]
+    ldr x5, [x0, #SET.cs]
+    ldr w21, [x5, x19, lsl #2]
+    ldr x5, [x0, #SET.cn]
+    ldr w22, [x5, x19, lsl #2]
     add w22, w22, w21
     add w19, w19, #1
     mov w1, w21
@@ -160,18 +180,23 @@ Lclip_adhesion_point:
     ldr x2, [x25, #low_grid]
     add x0, x0, x4
     add x2, x2, x4
-    sub w5, w5, #2
+    ldr w13, [x25, #rib_clearance]
+    sub w5, w5, w13
     ldr w4, [x25, #raster_stride]
-    sub x0, x0, x4
-    sub x0, x0, x4
-    sub x2, x2, x4
-    sub x2, x2, x4
     str x1, [sp, #-16]!
-    mov w1, #5
+    ldr w1, [x25, #rib_clearance]
+    mul w1, w1, w4
+    sub x0, x0, x1
+    sub x2, x2, x1
+    ldr w1, [x25, #rib_clearance]
+    lsl w1, w1, #1
+    add w1, w1, #1
 Lclip_adhesion_test:
     str x5, [sp, #-16]!
     str x1, [sp, #-16]!
-    mov w1, #5
+    ldr w1, [x25, #rib_clearance]
+    lsl w1, w1, #1
+    add w1, w1, #1
 Lclip_adhesion_sample:
     asr w13, w5, #5
     add x16, x0, w13, sxtw #2
@@ -198,6 +223,31 @@ Lclip_adhesion_sample:
     b.ne Lclip_adhesion_test
     ldr x1, [sp], #16
 Lclip_adhesion_inside:
+    ldr w12, [x28, #TC.save + 152]
+    cmp w12, #12
+    b.ne Lclip_adhesion_accepted
+    add x16, x24, #clip_inv
+    ld1r {v8.2d}, [x16]
+    fmul v8.2d, v8.2d, v0.2d
+    fcvtns v8.2d, v8.2d
+    xtn v8.2s, v8.2d
+    fmov w0, s8
+    umov w5, v8.s[1]
+    lsl w5, w5, #12
+    add w5, w5, w0
+    ldr w0, [x28, #TC.save + 164]
+    movz w13, #0x20, lsl #16
+    cmp w0, w13
+    b.hs too_complex
+    add x16, x28, x0, lsl #2
+    movz x17, #0x9d00, lsl #0
+    movk x17, #0x2043, lsl #16
+    add x16, x16, x17
+    str w5, [x16]
+    ldr w12, [x28, #TC.save + 164]
+    add w12, w12, #1
+    str w12, [x28, #TC.save + 164]
+Lclip_adhesion_accepted:
     ldr w13, [x28, #TC.npoint]
     cmp w20, w13
     b.eq Lclip_adhesion_store
@@ -286,6 +336,80 @@ Lclip_adhesion_flush:
     b.lo Lclip_adhesion_reset
 Lclip_adhesion_keep:
     str x1, [sp, #-16]!
+    str x2, [sp, #-16]!
+    ldr w1, [x28, #TC.save + 164]
+    cbz w1, Lclip_adhesion_attach
+    ldr w12, [x28, #TC.save + 160]
+    cbz w12, Lclip_adhesion_mark
+Lclip_adhesion_probe:
+    sub w1, w1, #1
+    add x16, x28, x1, lsl #2
+    movz x17, #0x9d00, lsl #0
+    movk x17, #0x2043, lsl #16
+    add x16, x16, x17
+    ldr w0, [x16]
+    area x16, UMC+8192
+    asr w13, w0, #5
+    add x16, x16, w13, sxtw #2
+    ldr w12, [x16]
+    mov w14, #1
+    lsl w14, w14, w0
+    and w12, w12, w14
+    cbnz w12, Lclip_adhesion_mark
+    cbnz w1, Lclip_adhesion_probe
+    ldr x2, [sp], #16
+    ldr x1, [sp], #16
+    b Lclip_adhesion_reset
+Lclip_adhesion_mark:
+    ldr w1, [x28, #TC.save + 164]
+    mov w0, w23
+    add w0, w0, w0
+    mov w13, #5000
+    add w0, w0, w13
+    mov w2, #0
+    mov w5, #10000
+    udiv w12, w0, w5
+    msub w2, w12, w5, w0
+    mov w0, w12
+    str w0, [x28, #TC.save + 168]
+Lclip_adhesion_sample_mark:
+    sub w1, w1, #1
+    add x16, x28, x1, lsl #2
+    movz x17, #0x9d00, lsl #0
+    movk x17, #0x2043, lsl #16
+    add x16, x16, x17
+    ldr w5, [x16]
+    ldr w2, [x28, #TC.save + 168]
+    lsl w0, w2, #12
+    sub w5, w5, w0
+    sub w5, w5, w2
+    lsl w2, w2, #1
+    add w2, w2, #1
+    str x1, [sp, #-16]!
+    mov w1, w2
+Lclip_adhesion_mark_row:
+    mov w0, w2
+Lclip_adhesion_mark_bit:
+    area x16, UMC+8192
+    asr w13, w5, #5
+    add x16, x16, w13, sxtw #2
+    ldr w12, [x16]
+    mov w14, #1
+    lsl w14, w14, w5
+    orr w12, w12, w14
+    str w12, [x16]
+    add w5, w5, #1
+    subs w0, w0, #1
+    b.ne Lclip_adhesion_mark_bit
+    sub w5, w5, w2
+    mov w13, #4096
+    add w5, w5, w13
+    subs w1, w1, #1
+    b.ne Lclip_adhesion_mark_row
+    ldr x1, [sp], #16
+    cbnz w1, Lclip_adhesion_sample_mark
+Lclip_adhesion_attach:
+    ldr x2, [sp], #16
     mov v10.16b, v0.16b
     ldr w1, [x28, #TC.save + 152]
     ldr d29, [x25, #width_inner]
@@ -294,6 +418,7 @@ Lclip_adhesion_keep:
     mov v0.16b, v10.16b
     ldr x1, [sp], #16
 Lclip_adhesion_reset:
+    str wzr, [x28, #TC.save + 164]
     ldr w20, [x28, #TC.npoint]
 Lclip_adhesion_done:
     ret

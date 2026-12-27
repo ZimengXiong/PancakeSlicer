@@ -987,8 +987,47 @@ Lresolve_scan_next:
     cbnz w20, Lresolve_cut
     invoke tallest_edge
     invoke middle_winding
+    mov w20, w0
     cmp w0, #1
-    b.ne Lresolve_whole_drop
+    b.eq Lresolve_whole
+    cbnz w0, Lresolve_whole_drop
+    ldr w12, [x28, #TC.normalizing]
+    cbz w12, Lresolve_whole_drop
+    ldr w12, [x28, #TC.dropped]
+    add w12, w12, #1
+    str w12, [x28, #TC.dropped]
+Lresolve_whole:
+    ldr w12, [x28, #TC.track]
+    cbz w12, Lresolve_copy
+    mov w0, w23
+    sub w0, w0, w22
+    cmp w0, #8
+    b.hi Lresolve_copy
+    area x8, RAW_X
+    area x9, RAW_Y
+    add x16, x24, #int_max
+    ld1r {v0.4s}, [x16]
+    add x16, x24, #int_min
+    ld1r {v2.4s}, [x16]
+    mov w0, w22
+Lresolve_bounds:
+    ldr s4, [x8, x0, lsl #2]
+    add x16, x9, x0, lsl #2
+    ld1 {v4.s}[1], [x16]
+    smin v0.4s, v0.4s, v4.4s
+    smax v2.4s, v2.4s, v4.4s
+    add w0, w0, #1
+    cmp w0, w23
+    b.lo Lresolve_bounds
+    sub v2.4s, v2.4s, v0.4s
+    fmov w0, s2
+    umov w2, v2.s[1]
+    cmp w0, #50
+    b.lo Lresolve_whole_drop
+    cmp w2, #50
+    b.lo Lresolve_whole_drop
+Lresolve_copy:
+    str x20, [sp, #-16]!
     ldr x0, [x28, #TC.dst]
     ldr w5, [x0, #SET.ns]
     mov w0, w22
@@ -998,8 +1037,28 @@ Lresolve_scan_next:
     invoke copy_range
     mov w1, w5
     ldr x0, [sp], #16
-    sub w1, w1, w0
+    ldr x20, [sp], #16
     ldr x5, [x28, #TC.dst]
+    cbnz w20, Lresolve_close
+    ldr x8, [x5]
+    ldr x9, [x5, #SET.y]
+    mov w2, w0
+    sub w4, w1, #1
+Lresolve_reverse:
+    ldr w20, [x8, x2, lsl #2]
+    ldr w10, [x8, x4, lsl #2]
+    str w10, [x8, x2, lsl #2]
+    str w20, [x8, x4, lsl #2]
+    ldr w20, [x9, x2, lsl #2]
+    ldr w10, [x9, x4, lsl #2]
+    str w10, [x9, x2, lsl #2]
+    str w20, [x9, x4, lsl #2]
+    add w2, w2, #1
+    sub w4, w4, #1
+    cmp w2, w4
+    b.lo Lresolve_reverse
+Lresolve_close:
+    sub w1, w1, w0
     invoke close_contour
     b Lresolve_contour
 Lresolve_whole_drop:

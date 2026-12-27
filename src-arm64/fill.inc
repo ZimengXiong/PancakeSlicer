@@ -1,5 +1,5 @@
 add_loops:
-    str w1, [x28, #TC.save]
+    str w1, [x28]
     ldr x8, [x4]
     ldr x9, [x4, #SET.y]
     ldr x10, [x4, #SET.cs]
@@ -136,22 +136,22 @@ Ladd_loops_second:
     mov w2, w23
     sub w2, w2, w22
     add w2, w2, #1
-    ldr w1, [x28, #TC.save]
+    ldr w1, [x28]
     ldr s0, [x28, #TC.save + 4]
     invoke add_path
     b Ladd_loops_contour
 Ladd_loops_done:
     ret
 
-covered:
+coverage:
     mov w2, #0
-    cbz x4, Lcovered_done
+    cbz x4, Lcoverage_done
     ldr w1, [x28, #TC.save + 24]
     ldr w13, [x4]
     sub w1, w1, w13
     ldr w13, [x4, #4]
     cmp w1, w13
-    b.hs Lcovered_done
+    b.hs Lcoverage_done
     ldr w5, [x4, #4]
     add x5, x4, x5, lsl #2
     add x5, x5, #12
@@ -159,90 +159,327 @@ covered:
     ldr w8, [x16, #12]
     add x16, x4, x1, lsl #2
     ldr w1, [x16, #8]
-Lcovered_pair:
+Lcoverage_pair:
     cmp w1, w8
-    b.hs Lcovered_done
+    b.hs Lcoverage_done
     ldr w9, [x5, x1, lsl #2]
     add x16, x5, x1, lsl #2
     ldr w10, [x16, #4]
     add w1, w1, #2
+    cmp w10, w0
+    b.le Lcoverage_pair
+    cmp w9, w11
+    b.ge Lcoverage_done
     cmp w9, w0
-    csel w9, w0, w9, lt
+    b.gt Lcoverage_air
     cmp w10, w11
-    csel w10, w11, w10, gt
-    subs w10, w10, w9
-    b.le Lcovered_pair
-    add w2, w2, w10
-    b Lcovered_pair
-Lcovered_done:
+    csel w11, w10, w11, lt
+    add w2, w2, #1
+    ret
+Lcoverage_air:
+    mov w11, w9
+Lcoverage_done:
     ret
 
 put_solid:
-    mov w11, w0
-    mov w0, w8
-    mov w1, w11
-    sub w1, w1, w0
-    add x16, x24, #solid_least
-    ldr w13, [x16]
+    ldr w12, [x28, #TC.pass]
+    cbnz w12, Lput_solid_done
+    ldr w1, [x28, #TC.owner]
+    add x16, x28, x1, lsl #2
+    movz x17, #0x2440, lsl #0
+    movk x17, #0x4db, lsl #16
+    add x16, x16, x17
+    ldr w1, [x16]
+    ldr w13, [x28, #TC.dir]
     cmp w1, w13
-    b.ge Lput_solid_keep
-    ret
+    b.eq Lput_solid_keep
+    ldr w12, [x28, #TC.scoring]
+    cbz w12, Lput_solid_done
 Lput_solid_keep:
     str x5, [sp, #-16]!
     str x8, [sp, #-16]!
     str x9, [sp, #-16]!
     str x10, [sp, #-16]!
+    str x0, [sp, #-16]!
+    mov w0, w8
+    ldr w11, [sp]
+    mov w5, #3
+    ldr w12, [x28, #TC.layer]
+    cbz w12, Lput_solid_store
+Lput_solid_next:
+    ldr w11, [sp]
+    ldr x4, [x28, #TC.save + 48]
+    invoke coverage
+    cbz w2, Lput_solid_unsupported
+    ldr w13, [sp]
+    cmp w11, w13
+    b.eq Lput_solid_supported
+    ldr w13, [x28, #TC.anchor]
+    sub w11, w11, w13
+    address w1, w0, 20000
+    cmp w11, w1
+    b.gt Lput_solid_supported
+    ldr w10, [x28, #TC.anchor]
+    add w11, w11, w10
+    b Lput_solid_start_bridge
+Lput_solid_supported:
+    ldr w12, [x28, #TC.scoring]
+    cbnz w12, Lput_solid_advance
+    ldr x4, [x28, #TC.save + 40]
+    invoke coverage
+    mov w5, #5
+    cbz w2, Lput_solid_store
+    mov w5, #4
+    ldr w12, [x28, #TC.small]
+    cbnz w12, Lput_solid_store
+    ldr x12, [x28, #TC.near_top]
+    cbz x12, Lput_solid_store
+    str x11, [sp, #-16]!
+    ldr x4, [x28, #TC.near_top]
+    invoke coverage
+    cbz w2, Lput_solid_solid
+    ldr x4, [x28, #TC.far_top]
+    invoke coverage
+    cbnz w2, Lput_solid_solid
+    mov w5, #15
+    b Lput_solid_spread
+Lput_solid_solid:
+    mov w5, #4
+Lput_solid_spread:
+    ldr x4, [sp], #16
+    mov w1, w11
+    sub w1, w1, w0
+    ldr w13, [x28, #TC.anchor]
+    cmp w1, w13
+    b.hi Lput_solid_right
+    cmp w11, w4
+    b.eq Lput_solid_store
+    cmp w5, #4
+    b.ne Lput_solid_right
+    mov w5, #15
+Lput_solid_right:
+    mov w1, w4
+    sub w1, w1, w11
+    ldr w13, [x28, #TC.anchor]
+    cmp w1, w13
+    csel w11, w4, w11, le
+    b Lput_solid_store
+Lput_solid_start_bridge:
+    str x0, [sp, #-16]!
+    mov w0, w11
+    ldr w11, [sp, #16]
+    ldr x4, [x28, #TC.save + 48]
+    invoke coverage
+    ldr x0, [sp], #16
+Lput_solid_unsupported:
+    mov w5, #7
+    mov w2, #0
+    ldr w13, [sp, #48]
+    cmp w0, w13
+    cset w2, gt
+    ldr w13, [sp]
+    cmp w11, w13
+    b.ge Lput_solid_bridge
+    add w2, w2, #2
+    ldr w13, [x28, #TC.anchor]
+    add w11, w11, w13
+    ldr w13, [sp]
+    cmp w11, w13
+    ldr w13, [sp]
+    csel w11, w13, w11, gt
+Lput_solid_bridge:
+    mov w1, w11
+    sub w1, w1, w0
+    mov w13, #60000
+    cmp w1, w13
+    b.hs Lput_solid_store
+    mov w5, #3
+Lput_solid_store:
+    mov w1, w11
+    sub w1, w1, w0
+    add x16, x24, #solid_least
+    ldr w13, [x16]
+    cmp w1, w13
+    b.lt Lput_solid_advance
     ldr w1, [x28, #TC.nsolid]
     movz w13, #0x1f, lsl #16
     cmp w1, w13
     b.hi too_complex
-    area x4, SO_A
-    str w0, [x4, x1, lsl #2]
-    area x4, SO_B
-    str w11, [x4, x1, lsl #2]
-    area x4, SO_IA
-    str w9, [x4, x1, lsl #2]
-    area x4, SO_IB
-    str w2, [x4, x1, lsl #2]
-    area x4, SO_J
-    str w20, [x4, x1, lsl #2]
-    ldr x4, [x28, #TC.save + 40]
-    invoke covered
-    mov w1, w11
-    sub w1, w1, w0
-    lsl w5, w2, #1
-    cmp w5, w1
-    mov w5, #1
-    b.lt Lput_solid_kind
-    ldr x4, [x28, #TC.save + 48]
-    invoke covered
-    mov w1, w11
-    sub w1, w1, w0
-    lsl w5, w2, #1
-    cmp w5, w1
-    cset w8, lt
-    lsl w5, w8, #1
-Lput_solid_kind:
-    ldr w12, [x28, #TC.layer]
-    cbnz w12, Lput_solid_store
-    mov w5, #2
-Lput_solid_store:
-    ldr w1, [x28, #TC.nsolid]
-    area x4, SO_KIND
-    str w5, [x4, x1, lsl #2]
-    add w1, w1, #1
-    str w1, [x28, #TC.nsolid]
+    cmp w5, #15
+    b.ne Lput_solid_new
+    ldr w13, [sp, #48]
+    cmp w0, w13
+    b.eq Lput_solid_new
+    cbz w1, Lput_solid_new
+    add x16, x28, x1, lsl #2
+    movz x17, #0xd9fc, lsl #0
+    movk x17, #0x170d, lsl #16
+    add x16, x16, x17
+    ldr w13, [x16]
+    cmp w0, w13
+    b.ne Lput_solid_new
+    add x16, x28, x1, lsl #2
+    movz x17, #0x1efc, lsl #0
+    movk x17, #0x190e, lsl #16
+    add x16, x16, x17
+    ldr w13, [x16]
+    cmp w5, w13
+    b.ne Lput_solid_new
+    add x16, x28, x1, lsl #2
+    movz x17, #0xd9fc, lsl #0
+    movk x17, #0x170d, lsl #16
+    add x16, x16, x17
+    str w11, [x16]
+    b Lput_solid_advance
+Lput_solid_new:
+    add x16, x28, x1, lsl #2
+    movz x17, #0xc8c0, lsl #0
+    movk x17, #0x168d, lsl #16
+    add x16, x16, x17
+    str w0, [x16]
+    add x16, x28, x1, lsl #2
+    movz x17, #0xda00, lsl #0
+    movk x17, #0x170d, lsl #16
+    add x16, x16, x17
+    str w11, [x16]
+    add x16, x28, x1, lsl #2
+    movz x17, #0x1f00, lsl #0
+    movk x17, #0x190e, lsl #16
+    add x16, x16, x17
+    str w5, [x16]
+    add x16, x28, x1, lsl #2
+    movz x17, #0xeb40, lsl #0
+    movk x17, #0x178d, lsl #16
+    add x16, x16, x17
+    str w20, [x16]
+    ldr w5, [x28, #TC.owner]
+    add x16, x28, x1, lsl #2
+    movz x17, #0xfc80, lsl #0
+    movk x17, #0x180d, lsl #16
+    add x16, x16, x17
+    str w5, [x16]
+    add x16, x28, x1, lsl #2
+    movz x17, #0xdc0, lsl #0
+    movk x17, #0x188e, lsl #16
+    add x16, x16, x17
+    str w2, [x16]
+    ldr w12, [x28, #TC.nsolid]
+    add w12, w12, #1
+    str w12, [x28, #TC.nsolid]
+Lput_solid_advance:
+    mov w0, w11
+    ldr w13, [sp]
+    cmp w0, w13
+    b.lt Lput_solid_next
+    add sp, sp, #16
     ldr x10, [sp], #16
     ldr x9, [sp], #16
     ldr x8, [sp], #16
     ldr x5, [sp], #16
+Lput_solid_done:
     ret
 
 put_sparse:
+    ldr w12, [x28, #TC.scoring]
+    cbnz w12, Lput_sparse_done
+    ldr w12, [x25, #pattern]
+    cmp w12, #1
+    b.eq Lput_sparse_straight
+    ldr w12, [x25, #opt_top]
+    cbz w12, Lput_sparse_base
+    ldr w12, [x28, #TC.pass]
+    cmp w12, #2
+    b.eq Lput_sparse_clip
+    ldr w12, [x25, #sparse_rate]
+    movz w13, #0x1000, lsl #16
+    cmp w12, w13
+    b.hs Lput_sparse_base
+    ldrb w12, [x28, #TC.save + 24]
+    mov w13, #3
+    tst w12, w13
+    cset w12, ne
+    strb w12, [x28, #TC.save + 29]
+    b.eq Lput_sparse_clip
+    ldrb w12, [x28, #TC.save + 28]
+    cbnz w12, Lput_sparse_done
+    ldr w12, [x25, #pattern]
+    cmp w12, #2
+    b.eq Lput_sparse_done
+Lput_sparse_clip:
+    str x0, [sp, #-16]!
+    str x8, [sp, #-16]!
+    str x9, [sp, #-16]!
+    str x10, [sp, #-16]!
+    str x11, [sp, #-16]!
+    str x5, [sp, #-16]!
+    str x2, [sp, #-16]!
+Lput_sparse_piece:
+    ldr x4, [x28, #TC.next_top]
+    ldr w11, [sp, #32]
+    invoke coverage
+    ldr w12, [x25, #pattern]
+    cmp w12, #2
+    b.eq Lput_sparse_wave_piece
+    cbnz w2, Lput_sparse_normal_piece
+    ldrb w12, [x28, #TC.save + 29]
+    cbnz w12, Lput_sparse_next
+    b Lput_sparse_selected
+Lput_sparse_normal_piece:
+    ldrb w12, [x28, #TC.save + 28]
+    cbnz w12, Lput_sparse_next
+    b Lput_sparse_selected
+Lput_sparse_wave_piece:
+    add w2, w2, w2
+    ldr w13, [x28, #TC.pass]
+    cmp w2, w13
+    b.ne Lput_sparse_next
+Lput_sparse_selected:
+    mov w1, w11
+    sub w1, w1, w0
+    add x16, x24, #solid_least
+    ldr w13, [x16]
+    cmp w1, w13
+    b.lt Lput_sparse_next
+    mov w2, #-1
+    mov w10, w2
+    ldr w13, [sp, #96]
+    cmp w0, w13
+    ldr w13, [sp, #48]
+    csel w10, w13, w10, eq
+    ldr w13, [sp, #32]
+    cmp w11, w13
+    ldr w13, [sp]
+    csel w2, w13, w2, eq
+    invoke Lput_sparse_keep
+Lput_sparse_next:
+    mov w0, w11
+    ldr w13, [sp, #32]
+    cmp w0, w13
+    b.lt Lput_sparse_piece
+    ldr x2, [sp], #16
+    ldr x5, [sp], #16
+    ldr x11, [sp], #16
+    ldr x10, [sp], #16
+    ldr x9, [sp], #16
+    ldr x8, [sp], #16
+    ldr x0, [sp], #16
+    ret
+Lput_sparse_base:
+    ldr w12, [x25, #pattern]
+    cmp w12, #2
+    b.ne Lput_sparse_straight
+    ldr w12, [x25, #opt_top]
+    cbnz w12, Lput_sparse_rate
     ldr w12, [x28, #TC.pass]
     cmp w12, #2
     b.eq Lput_sparse_keep
-    ldr w12, [x28, #TC.save + 28]
+    ret
+Lput_sparse_rate:
+    ldrb w12, [x28, #TC.save + 28]
+    cbz w12, Lput_sparse_clip
+    ret
+Lput_sparse_straight:
+    ldrb w12, [x28, #TC.save + 28]
     cbnz w12, Lput_sparse_done
 Lput_sparse_keep:
     ldr w1, [x28, #TC.nsparse]
@@ -267,12 +504,135 @@ Lput_sparse_keep:
 Lput_sparse_done:
     ret
 
+prepare_axes:
+    ldr w21, [x28, #TC.layer]
+    mov w22, w21
+    ldr w13, [x25, #opt_top]
+    add w22, w22, w13
+    add w22, w22, #2
+    ldr w13, [x25, #nlayers]
+    cmp w22, w13
+    ldr w13, [x25, #nlayers]
+    csel w22, w13, w22, hi
+    ldr w0, [x25, #opt_bottom]
+    cmp w0, #1
+    cinc w0, w0, lt
+    subs w21, w21, w0
+    b.pl Lprepare_axes_range
+    mov w21, #0
+Lprepare_axes_range:
+    mov x13, #136
+    mul x21, x21, x13
+    mov x13, #136
+    mul x22, x22, x13
+    ldr x13, [x25, #layers]
+    add x21, x21, x13
+    ldr x13, [x25, #layers]
+    add x22, x22, x13
+    b Lprepare_axes_check
+Lprepare_axes_busy:
+    yield
+Lprepare_axes_check:
+    add x16, x21, #LAYER.h2
+    ldar x0, [x16]
+    cmp x0, #0
+    b.gt Lprepare_axes_next
+    b.mi Lprepare_axes_busy
+    mov x13, #-1
+    orr x2, x2, x13
+    add x16, x21, #LAYER.h2
+    mov x12, x0
+    casal x0, x2, [x16]
+    cmp x0, x12
+    b.ne Lprepare_axes_check
+    str x22, [sp, #-16]!
+    str x21, [sp, #-16]!
+    mov x4, x21
+    mov w0, #3
+    invoke hatch
+    invoke persist_hatch
+    ldr x4, [sp]
+    str x0, [x4, #LAYER.h3]
+    mov w0, #2
+    invoke hatch
+    invoke persist_hatch
+    ldr x21, [sp], #16
+    ldr x22, [sp], #16
+    add x16, x21, #LAYER.h2
+    stlr x0, [x16]
+    ldr x0, [x28, #TC.persist]
+    sub x0, x0, x28
+    movz x1, #0x1ee0, lsl #16
+    movk x1, #0x1, lsl #32
+    cmp x0, x1
+    b.hi too_complex
+Lprepare_axes_next:
+    add x21, x21, #136
+    cmp x21, x22
+    b.lo Lprepare_axes_check
+    ret
+
 fill:
     ldr w12, [x4, #SET.nc]
     cbnz w12, Lfill_some
     ret
 Lfill_some:
     str wzr, [x28, #TC.pass]
+    invoke prepare_core
+    ldr w12, [x28, #TC.scoring]
+    cbz w12, Lfill_normal
+    invoke prepare_axes
+    mov w13, #3
+    str w13, [x28, #TC.solid_dir]
+Lfill_score:
+    ldr w0, [x28, #TC.solid_dir]
+    ldr x4, [x28, #TC.core]
+    invoke Lfill_pass
+    invoke score_bridges
+    ldr w12, [x28, #TC.solid_dir]
+    subs w12, w12, #1
+    str w12, [x28, #TC.solid_dir]
+    b.pl Lfill_score
+    str wzr, [x28, #TC.scoring]
+    ldr x4, [x28, #TC.core]
+    ldr w1, [x4, #SET.nc]
+    mov w0, #0
+Lfill_axes:
+    sub w1, w1, #1
+    add x16, x28, x1, lsl #2
+    movz x17, #0x2440, lsl #0
+    movk x17, #0x4db, lsl #16
+    add x16, x16, x17
+    ldr w2, [x16]
+    mov w14, #1
+    lsl w14, w14, w2
+    orr w0, w0, w14
+    cbnz w1, Lfill_axes
+    ldr w2, [x28, #TC.direction]
+    mov w14, #1
+    lsl w14, w14, w2
+    bic w0, w0, w14
+    str w0, [x28, #TC.axes]
+Lfill_extra:
+    ldr w0, [x28, #TC.axes]
+    cmp w0, #0
+    rbit w0, w0
+    clz w0, w0
+    b.eq Lfill_normal
+    add x16, x28, #TC.axes
+    asr w13, w0, #5
+    add x16, x16, w13, sxtw #2
+    ldr w12, [x16]
+    mov w14, #1
+    lsl w14, w14, w0
+    bic w12, w12, w14
+    str w12, [x16]
+    ldr x4, [x28, #TC.core]
+    invoke Lfill_pass
+    invoke link_solid
+    b Lfill_extra
+Lfill_normal:
+    ldr x4, [x28, #TC.core]
     ldr w0, [x28, #TC.direction]
     invoke Lfill_pass
     invoke link_solid
@@ -280,14 +640,6 @@ Lfill_some:
     cbz x12, Lfill_done
     ldr w12, [x25, #pattern]
     cbnz w12, Lfill_pattern
-    ldr w0, [x28, #TC.layer]
-    mov w13, #1
-    and w0, w0, w13
-    ldr w13, [x28, #TC.direction]
-    cmp w0, w13
-    b.eq link_sparse
-    ldr x4, [x28, #TC.core]
-    invoke Lfill_pass
     b link_sparse
 Lfill_pattern:
     ldr w12, [x28, #TC.save + 60]
@@ -305,6 +657,7 @@ Lfill_pattern:
     invoke Lfill_pass
     b link_sparse
 Lfill_gyroid:
+    invoke link_sparse
     invoke wave_plan
     mov w13, #2
     str w13, [x28, #TC.pass]
@@ -328,7 +681,7 @@ Lfill_pass:
     b.ne Lfill_index
     add w1, w1, #2
 Lfill_index:
-    mov w14, #120
+    mov w14, #136
     mul w2, w0, w14
     add x4, x4, x2
     add x4, x4, x1, lsl #3
@@ -338,22 +691,53 @@ Lfill_index:
     mov w9, #0
     str xzr, [x28, #TC.save + 40]
     str xzr, [x28, #TC.save + 48]
+    str xzr, [x28, #TC.far_top]
+    str xzr, [x28, #TC.near_top]
+    str xzr, [x28, #TC.next_top]
+    movz w2, #0x3880, lsl #0
+    movk w2, #0x1, lsl #16
+    ldr w12, [x28, #TC.dir]
+    cmp w12, #2
+    add x16, x24, #shell_anchor
+    ldr w13, [x16]
+    csel w2, w13, w2, lo
+    str w2, [x28, #TC.anchor]
     mov w1, #1
 Lfill_above:
     add w2, w0, w1
     ldr w13, [x25, #nlayers]
     cmp w2, w13
     b.hs Lfill_above_out
-    mov w14, #120
+    mov w14, #136
     mul w2, w1, w14
     ldr x10, [x4, x2]
     cmp w1, #1
     b.ne Lfill_above_far
     str x10, [x28, #TC.save + 40]
 Lfill_above_far:
+    ldr w13, [x25, #opt_bottom]
+    cmp w0, w13
+    b.ls Lfill_ordinary
+    ldr d0, [x25, #arg_infill]
+    ldr d29, [x24, #hundred]
+    fcmp d0, d29
+    b.ge Lfill_ordinary
+    ldr w2, [x25, #opt_top]
+    cmp w1, w2
+    b.ne Lfill_near
+    str x10, [x28, #TC.far_top]
+Lfill_near:
+    sub w2, w2, #1
+    cmp w1, w2
+    b.ne Lfill_ordinary
+    str x10, [x28, #TC.near_top]
+Lfill_ordinary:
     ldr w13, [x25, #opt_top]
     cmp w1, w13
-    b.hi Lfill_above_done
+    b.ls Lfill_roof
+    str x10, [x28, #TC.next_top]
+    b Lfill_above_done
+Lfill_roof:
     str x10, [x5, x8, lsl #3]
     add w8, w8, #1
     add w1, w1, #1
@@ -369,7 +753,7 @@ Lfill_below:
     mov w2, w0
     subs w2, w2, w1
     b.mi Lfill_below_out
-    mov w14, #120
+    mov w14, #136
     mul w2, w1, w14
     negs x2, x2
     ldr x10, [x4, x2]
@@ -396,6 +780,8 @@ Lfill_below_done:
     b.lt Lfill_sparse
     add w9, w9, #1
 Lfill_sparse:
+    ldr w13, [x28, #TC.scoring]
+    orr w9, w9, w13
     str w8, [x28, #TC.save + 56]
     str w9, [x28, #TC.save + 60]
     mov w20, #0
@@ -412,12 +798,15 @@ Lfill_line:
     ldr w0, [x28, #TC.jbase]
     add w0, w0, w20
     str w0, [x28, #TC.save + 24]
-    mov w2, #0
-    ldr w13, [x25, #sparse_step]
-    udiv w12, w0, w13
-    msub w2, w12, w13, w0
-    mov w0, w12
-    str w2, [x28, #TC.save + 28]
+    ldr w13, [x25, #sparse_rate]
+    mul w0, w0, w13
+    movz w13, #0xffff, lsl #0
+    movk w13, #0x3fff, lsl #16
+    and w0, w0, w13
+    ldr w13, [x25, #sparse_rate]
+    cmp w0, w13
+    cset w12, hs
+    strb w12, [x28, #TC.save + 28]
     address x4, x28, LINE_FIRST
     ldr w21, [x4, x20, lsl #2]
     add x16, x4, x20, lsl #2
@@ -520,6 +909,7 @@ Lfill_inner_done:
     str x9, [x28, #TC.save + 80]
     str w19, [x28, #TC.save + 88]
     mov w23, #0
+    str wzr, [x28, #TC.owner]
 Lfill_interval:
     ldr w8, [x21, #4]
     ldr w9, [x21]
@@ -529,6 +919,33 @@ Lfill_interval:
     str w0, [x28, #TC.save + 96]
     str w8, [x28, #TC.save + 100]
     add x21, x21, #16
+    add x16, x28, x9, lsl #2
+    movz x17, #0x46c0, lsl #0
+    movk x17, #0x5db, lsl #16
+    add x16, x16, x17
+    ldr w0, [x16]
+    add x16, x28, x0, lsl #2
+    movz x17, #0x3580, lsl #0
+    movk x17, #0x55b, lsl #16
+    add x16, x16, x17
+    ldr w1, [x16]
+    cmp w1, #0
+    b.pl Lfill_owner
+    ldr w1, [x28, #TC.owner]
+    add x16, x28, x0, lsl #2
+    movz x17, #0x3580, lsl #0
+    movk x17, #0x55b, lsl #16
+    add x16, x16, x17
+    str w1, [x16]
+Lfill_owner:
+    str w1, [x28, #TC.owner]
+    add x16, x28, x1
+    movz x17, #0x6940, lsl #0
+    movk x17, #0x6db, lsl #16
+    add x16, x16, x17
+    ldrb w0, [x16]
+    str w0, [x28, #TC.small]
+    cbnz w0, Lfill_interval_end
 Lfill_sub:
     ldr x5, [x28, #TC.save + 72]
     ldr x4, [x28, #TC.save + 80]
@@ -536,6 +953,12 @@ Lfill_sub:
     cmp w23, w13
     b.hs Lfill_interval_end
     ldr w0, [x5, x23, lsl #2]
+    ldr w13, [x28, #TC.save + 100]
+    cmp w0, w13
+    b.ge Lfill_current
+    add w23, w23, #1
+    b Lfill_sub
+Lfill_current:
     ldr w13, [x28, #TC.save + 92]
     cmp w0, w13
     b.ge Lfill_interval_end
@@ -593,7 +1016,7 @@ Lfill_anchor_left:
 Lfill_sized:
     mov w1, w11
     sub w1, w1, w0
-    add x16, x24, #sparse_least
+    add x16, x24, #solid_least
     ldr w13, [x16]
     cmp w1, w13
     b.lt Lfill_sub
@@ -693,10 +1116,8 @@ Llink_solid_start:
     b.lt Llink_solid_start_next
     ldr w0, [x28, #TC.npoint]
     str w0, [x28, #TC.save + 4]
-    movi v0.2d, #0
-    movi v1.2d, #0
-    add x16, x28, #TC.save + 8
-    str q0, [x16]
+    ldr w0, [x4, x19, lsl #2]
+    str w0, [x28, #TC.kind]
     mov w20, w19
     mov w23, #0
 Llink_solid_walk:
@@ -708,13 +1129,6 @@ Llink_solid_walk:
     area x5, SO_B
     ldr w21, [x4, x20, lsl #2]
     ldr w22, [x5, x20, lsl #2]
-    mov w0, w22
-    sub w0, w0, w21
-    add x16, x28, x1, lsl #2
-    ldr w12, [x16, #TC.save + 8]
-    add w12, w12, w0
-    add x16, x28, x1, lsl #2
-    str w12, [x16, #TC.save + 8]
     cbz w23, Llink_solid_forward
     mov w12, w21
     mov w21, w22
@@ -729,9 +1143,7 @@ Llink_solid_forward:
     mov w2, w22
     invoke put_point
     ldr x1, [sp], #16
-    add x16, x24, #int_one
-    ldr w13, [x16]
-    add w1, w1, w13
+    add w1, w1, #1
     ldr w13, [x28, #TC.nlines]
     cmp w1, w13
     b.hs Llink_solid_finish
@@ -752,9 +1164,10 @@ Llink_solid_forward:
 Llink_solid_candidate:
     cmp w2, w8
     b.hs Llink_solid_picked
+    ldr w0, [x28, #TC.kind]
     ldr w12, [x4, x2, lsl #2]
-    cmp w12, #0
-    b.lt Llink_solid_candidate_next
+    cmp w12, w0
+    b.ne Llink_solid_candidate_next
     ldr w0, [x5, x2, lsl #2]
     sub w0, w0, w22
     mov w1, w0
@@ -779,21 +1192,15 @@ Llink_solid_finish:
     ldr w4, [x28, #TC.npoint]
     ldr w2, [x28, #TC.save + 4]
     sub w2, w2, w4
-    ldr w0, [x28, #TC.save + 8]
-    mov w1, #4
-    mov w5, #5
-    ldr w13, [x28, #TC.save + 12]
-    cmp w0, w13
-    csel w1, w5, w1, lt
-    ldr w13, [x28, #TC.save + 12]
-    csel w0, w13, w0, lt
-    mov w5, #3
-    ldr w13, [x28, #TC.save + 16]
-    cmp w0, w13
-    csel w1, w5, w1, lt
+    ldr w1, [x28, #TC.kind]
     add x0, x25, #role_width
-    ldr d29, [x0, x1, lsl #3]
-    fcvt s0, d29
+    ldr d0, [x0, x1, lsl #3]
+    ldr w12, [x28, #TC.layer]
+    cbnz w12, Llink_solid_width
+    ldr d29, [x25, #first_spacing]
+    fsub d0, d0, d29
+Llink_solid_width:
+    fcvt s0, d0
     invoke add_path
 Llink_solid_start_next:
     add w19, w19, #1
@@ -813,10 +1220,8 @@ Llink_sparse_start:
     b.lt Llink_sparse_start_next
     ldr w0, [x28, #TC.npoint]
     str w0, [x28, #TC.save + 4]
-    movi v0.2d, #0
-    movi v1.2d, #0
-    add x16, x28, #TC.save + 8
-    str q0, [x16]
+    ldr w0, [x4, x19, lsl #2]
+    str w0, [x28, #TC.kind]
     mov w20, w19
     mov w23, #0
 Llink_sparse_walk:
@@ -828,13 +1233,6 @@ Llink_sparse_walk:
     area x5, SP_B
     ldr w21, [x4, x20, lsl #2]
     ldr w22, [x5, x20, lsl #2]
-    mov w0, w22
-    sub w0, w0, w21
-    add x16, x28, x1, lsl #2
-    ldr w12, [x16, #TC.save + 8]
-    add w12, w12, w0
-    add x16, x28, x1, lsl #2
-    str w12, [x16, #TC.save + 8]
     cbz w23, Llink_sparse_forward
     mov w12, w21
     mov w21, w22
@@ -849,8 +1247,30 @@ Llink_sparse_forward:
     mov w2, w22
     invoke put_point
     ldr x1, [sp], #16
-    ldr w13, [x25, #sparse_step]
-    add w1, w1, w13
+    add x16, x28, x20, lsl #2
+    movz x17, #0x42c0, lsl #0
+    movk x17, #0x1a8e, lsl #16
+    add x16, x16, x17
+    ldr w0, [x16]
+    address x4, x28, LINE_SPARSE
+    add x16, x4, x0, lsl #2
+    ldr w2, [x16, #4]
+    ldr w13, [x28, #TC.nsparse]
+    cmp w2, w13
+    b.hs Llink_sparse_finish
+    add x16, x28, x2, lsl #2
+    movz x17, #0x42c0, lsl #0
+    movk x17, #0x1a8e, lsl #16
+    add x16, x16, x17
+    ldr w1, [x16]
+    mov w2, w1
+    sub w2, w2, w0
+    ldr w0, [x25, #sparse_rate]
+    mul x2, x2, x0
+    lsr x2, x2, #1
+    movz x13, #0x4000, lsl #16
+    cmp x2, x13
+    b.hs Llink_sparse_finish
     ldr w13, [x28, #TC.nlines]
     cmp w1, w13
     b.hs Llink_sparse_finish
@@ -871,9 +1291,10 @@ Llink_sparse_forward:
 Llink_sparse_candidate:
     cmp w2, w8
     b.hs Llink_sparse_picked
+    ldr w0, [x28, #TC.kind]
     ldr w12, [x4, x2, lsl #2]
-    cmp w12, #0
-    b.lt Llink_sparse_candidate_next
+    cmp w12, w0
+    b.ne Llink_sparse_candidate_next
     ldr w0, [x5, x2, lsl #2]
     sub w0, w0, w22
     mov w1, w0
@@ -914,8 +1335,8 @@ Llink_sparse_finish:
     sub w2, w2, w4
     mov w1, #6
     add x0, x25, #role_width
-    ldr d29, [x0, x1, lsl #3]
-    fcvt s0, d29
+    ldr d0, [x0, x1, lsl #3]
+    fcvt s0, d0
     invoke add_path
 Llink_sparse_start_next:
     add w19, w19, #1
@@ -950,7 +1371,9 @@ Lfollow_edge_apart:
     ldr w13, [x25, #line_step]
     mul w0, w0, w13
     scvtf d12, w0
-    ldr w0, [x25, #sparse_step]
+    ldr w0, [x4, x10, lsl #2]
+    ldr w13, [x4, x20, lsl #2]
+    sub w0, w0, w13
     ldr w13, [x25, #line_step]
     mul w0, w0, w13
     scvtf d14, w0

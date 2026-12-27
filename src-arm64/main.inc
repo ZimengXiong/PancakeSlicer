@@ -28,7 +28,7 @@ Lteam:
     str w0, [x25, nthreads]
     bl map_input
     ldr w0, [x25, nthreads]
-    movz x4, #0x22a0, lsl #16
+    movz x4, #(PERSIST_OFF >> 16), lsl #16
     movk x4, #1, lsl #32
     mul x4, x4, x0
     bl map_pages
@@ -65,6 +65,29 @@ Ljoin:
     add w19, w19, #1
     b Ljoin
 Lfinish:
+    ldr w0, [x25, lost_chains]
+    ldr w1, [x25, stat_broken]
+    orr w0, w0, w1
+    cbz w0, Lrepaired
+    add x1, x24, lost_msg
+    mov x2, #(role_text - lost_msg)
+    b Lwarn
+Lrepaired:
+    ldr w0, [x25, repairs]
+    cbz w0, Lwarn_island
+    add x1, x24, repair_msg
+    mov x2, #(lost_msg - repair_msg)
+Lwarn:
+    mov w0, #2
+    bl _write
+Lwarn_island:
+    ldr w0, [x25, floating]
+    cbz w0, Lfooter
+    add x1, x24, float_msg
+    mov x2, #(repair_msg - float_msg)
+    mov w0, #2
+    bl _write
+Lfooter:
     bl write_footer
     ldr w0, [x25, out_fd]
     bl _close
@@ -111,7 +134,7 @@ Lspawn:
     cmp w19, w0
     b.hs Lspawn_done
     ldr x3, [x25, arena]
-    movz x0, #0x22a0, lsl #16
+    movz x0, #(PERSIST_OFF >> 16), lsl #16
     movk x0, #1, lsl #32
     madd x3, x19, x0, x3
     str w19, [x3, TC.tid]
@@ -170,6 +193,9 @@ Lcontours:
     bl sync_workers
     bl phase_columns
     adr x0, ground_columns
+    bl barrier
+    bl phase_ribs
+    adr x0, ground_ribs
     bl barrier
 Lready:
     adr x0, open_output
@@ -248,10 +274,10 @@ map_input:
     ldp x29, x30, [sp], #16
     b _close
 Lread_error:
-    address x4, x25, loc161_message
+    address x4, x25, loc165_message
     b die
 Lbad_mesh:
-    address x4, x25, loc164_message
+    address x4, x25, loc168_message
     b die
 
 map_pages:
@@ -266,7 +292,7 @@ map_pages:
     b.eq Lnomem
     ret
 Lnomem:
-    address x4, x25, loc167_message
+    address x4, x25, loc171_message
 die:
     mov x1, x4
     mov x2, #0

@@ -13,6 +13,8 @@ Lphase_contours_done:
 
 contour_layer:
     invoke chain_layer
+    mov w13, #1
+    str w13, [x28, #TC.normalizing]
     ldr x0, [x24, #base_eps]
     str x0, [x28, #TC.eps]
     ldr x0, [x24, #base_eps2]
@@ -55,8 +57,9 @@ contour_layer:
     invoke offset
     add x19, x28, #TC.setE
 Lcontour_layer_keep:
+    str wzr, [x28, #TC.normalizing]
     ldr w21, [x28, #TC.layer]
-    mov w14, #120
+    mov w14, #136
     mul w21, w21, w14
     ldr x13, [x25, #layers]
     add x21, x21, x13
@@ -74,15 +77,7 @@ Lcontour_layer_keep:
     add w1, w1, #63
     lsr w1, w1, #6
     add x1, x1, #1
-Lloc294_copy:
-    ldp q0, q1, [x4]
-    ldp q2, q3, [x4, #32]
-    stp q0, q1, [x5]
-    stp q2, q3, [x5, #32]
-    add x4, x4, #64
-    add x5, x5, #64
-    subs w1, w1, #1
-    b.ne Lloc294_copy
+    invoke Lcontour_layer_copy
     str x5, [x21, #LAYER.y]
     ldr x4, [x19, #SET.y]
     ldr w1, [x19, #SET.ns]
@@ -90,15 +85,7 @@ Lloc294_copy:
     add w1, w1, #63
     lsr w1, w1, #6
     add x1, x1, #1
-Lloc295_copy:
-    ldp q0, q1, [x4]
-    ldp q2, q3, [x4, #32]
-    stp q0, q1, [x5]
-    stp q2, q3, [x5, #32]
-    add x4, x4, #64
-    add x5, x5, #64
-    subs w1, w1, #1
-    b.ne Lloc295_copy
+    invoke Lcontour_layer_copy
     str x5, [x21, #LAYER.cs]
     ldr x4, [x19, #SET.cs]
     ldr w1, [x19, #SET.nc]
@@ -106,15 +93,7 @@ Lloc295_copy:
     add w1, w1, #63
     lsr w1, w1, #6
     add x1, x1, #1
-Lloc296_copy:
-    ldp q0, q1, [x4]
-    ldp q2, q3, [x4, #32]
-    stp q0, q1, [x5]
-    stp q2, q3, [x5, #32]
-    add x4, x4, #64
-    add x5, x5, #64
-    subs w1, w1, #1
-    b.ne Lloc296_copy
+    invoke Lcontour_layer_copy
     str x5, [x21, #LAYER.cn]
     ldr x4, [x19, #SET.cn]
     ldr w1, [x19, #SET.nc]
@@ -122,15 +101,7 @@ Lloc296_copy:
     add w1, w1, #63
     lsr w1, w1, #6
     add x1, x1, #1
-Lloc297_copy:
-    ldp q0, q1, [x4]
-    ldp q2, q3, [x4, #32]
-    stp q0, q1, [x5]
-    stp q2, q3, [x5, #32]
-    add x4, x4, #64
-    add x5, x5, #64
-    subs w1, w1, #1
-    b.ne Lloc297_copy
+    invoke Lcontour_layer_copy
     str x5, [x28, #TC.persist]
     mov x4, x19
     str x19, [sp, #-16]!
@@ -148,20 +119,6 @@ Lloc297_copy:
     invoke persist_hatch
     ldr x21, [sp], #16
     str x0, [x21, #LAYER.h1]
-    str x21, [sp, #-16]!
-    mov x4, x21
-    mov w0, #2
-    invoke hatch
-    invoke persist_hatch
-    ldr x21, [sp], #16
-    str x0, [x21, #LAYER.h0 + 2 * 8]
-    str x21, [sp, #-16]!
-    mov x4, x21
-    mov w0, #3
-    invoke hatch
-    invoke persist_hatch
-    ldr x21, [sp], #16
-    str x0, [x21, #LAYER.h0 + 3 * 8]
     ldr w12, [x25, #pattern]
     cmp w12, #2
     b.ne Lcontour_layer_prepared
@@ -185,18 +142,28 @@ Lloc297_copy:
 Lcontour_layer_prepared:
     ldr x0, [x28, #TC.persist]
     sub x0, x0, x28
-    movz x1, #0x1ea0, lsl #16
+    movz x1, #0x1ee0, lsl #16
     movk x1, #0x1, lsl #32
     cmp x0, x1
     b.hi too_complex
     invoke outer_layer
     b rasterize
+Lcontour_layer_copy:
+    ldp q0, q1, [x4]
+    ldp q2, q3, [x4, #32]
+    stp q0, q1, [x5]
+    stp q2, q3, [x5, #32]
+    add x4, x4, #64
+    add x5, x5, #64
+    subs w1, w1, #1
+    b.ne Lcontour_layer_copy
+    ret
 
 outer_layer:
     str wzr, [x28, #TC.npath]
     str wzr, [x28, #TC.npoint]
     ldr w0, [x28, #TC.layer]
-    mov w14, #120
+    mov w14, #136
     mul w0, w0, w14
     ldr x13, [x25, #layers]
     add x0, x0, x13
@@ -245,6 +212,13 @@ inner_walls:
     str w13, [x28, #TC.med_role]
     ldr d4, [x25, #space_outer]
     ldr d2, [x25, #step_second]
+    ldr w12, [x28, #TC.layer]
+    cbnz w12, Linner_walls_regular
+    ldr d29, [x25, #first_spacing]
+    fadd d4, d4, d29
+    ldr d29, [x25, #first_spacing]
+    fadd d2, d2, d29
+Linner_walls_regular:
     mov w13, #1
     str w13, [x28, #TC.save + 144]
 Linner_walls_wall:
@@ -264,14 +238,21 @@ Linner_walls_wall:
     ldr x0, [x24, #margin_wall]
     str x0, [x28, #TC.save + 136]
     mov x19, x21
+    str x19, [x28, #TC.parent]
     invoke other_set
     invoke shrink
+    invoke reject_collapsed
     mov x4, x21
     mov w1, #1
     str x21, [sp, #-16]!
     invoke add_loops
     ldr x21, [sp], #16
     ldr d2, [x25, #space_inner]
+    ldr w12, [x28, #TC.layer]
+    cbnz w12, Linner_walls_inner
+    ldr d29, [x25, #first_spacing]
+    fadd d2, d2, d29
+Linner_walls_inner:
     mov v4.16b, v2.16b
     b Linner_walls_wall
 Linner_walls_done:
@@ -289,6 +270,13 @@ Lpath_layer_core:
     fmul d4, d4, d29
     str d4, [x28, #TC.md_deduct]
     ldr d2, [x25, #step_fill]
+    ldr w12, [x28, #TC.layer]
+    cbnz w12, Lpath_layer_regular
+    ldr d0, [x25, #first_spacing]
+    ldr d29, [x24, #half]
+    fmul d0, d0, d29
+    fadd d2, d2, d0
+Lpath_layer_regular:
     ldr d29, [x24, #units]
     fmul d2, d2, d29
     str d2, [x28, #TC.save + 128]

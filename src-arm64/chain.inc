@@ -31,7 +31,7 @@ close_contour:
     ret
 
 too_complex:
-    address x4, x25, loc198_message
+    address x4, x25, loc202_message
     b die
 
 chain_layer:
@@ -164,6 +164,9 @@ Lchain_layer_link_store:
     str wzr, [x28, #TC.nopen]
     str wzr, [x28, #TC.nopenpt]
     cbz w20, Lchain_layer_closed
+    add x16, x25, #repairs
+    mov w12, #1
+    stadd w12, [x16]
     invoke collect_open
 Lchain_layer_closed:
     mov w19, #0
@@ -322,10 +325,16 @@ Ljoin_open_chain:
     sxtl v2.2d, v2.2s
     scvtf v2.2d, v2.2d
     mov w1, w19
+    mov w22, #0
 Ljoin_open_append:
     ldr w4, [x8, x1, lsl #2]
     ldr w2, [x9, x1, lsl #2]
     str wzr, [x9, x1, lsl #2]
+    mov w23, #1
+    cbz w22, Ljoin_open_copy
+    add w4, w4, w2
+    sub w4, w4, #1
+    negs w23, w23
 Ljoin_open_copy:
     ldr w0, [x10, x4, lsl #2]
     ldr x21, [x28, #TC.setA + SET.x]
@@ -333,11 +342,11 @@ Ljoin_open_copy:
     ldr w0, [x11, x4, lsl #2]
     ldr x21, [x28, #TC.setA + SET.y]
     str w0, [x21, x5, lsl #2]
-    add w4, w4, #1
+    add w4, w4, w23
     add w5, w5, #1
     subs w2, w2, #1
     b.ne Ljoin_open_copy
-    sub w4, w4, #1
+    sub w4, w4, w23
     ldr s4, [x10, x4, lsl #2]
     add x16, x11, x4, lsl #2
     ld1 {v4.s}[1], [x16]
@@ -355,6 +364,8 @@ Ljoin_open_search:
     ldr w12, [x9, x2, lsl #2]
     cbz w12, Ljoin_open_search_next
     ldr w0, [x8, x2, lsl #2]
+    mov w23, #0
+Ljoin_open_test_end:
     ldr s8, [x10, x0, lsl #2]
     add x16, x11, x0, lsl #2
     ld1 {v8.s}[1], [x16]
@@ -364,9 +375,17 @@ Ljoin_open_search:
     fmul v8.2d, v8.2d, v8.2d
     faddp v8.2d, v8.2d, v8.2d
     fcmp d8, d6
-    b.ge Ljoin_open_search_next
+    b.ge Ljoin_open_other_end
     mov v6.16b, v8.16b
     mov w1, w2
+    mov w22, w23
+Ljoin_open_other_end:
+    cbnz w23, Ljoin_open_search_next
+    add w23, w23, #1
+    ldr w13, [x9, x2, lsl #2]
+    add w0, w0, w13
+    sub w0, w0, #1
+    b Ljoin_open_test_end
 Ljoin_open_search_next:
     add w2, w2, #1
     b Ljoin_open_search
@@ -376,14 +395,8 @@ Ljoin_open_found:
     b.le Ljoin_open_near
     invoke chain_length
     fmul d10, d10, d10
-    ldr d29, [x24, #gap_share2]
-    fmul d10, d10, d29
-    fsub v6.2d, v2.2d, v4.2d
-    fmul v6.2d, v6.2d, v6.2d
-    faddp v6.2d, v6.2d, v6.2d
     fcmp d6, d10
-    b.gt Ljoin_open_next
-    b Ljoin_open_close
+    b.gt Ljoin_open_lost
 Ljoin_open_near:
     cmp w1, #0
     b.pl Ljoin_open_append
@@ -391,7 +404,7 @@ Ljoin_open_close:
     mov w1, w5
     sub w1, w1, w20
     cmp w1, #3
-    b.lo Ljoin_open_next
+    b.lo Ljoin_open_lost
     mov w0, w20
     add x5, x28, #TC.setA
     str x8, [sp, #-16]!
@@ -399,6 +412,11 @@ Ljoin_open_close:
     invoke close_contour
     ldr x9, [sp], #16
     ldr x8, [sp], #16
+    b Ljoin_open_next
+Ljoin_open_lost:
+    add x16, x25, #lost_chains
+    mov w12, #1
+    stadd w12, [x16]
 Ljoin_open_next:
     add w19, w19, #1
     ldr w13, [x28, #TC.nopen]

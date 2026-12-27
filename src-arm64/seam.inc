@@ -41,16 +41,27 @@ Lnearest_vertex_scan:
     cbz w20, Lnearest_vertex_done
     sub w19, w21, #1
 Lnearest_vertex_copy:
+    add w0, w4, w20
+    add x16, x28, x0
+    movz x17, #0xaa40, lsl #0
+    movk x17, #0x1d8e, lsl #16
+    add x16, x16, x17
+    ldrb w0, [x16]
+    add x16, x28, x1
+    movz x17, #0x8bc0, lsl #0
+    movk x17, #0x1fc3, lsl #16
+    add x16, x16, x17
+    strb w0, [x16]
     ldr w0, [x8, x20, lsl #2]
     add x16, x28, x1, lsl #2
-    movz x17, #0x46c0, lsl #0
-    movk x17, #0x1e9f, lsl #16
+    movz x17, #0x6940, lsl #0
+    movk x17, #0x1ec3, lsl #16
     add x16, x16, x17
     str w0, [x16]
     ldr w0, [x9, x20, lsl #2]
     add x16, x28, x1, lsl #2
-    movz x17, #0x5800, lsl #0
-    movk x17, #0x1f1f, lsl #16
+    movz x17, #0x7a80, lsl #0
+    movk x17, #0x1f43, lsl #16
     add x16, x16, x17
     str w0, [x16]
     add w20, w20, #1
