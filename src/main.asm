@@ -20,6 +20,20 @@ _start:
     mov T, [arena]
     lea rsp, [T + STACK_TOP - 64]
     call worker
+    mov eax, [lost_chains]
+    or eax, [stat_broken]
+    lea rsi, [lost_msg]
+    mov edx, lost_msg_len
+    jnz .warn
+    cmp dword [repairs], 0
+    je .footer
+    lea rsi, [repair_msg]
+    mov edx, repair_msg_len
+.warn:
+    mov edi, 2
+    mov eax, SYS_write
+    syscall
+.footer:
     call write_footer
     MARK 8
 %ifdef STATS

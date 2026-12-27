@@ -152,10 +152,12 @@ plan_layers:
     vsubsd xmm9, xmm11, xmm9
     vmovsd [level_shift], xmm9
     vfmadd213sd xmm10, xmm8, xmm9
+    vaddsd xmm10, xmm10, [tolerance]
     vucomisd xmm10, [first_plane]
-    jbe .flat
+    jb .flat
+    vroundsd xmm10, xmm10, xmm10, 9
+    vaddsd xmm10, xmm10, [one]
     vmaxsd xmm10, xmm10, [one]
-    vroundsd xmm10, xmm10, xmm10, 10
     vcvttsd2si eax, xmm10
     cmp eax, 1
     jl .flat
@@ -330,8 +332,12 @@ plan_beads:
     vpermps zmm1, zmm27, zmm0
     vcvtps2pd ymm1, xmm1
     vfmadd213pd ymm1, ymm31, ymm30
-    vrndscalepd ymm2, ymm1, 10
-    vcmppd k6, ymm1, [first_plane]{1to4}, GT
+    vbroadcastsd ymm2, [tolerance]
+    vaddpd ymm1, ymm1, ymm2
+    vroundpd ymm2, ymm1, 9
+    vbroadcastsd ymm3, [one]
+    vaddpd ymm2, ymm2, ymm3
+    vcmppd k6, ymm1, [first_plane]{1to4}, GE
     vmaxpd ymm2{k6}{z}, ymm2, [one]{1to4}
     vcvttpd2dq xmm2, ymm2
 %endmacro

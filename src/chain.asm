@@ -141,6 +141,7 @@ chain_layer:
     mov dword [T + TC.nopenpt], 0
     test ebp, ebp
     jz .closed
+    lock inc dword [repairs]
     call collect_open
 .closed:
     xor ebx, ebx
@@ -277,10 +278,16 @@ join_open:
     mov eax, [r8 + rbx * 4]
     LOADPT xmm1, r10, r11, rax
     mov ecx, ebx
+    xor r13d, r13d
 .append:
     mov esi, [r8 + rcx * 4]
     mov edx, [r9 + rcx * 4]
     mov dword [r9 + rcx * 4], 0
+    mov r14d, 1
+    test r13d, r13d
+    jz .copy
+    lea esi, [rsi + rdx - 1]
+    neg r14d
 .copy:
     mov eax, [r10 + rsi * 4]
     mov r12, [T + TC.setA + SET.x]
@@ -288,11 +295,11 @@ join_open:
     mov eax, [r11 + rsi * 4]
     mov r12, [T + TC.setA + SET.y]
     mov [r12 + rdi * 4], eax
-    inc esi
+    add esi, r14d
     inc edi
     dec edx
     jnz .copy
-    dec esi
+    sub esi, r14d
     LOADPT xmm2, r10, r11, rsi
     vsubpd xmm3, xmm1, xmm2
     vmulpd xmm3, xmm3, xmm3
@@ -305,14 +312,24 @@ join_open:
     cmp dword [r9 + rdx * 4], 0
     je .search_next
     mov eax, [r8 + rdx * 4]
+    xor r14d, r14d
+.test_end:
     LOADPT xmm4, r10, r11, rax
     vsubpd xmm4, xmm4, xmm2
     vmulpd xmm4, xmm4, xmm4
     vhaddpd xmm4, xmm4, xmm4
     vucomisd xmm4, xmm3
-    jae .search_next
+    jae .other_end
     vmovapd xmm3, xmm4
     mov ecx, edx
+    mov r13d, r14d
+.other_end:
+    test r14d, r14d
+    jnz .search_next
+    inc r14d
+    add eax, [r9 + rdx * 4]
+    dec eax
+    jmp .test_end
 .search_next:
     inc edx
     jmp .search
@@ -321,13 +338,8 @@ join_open:
     jbe .near
     call chain_length
     vmulsd xmm5, xmm5, xmm5
-    vmulsd xmm5, xmm5, [gap_share2]
-    vsubpd xmm3, xmm1, xmm2
-    vmulpd xmm3, xmm3, xmm3
-    vhaddpd xmm3, xmm3, xmm3
     vucomisd xmm3, xmm5
-    ja .next
-    jmp .close
+    ja .lost
 .near:
     test ecx, ecx
     jns .append
@@ -335,7 +347,7 @@ join_open:
     mov ecx, edi
     sub ecx, ebp
     cmp ecx, 3
-    jb .next
+    jb .lost
     mov eax, ebp
     lea rdi, [T + TC.setA]
     push r8
@@ -343,6 +355,9 @@ join_open:
     call close_contour
     pop r9
     pop r8
+    jmp .next
+.lost:
+    lock inc dword [lost_chains]
 .next:
     inc ebx
     cmp ebx, [T + TC.nopen]

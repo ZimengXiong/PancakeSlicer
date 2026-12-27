@@ -16,6 +16,7 @@ phase_contours:
 
 contour_layer:
     call chain_layer
+    mov dword [T + TC.normalizing], 1
     PARAM eps, base_eps
     PARAM eps2, base_eps2
     PARAM min_area, base_area
@@ -47,6 +48,7 @@ contour_layer:
     call offset
     lea rbx, [T + TC.setE]
 .keep:
+    mov dword [T + TC.normalizing], 0
     mov r12d, [T + TC.layer]
     imul r12d, r12d, LAYER_BYTES
     add r12, [layers]

@@ -112,8 +112,7 @@ pwm: dq 2.55
 rotate_idx: dd 1,0,2,4,3,5,7,6,8,9,10,11,12,13,14,15
 rotate_flip: dd 0x80000000,0,0,0x80000000,0,0,0x80000000,0,0,0,0,0,0,0,0,0
 wall_overlap: dq 0.25
-gap_limit2: dq 40000000000.0
-gap_share2: dq 0.25
+gap_limit2: dq 360000000000.0
 bevel_cos: dq -0.02
 spike_cos: dq -0.5
 base_eps: dq 800.0
@@ -197,6 +196,8 @@ sparse_reach: dd 1414214
     times 31 - %%len db 0
     db %%len
 %endmacro
+STRING repair_msg, "panasm: warning: repaired open contours in the mesh", 10
+STRING lost_msg, "panasm: warning: incomplete contours discarded, check for missing layers", 10
 role_text:
     ROLE "Outer wall"
     ROLE "Inner wall"
@@ -431,6 +432,8 @@ low_layer: resd 1
 header: resb 4096
 stat_retries: resd 1
 stat_broken: resd 1
+repairs: resd 1
+lost_chains: resd 1
 in_path: resq 1
 out_path: resq 1
 tris: resq 1

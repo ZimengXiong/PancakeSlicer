@@ -340,6 +340,7 @@ struc TC
 .wave_c resq 1
 .turned resd 1
 .grounded resd 1
+.normalizing resd 1
 endstruc
 %if TC_size > 4096
 %error thread header too large

@@ -680,8 +680,16 @@ resolve:
 
     call tallest_edge
     call middle_winding
+    mov ebp, eax
     cmp eax, 1
-    jne .whole_drop
+    je .whole
+    test eax, eax
+    jnz .whole_drop
+    cmp dword [T + TC.normalizing], 0
+    je .whole_drop
+    inc dword [T + TC.dropped]
+.whole:
+    push rbp
     mov rax, [T + TC.dst]
     mov edi, [rax + SET.ns]
     mov eax, r13d
@@ -691,8 +699,29 @@ resolve:
     call copy_range
     mov ecx, edi
     pop rax
-    sub ecx, eax
+    pop rbp
     mov rdi, [T + TC.dst]
+    test ebp, ebp
+    jnz .close
+    mov r8, [rdi + SET.x]
+    mov r9, [rdi + SET.y]
+    mov edx, eax
+    lea esi, [rcx - 1]
+.reverse:
+    mov ebp, [r8 + rdx * 4]
+    mov r10d, [r8 + rsi * 4]
+    mov [r8 + rdx * 4], r10d
+    mov [r8 + rsi * 4], ebp
+    mov ebp, [r9 + rdx * 4]
+    mov r10d, [r9 + rsi * 4]
+    mov [r9 + rdx * 4], r10d
+    mov [r9 + rsi * 4], ebp
+    inc edx
+    dec esi
+    cmp edx, esi
+    jb .reverse
+.close:
+    sub ecx, eax
     call close_contour
     jmp .contour
 .whole_drop:
