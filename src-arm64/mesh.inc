@@ -196,6 +196,95 @@ Lphase_bbox_done:
     str d10, [x28, #TC.volume]
     ret
 
+.macro compare_vertex a, b, miss
+    ldr x0, [x4, #\a]
+    ldr x1, [x3, #\b]
+    cmp x0, x1
+    b.ne \miss
+    ldr w0, [x4, #(\a + 8)]
+    ldr w1, [x3, #(\b + 8)]
+    cmp w0, w1
+    b.ne \miss
+.endm
+
+check_opposites:
+    ldr w4, [x25, #ntri]
+    lsl x4, x4, #3
+    invoke map_pages
+    mov x8, x0
+    ldr w11, [x25, #ntri]
+    add x9, x8, x11, lsl #2
+    sub x9, x9, #4
+    ldr x12, [x25, #tris]
+    mov x4, x12
+    mov w10, #0
+    mov w13, #0
+    mov x14, #50
+    movz x15, #0x7c15
+    movk x15, #0x7f4a, lsl #16
+    movk x15, #0x79b9, lsl #32
+    movk x15, #0x9e37, lsl #48
+Lopposites_next:
+    add w10, w10, #1
+    ldr x0, [x4]
+    ldr x1, [x4, #12]
+    eor x0, x0, x1
+    ldr x1, [x4, #24]
+    eor x0, x0, x1
+    ldr w1, [x4, #8]
+    ldr w2, [x4, #20]
+    eor w1, w1, w2
+    ldr w2, [x4, #32]
+    eor w1, w1, w2
+    eor x0, x0, x1
+    mul x0, x0, x15
+    lsr x0, x0, #32
+    mul x0, x0, x11
+    lsr x0, x0, #32
+    add x5, x8, x0, lsl #2
+Lopposites_probe:
+    ldr w2, [x5]
+    cbz w2, Lopposites_insert
+    sub w3, w2, #1
+    umaddl x3, w3, w14, x12
+    compare_vertex 0, 0, Lopposites_turn1
+    compare_vertex 12, 24, Lopposites_turn1
+    compare_vertex 24, 12, Lopposites_turn1
+    b Lopposites_pair
+Lopposites_turn1:
+    compare_vertex 0, 12, Lopposites_turn2
+    compare_vertex 12, 0, Lopposites_turn2
+    compare_vertex 24, 24, Lopposites_turn2
+    b Lopposites_pair
+Lopposites_turn2:
+    compare_vertex 0, 24, Lopposites_miss
+    compare_vertex 12, 12, Lopposites_miss
+    compare_vertex 24, 0, Lopposites_miss
+    b Lopposites_pair
+Lopposites_miss:
+    add x5, x9, x2, lsl #2
+    b Lopposites_probe
+Lopposites_insert:
+    str w10, [x5]
+    add w13, w13, #1
+    b Lopposites_advance
+Lopposites_pair:
+    ldr w0, [x9, x2, lsl #2]
+    str w0, [x5]
+    sub w13, w13, #1
+Lopposites_advance:
+    add x4, x4, #50
+    cmp w10, w11
+    b.lo Lopposites_next
+    cbnz w13, Lopposites_done
+    adr x4, Lopposites_error
+    b die
+Lopposites_error:
+    .asciz "panasm: opposite duplicate faces cancel all material\n"
+.p2align 2
+Lopposites_done:
+    ret
+
 plan_layers:
     add x16, x24, #plus_inf
     ld1r {v0.4s}, [x16]
@@ -234,6 +323,23 @@ Lplan_layers_finite:
     fcmp d6, d4
     cset w0, gt
     str w0, [x25, #flip]
+    ldr w12, [x25, #ntri]
+    tbnz w12, #0, Lplan_layers_oriented
+    fsub v6.4s, v2.4s, v0.4s
+    fcvtl2 v7.2d, v6.4s
+    fcvtl v6.2d, v6.2s
+    dup d8, v6.d[1]
+    fmul d6, d6, d8
+    fmul d6, d6, d7
+    ldr d7, [x24, #sample_inv]
+    fmul d6, d6, d7
+    fabs d4, d4
+    fcmp d4, d6
+    b.gt Lplan_layers_oriented
+    stp q0, q2, [sp, #-32]!
+    invoke check_opposites
+    ldp q0, q2, [sp], #32
+Lplan_layers_oriented:
     fcvtl2 v1.2d, v0.4s
     fcvtl v0.2d, v0.2s
     fcvtl2 v3.2d, v2.4s

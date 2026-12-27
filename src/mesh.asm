@@ -258,6 +258,75 @@ plan_chunks:
     mov [nchunks], eax
     ret
 
+check_opposites:
+    mov esi, [ntri]
+    shl rsi, 3
+    call map_pages
+    mov r8, rax
+    mov r11d, [ntri]
+    lea r9, [r8 + r11 * 4 - 4]
+    mov r12, [tris]
+    mov rsi, r12
+    xor r10d, r10d
+    xor ebp, ebp
+.next:
+    inc r10d
+    mov rax, [rsi]
+    xor rax, [rsi + 12]
+    xor rax, [rsi + 24]
+    mov ecx, [rsi + 8]
+    xor ecx, [rsi + 20]
+    xor ecx, [rsi + 32]
+    xor rax, rcx
+    mov rcx, 0x9E3779B97F4A7C15
+    imul rax, rcx
+    shr rax, 32
+    imul rax, r11
+    shr rax, 32
+    lea rdi, [r8 + rax * 4]
+.probe:
+    mov edx, [rdi]
+    test edx, edx
+    jz .insert
+    imul rbx, rdx, 50
+    lea rbx, [r12 + rbx - 50]
+%assign turn 0
+%rep 3
+%assign v 0
+%rep 3
+%assign alt ((turn - v + 3) % 3)
+    mov rax, [rsi + 12 * v]
+    cmp rax, [rbx + 12 * alt]
+    jne .miss%[turn]
+    mov eax, [rsi + 12 * v + 8]
+    cmp eax, [rbx + 12 * alt + 8]
+    jne .miss%[turn]
+%assign v v + 1
+%endrep
+    jmp .pair
+.miss%[turn]:
+%assign turn turn + 1
+%endrep
+    lea rdi, [r9 + rdx * 4]
+    jmp .probe
+.insert:
+    mov [rdi], r10d
+    inc ebp
+    jmp .advance
+.pair:
+    mov eax, [r9 + rdx * 4]
+    mov [rdi], eax
+    dec ebp
+.advance:
+    add rsi, 50
+    cmp r10d, r11d
+    jb .next
+    test ebp, ebp
+    jnz .done
+    FAIL "panasm: opposite duplicate faces cancel all material"
+.done:
+    ret
+
 plan_layers:
     vbroadcastss xmm0, [plus_inf]
     vbroadcastss xmm1, [minus_inf]
@@ -283,6 +352,20 @@ plan_layers:
     vucomisd xmm3, xmm2
     seta al
     mov [flip], eax
+    test byte [ntri], 1
+    jnz .oriented
+    vsubps xmm3, xmm1, xmm0
+    vcvtps2pd ymm3, xmm3
+    vunpckhpd xmm4, xmm3, xmm3
+    vmulsd xmm4, xmm4, xmm3
+    vextractf128 xmm3, ymm3, 1
+    vmulsd xmm4, xmm4, xmm3
+    vmulsd xmm4, xmm4, [sample_inv]
+    vandpd xmm2, xmm2, [abs_mask]
+    vucomisd xmm2, xmm4
+    ja .oriented
+    call check_opposites
+.oriented:
     vcvtps2pd ymm0, xmm0
     vcvtps2pd ymm1, xmm1
     vbroadcastsd ymm2, [arg_scale]
