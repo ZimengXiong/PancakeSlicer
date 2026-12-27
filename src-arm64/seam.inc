@@ -36,11 +36,9 @@ Lnearest_vertex_scan:
     cmp x0, x19
     csel x19, x0, x19, lo
     csel w20, w1, w20, lo
-    cmp w1, #0
-    b.ne Lnearest_vertex_scan
+    cbnz w1, Lnearest_vertex_scan
     mov w2, #0
-    cmp w20, #0
-    b.eq Lnearest_vertex_done
+    cbz w20, Lnearest_vertex_done
     sub w19, w21, #1
 Lnearest_vertex_copy:
     ldr w0, [x8, x20, lsl #2]

@@ -1226,71 +1226,71 @@ Lsparse_step:
 .set axis_step, 1064
 Laxis_step:
     .space 4
-.set axis_step_d, 1068
+.set stat_broken, 1068
+Lstat_broken:
+    .space 4
+.set axis_step_d, 1072
 Laxis_step_d:
     .space 8
-.set axis_inverse, 1076
+.set axis_inverse, 1080
 Laxis_inverse:
     .space 8
-.set raster_x, 1084
+.set raster_x, 1088
 Lraster_x:
     .space 4
-.set raster_y, 1088
+.set raster_y, 1092
 Lraster_y:
     .space 4
-.set raster_stride, 1092
+.set raster_stride, 1096
 Lraster_stride:
     .space 4
-.set raster_rows, 1096
+.set raster_rows, 1100
 Lraster_rows:
     .space 4
-.set raster_size, 1100
+.set raster_size, 1104
 Lraster_size:
     .space 8
-.set model_grid, 1108
+.set model_grid, 1112
 Lmodel_grid:
     .space 8
-.set need_grid, 1116
+.set need_grid, 1120
 Lneed_grid:
     .space 8
-.set support_grid, 1124
+.set support_grid, 1128
 Lsupport_grid:
     .space 8
-.set low_grid, 1132
+.set low_grid, 1136
 Llow_grid:
     .space 8
-.set gap_steps, 1140
+.set gap_steps, 1144
 Lgap_steps:
     .space 4
-.set next_need, 1144
+.set next_need, 1148
 Lnext_need:
     .space 4
-.set next_column, 1148
+.set next_column, 1152
 Lnext_column:
     .space 4
-.set line_step, 1152
+.set line_step, 1156
 Lline_step:
     .space 4
-.set count_stride, 1156
+.set count_stride, 1160
 Lcount_stride:
     .space 4
-.set chunk_size, 1160
+.set chunk_size, 1164
 Lchunk_size:
     .space 4
-.set nchunks, 1164
+.set nchunks, 1168
 Lnchunks:
     .space 4
-.set out_fd, 1168
+.set out_fd, 1172
 Lout_fd:
     .space 4
-.set low_layer, 1172
+.set low_layer, 1176
 Llow_layer:
     .space 4
-.set stat_retries, 1176
+.set stat_retries, 1180
 Lstat_retries:
-    .space 4
-.set stat_broken, 1180
-Lstat_broken:
     .space 4
 .set in_path, 1184
 Lin_path:

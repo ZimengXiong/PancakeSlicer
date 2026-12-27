@@ -12,8 +12,7 @@ phase_bbox:
     movi v26.2d, #0
     movi v27.2d, #0
     ldr w12, [x25, #rot_s]
-    cmp w12, #0
-    b.eq Lphase_bbox_claim
+    cbz w12, Lphase_bbox_claim
     add x16, x25, #rot_s
     ld1r {v28.4s}, [x16]
     add x16, x25, #rot_c
@@ -45,8 +44,7 @@ Lphase_bbox_triangle:
     ext v12.16b, v29.16b, v29.16b, #4
     ins v12.s[3], v29.s[3]
     ldr w12, [x25, #rot_s]
-    cmp w12, #0
-    b.eq Lphase_bbox_bounds
+    cbz w12, Lphase_bbox_bounds
     rev64 v14.4s, v8.4s
     add x16, x24, #rotate_flip
     ldr q29, [x16]
@@ -153,8 +151,7 @@ Lplan_layers_reduce:
     add x4, x4, x0
     subs w1, w1, #1
     b.ne Lplan_layers_reduce
-    cmp w2, #0
-    b.eq Lplan_layers_finite
+    cbz w2, Lplan_layers_finite
     address x4, x25, loc174_message
     b die
 Lplan_layers_finite:
@@ -249,8 +246,7 @@ Lplan_layers_finite:
     movk w13, #0x6, lsl #16
     cmp w1, w13
     b.hi Lplan_layers_tall
-    mov w1, w0
-    lsl w1, w1, #2
+    lsl w1, w0, #2
     add w1, w1, #191
     mov w13, #-64
     and w1, w1, w13
@@ -370,12 +366,10 @@ Lplan_beads_spacing:
     fcvtns w0, d18
     str w0, [x25, #axis_step]
     scvtf d18, w0
-    add x16, x25, #axis_step_d
-    str d18, [x16]
+    str d18, [x25, #axis_step_d]
     ldr d20, [x24, #one]
     fdiv d20, d20, d18
-    add x16, x25, #axis_inverse
-    str d20, [x16]
+    str d20, [x25, #axis_inverse]
     fadd d16, d14, d2
     ldr d29, [x24, #root2]
     fmul d18, d14, d29
@@ -710,8 +704,7 @@ Lphase_cut_triangle:
     add x10, x10, x8
     ldp q2, q3, [x4]
     ldr w12, [x25, #rot_s]
-    cmp w12, #0
-    b.eq Lphase_cut_unrotated
+    cbz w12, Lphase_cut_unrotated
     add x16, x24, #rotate_idx
     ldp q16, q17, [x16]
     rev64 v16.4s, v2.4s
@@ -901,8 +894,7 @@ Lphase_cut_unrotated:
     add x10, x10, x11
 Lphase_cut_plane:
     scvtf d16, w9
-    cmp w9, #0
-    b.ne Lphase_cut_normal
+    cbnz w9, Lphase_cut_normal
     ldr d16, [x25, #first_plane]
 Lphase_cut_normal:
     dup v16.2d, v16.d[0]
@@ -932,7 +924,6 @@ Lphase_cut_normal:
     fcvtns v17.2d, v17.2d
     xtn2 v16.4s, v17.2d
     mov v19.16b, v16.16b
-    mov w1, #0
     cmp w9, w21
     cset w1, ge
     lsl w1, w1, #4

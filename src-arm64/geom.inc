@@ -44,8 +44,7 @@ Lsimplify_again:
     fsub v6.2d, v4.2d, v0.2d
     fmul v8.2d, v6.2d, v6.2d
     faddp v8.2d, v8.2d, v8.2d
-    cmp w2, #0
-    b.eq Lsimplify_open
+    cbz w2, Lsimplify_open
     ext v14.16b, v6.16b, v6.16b, #8
     fmul v16.2d, v10.2d, v14.2d
     fmul v18.2d, v12.2d, v14.2d
@@ -70,17 +69,13 @@ Lsimplify_open:
     mov v22.16b, v8.16b
     str x2, [sp, #-16]!
     fmov x0, d8
-    mov x4, x0
-    lsl x4, x4, #12
-    cmp x4, #0
-    b.ne Lsimplify_interpolate
+    lsl x4, x0, #12
+    cbnz x4, Lsimplify_interpolate
     mov x13, #52
     mov x14, #1
     lsl x14, x14, x13
     and x12, x0, x14
-    cmp x12, #1
-    cmp xzr, x12
-    b.hs Lsimplify_interpolate
+    cbz x12, Lsimplify_interpolate
     lsr x0, x0, #52
     lsr w0, w0, #1
     negs w0, w0
@@ -126,8 +121,7 @@ Lsimplify_inv_ready:
     fsub d29, d6, d16
     fadd v18.2d, v6.2d, v16.2d
     ins v18.d[0], v29.d[0]
-    cmp w2, #0
-    b.ne Lsimplify_narrow
+    cbnz w2, Lsimplify_narrow
     mov v10.16b, v18.16b
     mov v12.16b, v20.16b
     mov w2, #1
@@ -356,8 +350,7 @@ Lmake_blocks_block:
     cmp w1, #32
     csel w12, w12, wzr, lo
     bic w0, w0, w12
-    mov w5, w2
-    lsr w5, w5, #4
+    lsr w5, w2, #4
     add x16, x19, x5, lsl #2
     address x16, x16, BSTRIDE*6
     str w0, [x16]
@@ -390,8 +383,7 @@ Lmake_blocks_block:
     bit v2.16b, v20.16b, v14.16b
     bit v3.16b, v21.16b, v15.16b
     add x16, x8, x2, lsl #2
-    add x16, x16, #32
-    ldp q20, q21, [x16]
+    ldp q20, q21, [x16, #32]
     mov v4.16b, v0.16b
     mov v5.16b, v1.16b
     bit v4.16b, v20.16b, v16.16b
@@ -430,8 +422,7 @@ Lmake_blocks_block:
     bit v2.16b, v20.16b, v14.16b
     bit v3.16b, v21.16b, v15.16b
     add x16, x9, x2, lsl #2
-    add x16, x16, #32
-    ldp q20, q21, [x16]
+    ldp q20, q21, [x16, #32]
     mov v4.16b, v0.16b
     mov v5.16b, v1.16b
     bit v4.16b, v20.16b, v16.16b
@@ -773,9 +764,7 @@ Lraw_offset_lane:
     mov w14, #1
     lsl w14, w14, w2
     and w12, w12, w14
-    cmp w12, #1
-    cmp wzr, w12
-    b.hs Lraw_offset_complex
+    cbz w12, Lraw_offset_complex
     add x16, x28, x2, lsl #3
     address x16, x16, 78464
     ldr d0, [x16]
@@ -860,9 +849,7 @@ Lraw_offset_lane_next:
     mov w14, #1
     lsl w14, w14, w2
     and w12, w12, w14
-    cmp w12, #1
-    cmp wzr, w12
-    b.lo Lraw_offset_lane
+    cbnz w12, Lraw_offset_lane
     cmp w1, w22
     b.lo Lraw_offset_corner
 Lraw_offset_finish:

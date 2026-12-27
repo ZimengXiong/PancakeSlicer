@@ -1,15 +1,13 @@
 adhesion:
     ldr w12, [x28, #TC.layer]
-    cmp w12, #0
-    b.ne Ladhesion_done
+    cbnz w12, Ladhesion_done
     ldr w0, [x25, #skirt_count]
     ldr w13, [x25, #brim_count]
     add w0, w0, w13
     str w0, [x28, #TC.brims]
 Ladhesion_loop:
     ldr w0, [x28, #TC.brims]
-    cmp w0, #0
-    b.eq Ladhesion_done
+    cbz w0, Ladhesion_done
     mov w1, #12
     ldr w13, [x25, #brim_count]
     cmp w0, w13
@@ -47,8 +45,7 @@ Ladhesion_brim:
     str x0, [x28, #TC.min_area]
     ldr x4, [x25, #layers]
     ldr w12, [x4, #SET.nc]
-    cmp w12, #0
-    b.eq Ladhesion_done
+    cbz w12, Ladhesion_done
     add x5, x28, #TC.setN0
     invoke offset
     invoke clip_adhesion
@@ -71,8 +68,7 @@ clip_adhesion:
     sub w11, w11, w23
     add x16, x24, #cell_inv
     ld1r {v12.2d}, [x16]
-    add x16, x25, #raster_x
-    ldr d14, [x16]
+    ldr d14, [x25, #raster_x]
     mov w19, #0
 Lclip_adhesion_contour:
     ldr w13, [x28, #TC.setN0 + SET.nc]
@@ -144,8 +140,7 @@ Lclip_adhesion_point:
     cmp w2, w11
     b.gt Lclip_adhesion_outside
     ldr w12, [x25, #supports]
-    cmp w12, #0
-    b.eq Lclip_adhesion_inside
+    cbz w12, Lclip_adhesion_inside
     fmul v8.2d, v0.2d, v12.2d
     fcvtns v8.2d, v8.2d
     xtn v8.2s, v8.2d
@@ -161,10 +156,8 @@ Lclip_adhesion_point:
     lsl w0, w0, #3
     cmp w5, w0
     b.hs Lclip_adhesion_inside
-    add x16, x25, #support_grid
-    ldr x0, [x16]
-    add x16, x25, #low_grid
-    ldr x2, [x16]
+    ldr x0, [x25, #support_grid]
+    ldr x2, [x25, #low_grid]
     add x0, x0, x4
     add x2, x2, x4
     sub w5, w5, #2
@@ -186,18 +179,14 @@ Lclip_adhesion_sample:
     mov w14, #1
     lsl w14, w14, w5
     and w12, w12, w14
-    cmp w12, #1
-    cmp wzr, w12
-    b.lo Lclip_adhesion_blocked
+    cbnz w12, Lclip_adhesion_blocked
     asr w13, w5, #5
     add x16, x2, w13, sxtw #2
     ldr w12, [x16]
     mov w14, #1
     lsl w14, w14, w5
     and w12, w12, w14
-    cmp w12, #1
-    cmp wzr, w12
-    b.lo Lclip_adhesion_blocked
+    cbnz w12, Lclip_adhesion_blocked
     add w5, w5, #1
     subs w1, w1, #1
     b.ne Lclip_adhesion_sample

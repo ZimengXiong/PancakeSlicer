@@ -39,7 +39,23 @@ wave_plan:
     str w0, [x28, #TC.wave_axis]
     ret
 
+wave_polynomial:
+    ld1r {v10.2d}, [x16]
+    mov v11.16b, v10.16b
+Lwave_term:
+    sub x16, x16, #8
+    ld1r {v12.2d}, [x16]
+    mov v13.16b, v12.16b
+    fmla v12.2d, v10.2d, v6.2d
+    fmla v13.2d, v11.2d, v7.2d
+    mov v10.16b, v12.16b
+    mov v11.16b, v13.16b
+    subs w17, w17, #1
+    b.ne Lwave_term
+    ret
+
 wave_table:
+    str x30, [sp, #-16]!
     add x16, x24, #sign_both
     ld1r {v30.2d}, [x16]
     mov v31.16b, v30.16b
@@ -139,62 +155,8 @@ Lwave_table_block:
     fmul v6.2d, v0.2d, v0.2d
     fmul v7.2d, v1.2d, v1.2d
     add x16, x24, #sin_coeff + 48
-    ld1r {v10.2d}, [x16]
-    mov v11.16b, v10.16b
-    add x16, x24, #sin_coeff + 5 * 8
-    ld1r {v12.2d}, [x16]
-    mov v13.16b, v12.16b
-    mov v14.16b, v12.16b
-    fmla v14.2d, v10.2d, v6.2d
-    mov v10.16b, v14.16b
-    mov v14.16b, v13.16b
-    fmla v14.2d, v11.2d, v7.2d
-    mov v11.16b, v14.16b
-    add x16, x24, #sin_coeff + 4 * 8
-    ld1r {v12.2d}, [x16]
-    mov v13.16b, v12.16b
-    mov v14.16b, v12.16b
-    fmla v14.2d, v10.2d, v6.2d
-    mov v10.16b, v14.16b
-    mov v14.16b, v13.16b
-    fmla v14.2d, v11.2d, v7.2d
-    mov v11.16b, v14.16b
-    add x16, x24, #sin_coeff + 3 * 8
-    ld1r {v12.2d}, [x16]
-    mov v13.16b, v12.16b
-    mov v14.16b, v12.16b
-    fmla v14.2d, v10.2d, v6.2d
-    mov v10.16b, v14.16b
-    mov v14.16b, v13.16b
-    fmla v14.2d, v11.2d, v7.2d
-    mov v11.16b, v14.16b
-    add x16, x24, #sin_coeff + 2 * 8
-    ld1r {v12.2d}, [x16]
-    mov v13.16b, v12.16b
-    mov v14.16b, v12.16b
-    fmla v14.2d, v10.2d, v6.2d
-    mov v10.16b, v14.16b
-    mov v14.16b, v13.16b
-    fmla v14.2d, v11.2d, v7.2d
-    mov v11.16b, v14.16b
-    add x16, x24, #sin_coeff + 1 * 8
-    ld1r {v12.2d}, [x16]
-    mov v13.16b, v12.16b
-    mov v14.16b, v12.16b
-    fmla v14.2d, v10.2d, v6.2d
-    mov v10.16b, v14.16b
-    mov v14.16b, v13.16b
-    fmla v14.2d, v11.2d, v7.2d
-    mov v11.16b, v14.16b
-    add x16, x24, #sin_coeff + 0 * 8
-    ld1r {v12.2d}, [x16]
-    mov v13.16b, v12.16b
-    mov v14.16b, v12.16b
-    fmla v14.2d, v10.2d, v6.2d
-    mov v10.16b, v14.16b
-    mov v14.16b, v13.16b
-    fmla v14.2d, v11.2d, v7.2d
-    mov v11.16b, v14.16b
+    mov w17, #6
+    bl wave_polynomial
     fmul v0.2d, v0.2d, v10.2d
     fmul v1.2d, v1.2d, v11.2d
     eor v0.16b, v0.16b, v8.16b
@@ -222,62 +184,8 @@ Lwave_table_block:
     fmul v6.2d, v2.2d, v2.2d
     fmul v7.2d, v3.2d, v3.2d
     add x16, x24, #sin_coeff + 48
-    ld1r {v10.2d}, [x16]
-    mov v11.16b, v10.16b
-    add x16, x24, #sin_coeff + 5 * 8
-    ld1r {v12.2d}, [x16]
-    mov v13.16b, v12.16b
-    mov v14.16b, v12.16b
-    fmla v14.2d, v10.2d, v6.2d
-    mov v10.16b, v14.16b
-    mov v14.16b, v13.16b
-    fmla v14.2d, v11.2d, v7.2d
-    mov v11.16b, v14.16b
-    add x16, x24, #sin_coeff + 4 * 8
-    ld1r {v12.2d}, [x16]
-    mov v13.16b, v12.16b
-    mov v14.16b, v12.16b
-    fmla v14.2d, v10.2d, v6.2d
-    mov v10.16b, v14.16b
-    mov v14.16b, v13.16b
-    fmla v14.2d, v11.2d, v7.2d
-    mov v11.16b, v14.16b
-    add x16, x24, #sin_coeff + 3 * 8
-    ld1r {v12.2d}, [x16]
-    mov v13.16b, v12.16b
-    mov v14.16b, v12.16b
-    fmla v14.2d, v10.2d, v6.2d
-    mov v10.16b, v14.16b
-    mov v14.16b, v13.16b
-    fmla v14.2d, v11.2d, v7.2d
-    mov v11.16b, v14.16b
-    add x16, x24, #sin_coeff + 2 * 8
-    ld1r {v12.2d}, [x16]
-    mov v13.16b, v12.16b
-    mov v14.16b, v12.16b
-    fmla v14.2d, v10.2d, v6.2d
-    mov v10.16b, v14.16b
-    mov v14.16b, v13.16b
-    fmla v14.2d, v11.2d, v7.2d
-    mov v11.16b, v14.16b
-    add x16, x24, #sin_coeff + 1 * 8
-    ld1r {v12.2d}, [x16]
-    mov v13.16b, v12.16b
-    mov v14.16b, v12.16b
-    fmla v14.2d, v10.2d, v6.2d
-    mov v10.16b, v14.16b
-    mov v14.16b, v13.16b
-    fmla v14.2d, v11.2d, v7.2d
-    mov v11.16b, v14.16b
-    add x16, x24, #sin_coeff + 0 * 8
-    ld1r {v12.2d}, [x16]
-    mov v13.16b, v12.16b
-    mov v14.16b, v12.16b
-    fmla v14.2d, v10.2d, v6.2d
-    mov v10.16b, v14.16b
-    mov v14.16b, v13.16b
-    fmla v14.2d, v11.2d, v7.2d
-    mov v11.16b, v14.16b
+    mov w17, #6
+    bl wave_polynomial
     fmul v2.2d, v2.2d, v10.2d
     fmul v3.2d, v3.2d, v11.2d
     eor v2.16b, v2.16b, v8.16b
@@ -337,80 +245,8 @@ Lwave_table_solve:
     bit v0.16b, v10.16b, v14.16b
     bit v1.16b, v11.16b, v15.16b
     add x16, x24, #asin_coeff + 64
-    ld1r {v10.2d}, [x16]
-    mov v11.16b, v10.16b
-    add x16, x24, #asin_coeff + 7 * 8
-    ld1r {v12.2d}, [x16]
-    mov v13.16b, v12.16b
-    mov v4.16b, v12.16b
-    fmla v4.2d, v10.2d, v6.2d
-    mov v10.16b, v4.16b
-    mov v4.16b, v13.16b
-    fmla v4.2d, v11.2d, v7.2d
-    mov v11.16b, v4.16b
-    add x16, x24, #asin_coeff + 6 * 8
-    ld1r {v12.2d}, [x16]
-    mov v13.16b, v12.16b
-    mov v4.16b, v12.16b
-    fmla v4.2d, v10.2d, v6.2d
-    mov v10.16b, v4.16b
-    mov v4.16b, v13.16b
-    fmla v4.2d, v11.2d, v7.2d
-    mov v11.16b, v4.16b
-    add x16, x24, #asin_coeff + 5 * 8
-    ld1r {v12.2d}, [x16]
-    mov v13.16b, v12.16b
-    mov v4.16b, v12.16b
-    fmla v4.2d, v10.2d, v6.2d
-    mov v10.16b, v4.16b
-    mov v4.16b, v13.16b
-    fmla v4.2d, v11.2d, v7.2d
-    mov v11.16b, v4.16b
-    add x16, x24, #asin_coeff + 4 * 8
-    ld1r {v12.2d}, [x16]
-    mov v13.16b, v12.16b
-    mov v4.16b, v12.16b
-    fmla v4.2d, v10.2d, v6.2d
-    mov v10.16b, v4.16b
-    mov v4.16b, v13.16b
-    fmla v4.2d, v11.2d, v7.2d
-    mov v11.16b, v4.16b
-    add x16, x24, #asin_coeff + 3 * 8
-    ld1r {v12.2d}, [x16]
-    mov v13.16b, v12.16b
-    mov v4.16b, v12.16b
-    fmla v4.2d, v10.2d, v6.2d
-    mov v10.16b, v4.16b
-    mov v4.16b, v13.16b
-    fmla v4.2d, v11.2d, v7.2d
-    mov v11.16b, v4.16b
-    add x16, x24, #asin_coeff + 2 * 8
-    ld1r {v12.2d}, [x16]
-    mov v13.16b, v12.16b
-    mov v4.16b, v12.16b
-    fmla v4.2d, v10.2d, v6.2d
-    mov v10.16b, v4.16b
-    mov v4.16b, v13.16b
-    fmla v4.2d, v11.2d, v7.2d
-    mov v11.16b, v4.16b
-    add x16, x24, #asin_coeff + 1 * 8
-    ld1r {v12.2d}, [x16]
-    mov v13.16b, v12.16b
-    mov v4.16b, v12.16b
-    fmla v4.2d, v10.2d, v6.2d
-    mov v10.16b, v4.16b
-    mov v4.16b, v13.16b
-    fmla v4.2d, v11.2d, v7.2d
-    mov v11.16b, v4.16b
-    add x16, x24, #asin_coeff + 0 * 8
-    ld1r {v12.2d}, [x16]
-    mov v13.16b, v12.16b
-    mov v4.16b, v12.16b
-    fmla v4.2d, v10.2d, v6.2d
-    mov v10.16b, v4.16b
-    mov v4.16b, v13.16b
-    fmla v4.2d, v11.2d, v7.2d
-    mov v11.16b, v4.16b
+    mov w17, #8
+    bl wave_polynomial
     fmul v0.2d, v0.2d, v10.2d
     fmul v1.2d, v1.2d, v11.2d
     fadd v10.2d, v0.2d, v0.2d
@@ -444,80 +280,8 @@ Lwave_table_solve:
     bit v2.16b, v10.16b, v14.16b
     bit v3.16b, v11.16b, v15.16b
     add x16, x24, #asin_coeff + 64
-    ld1r {v10.2d}, [x16]
-    mov v11.16b, v10.16b
-    add x16, x24, #asin_coeff + 7 * 8
-    ld1r {v12.2d}, [x16]
-    mov v13.16b, v12.16b
-    mov v4.16b, v12.16b
-    fmla v4.2d, v10.2d, v6.2d
-    mov v10.16b, v4.16b
-    mov v4.16b, v13.16b
-    fmla v4.2d, v11.2d, v7.2d
-    mov v11.16b, v4.16b
-    add x16, x24, #asin_coeff + 6 * 8
-    ld1r {v12.2d}, [x16]
-    mov v13.16b, v12.16b
-    mov v4.16b, v12.16b
-    fmla v4.2d, v10.2d, v6.2d
-    mov v10.16b, v4.16b
-    mov v4.16b, v13.16b
-    fmla v4.2d, v11.2d, v7.2d
-    mov v11.16b, v4.16b
-    add x16, x24, #asin_coeff + 5 * 8
-    ld1r {v12.2d}, [x16]
-    mov v13.16b, v12.16b
-    mov v4.16b, v12.16b
-    fmla v4.2d, v10.2d, v6.2d
-    mov v10.16b, v4.16b
-    mov v4.16b, v13.16b
-    fmla v4.2d, v11.2d, v7.2d
-    mov v11.16b, v4.16b
-    add x16, x24, #asin_coeff + 4 * 8
-    ld1r {v12.2d}, [x16]
-    mov v13.16b, v12.16b
-    mov v4.16b, v12.16b
-    fmla v4.2d, v10.2d, v6.2d
-    mov v10.16b, v4.16b
-    mov v4.16b, v13.16b
-    fmla v4.2d, v11.2d, v7.2d
-    mov v11.16b, v4.16b
-    add x16, x24, #asin_coeff + 3 * 8
-    ld1r {v12.2d}, [x16]
-    mov v13.16b, v12.16b
-    mov v4.16b, v12.16b
-    fmla v4.2d, v10.2d, v6.2d
-    mov v10.16b, v4.16b
-    mov v4.16b, v13.16b
-    fmla v4.2d, v11.2d, v7.2d
-    mov v11.16b, v4.16b
-    add x16, x24, #asin_coeff + 2 * 8
-    ld1r {v12.2d}, [x16]
-    mov v13.16b, v12.16b
-    mov v4.16b, v12.16b
-    fmla v4.2d, v10.2d, v6.2d
-    mov v10.16b, v4.16b
-    mov v4.16b, v13.16b
-    fmla v4.2d, v11.2d, v7.2d
-    mov v11.16b, v4.16b
-    add x16, x24, #asin_coeff + 1 * 8
-    ld1r {v12.2d}, [x16]
-    mov v13.16b, v12.16b
-    mov v4.16b, v12.16b
-    fmla v4.2d, v10.2d, v6.2d
-    mov v10.16b, v4.16b
-    mov v4.16b, v13.16b
-    fmla v4.2d, v11.2d, v7.2d
-    mov v11.16b, v4.16b
-    add x16, x24, #asin_coeff + 0 * 8
-    ld1r {v12.2d}, [x16]
-    mov v13.16b, v12.16b
-    mov v4.16b, v12.16b
-    fmla v4.2d, v10.2d, v6.2d
-    mov v10.16b, v4.16b
-    mov v4.16b, v13.16b
-    fmla v4.2d, v11.2d, v7.2d
-    mov v11.16b, v4.16b
+    mov w17, #8
+    bl wave_polynomial
     fmul v2.2d, v2.2d, v10.2d
     fmul v3.2d, v3.2d, v11.2d
     fadd v10.2d, v2.2d, v2.2d
@@ -560,12 +324,12 @@ Lwave_table_solve:
     ldr w13, [x28, #TC.nlines]
     cmp w1, w13
     b.lo Lwave_table_block
+    ldr x30, [sp], #16
     ret
 
 gyroid:
     ldr w1, [x28, #TC.nsparse]
-    cmp w1, #0
-    b.eq Lgyroid_done
+    cbz w1, Lgyroid_done
     invoke wave_table
     ldr w1, [x28, #TC.nsparse]
     movz w0, #0xffff, lsl #0
@@ -587,8 +351,7 @@ Lgyroid_bounds:
     csel w0, w4, w0, lt
     cmp w5, w2
     csel w2, w5, w2, gt
-    cmp w1, #0
-    b.ne Lgyroid_bounds
+    cbnz w1, Lgyroid_bounds
     ldr w21, [x28, #TC.wave_pitch]
     add w2, w2, w21
     add w2, w2, w21

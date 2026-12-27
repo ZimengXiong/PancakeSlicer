@@ -9,8 +9,7 @@ Lput_uint_digit:
     add w2, w2, #48
     sub x4, x4, #1
     strb w2, [x4]
-    cmp w0, #0
-    b.ne Lput_uint_digit
+    cbnz w0, Lput_uint_digit
     address x2, x28, SCRATCH+1024
     sub x2, x2, x4
     ldr q0, [x4]
@@ -27,8 +26,7 @@ put_fixed:
     str x2, [sp, #-16]!
     invoke put_uint
     ldr x0, [sp], #16
-    cmp w0, #0
-    b.eq Lput_fixed_done
+    cbz w0, Lput_fixed_done
     mov w13, #46
     strb w13, [x5]
     mov w2, #0
@@ -78,9 +76,7 @@ Lnn_build_path:
     mov w14, #1
     lsl w14, w14, w2
     and w12, w0, w14
-    cmp w12, #1
-    cmp wzr, w12
-    b.hs Lnn_build_next
+    cbz w12, Lnn_build_next
     ldr w2, [x10, x1, lsl #2]
     ldr w4, [x11, x1, lsl #2]
     add w4, w4, w2
@@ -192,13 +188,11 @@ Lnn_find_scan:
     add v8.4s, v8.4s, v12.4s
     add v9.4s, v9.4s, v13.4s
     add x16, x8, x0, lsl #2
-    add x16, x16, #32
-    ldp q26, q27, [x16]
+    ldp q26, q27, [x16, #32]
     fsub v18.4s, v0.4s, v26.4s
     fsub v19.4s, v1.4s, v27.4s
     add x16, x9, x0, lsl #2
-    add x16, x16, #32
-    ldp q26, q27, [x16]
+    ldp q26, q27, [x16, #32]
     fsub v20.4s, v2.4s, v26.4s
     fsub v21.4s, v3.4s, v27.4s
     fmul v18.4s, v18.4s, v18.4s
@@ -206,13 +200,11 @@ Lnn_find_scan:
     fmla v18.4s, v20.4s, v20.4s
     fmla v19.4s, v21.4s, v21.4s
     add x16, x10, x0, lsl #2
-    add x16, x16, #32
-    ldp q26, q27, [x16]
+    ldp q26, q27, [x16, #32]
     fsub v22.4s, v0.4s, v26.4s
     fsub v23.4s, v1.4s, v27.4s
     add x16, x11, x0, lsl #2
-    add x16, x16, #32
-    ldp q26, q27, [x16]
+    ldp q26, q27, [x16, #32]
     fsub v24.4s, v2.4s, v26.4s
     fsub v25.4s, v3.4s, v27.4s
     fmul v22.4s, v22.4s, v22.4s
@@ -251,8 +243,7 @@ Lnn_find_scan:
     and x12, x12, #0x0101010101010101
     mul x12, x12, x26
     lsr x0, x12, #56
-    cmp w0, #0
-    b.ne Lnn_find_pick
+    cbnz w0, Lnn_find_pick
     fcmeq v6.4s, v6.4s, v2.4s
     fcmeq v7.4s, v7.4s, v3.4s
     xtn v26.4h, v6.4s
@@ -422,8 +413,7 @@ Lmeasure_done:
     fdiv d18, d18, d24
     ldr d24, [x24, #one]
     fminnm d18, d18, d24
-    add x16, x28, #TC.speed_scale
-    str d18, [x16]
+    str d18, [x28, #TC.speed_scale]
     ret
 
 put_nl:
@@ -434,29 +424,19 @@ put_nl:
 
 do_retract:
     ldr w12, [x25, #retract_um]
-    cmp w12, #0
-    b.eq retract_done
+    cbz w12, retract_done
     add x16, x24, #text_retract
     ldp q0, q1, [x16]
     stp q0, q1, [x5]
-    add x16, x24, #text_retract + 32
-    ldp q0, q1, [x16]
-    add x16, x5, #32
-    stp q0, q1, [x16]
     add x5, x5, #5
     b retract_amount
 
 do_prime:
     ldr w12, [x25, #retract_um]
-    cmp w12, #0
-    b.eq retract_done
+    cbz w12, retract_done
     add x16, x24, #text_prime
     ldp q0, q1, [x16]
     stp q0, q1, [x5]
-    add x16, x24, #text_prime + 32
-    ldp q0, q1, [x16]
-    add x16, x5, #32
-    stp q0, q1, [x16]
     add x5, x5, #4
 
 retract_amount:
@@ -465,10 +445,6 @@ retract_amount:
     add x16, x24, #text_speed
     ldp q0, q1, [x16]
     stp q0, q1, [x5]
-    add x16, x24, #text_speed + 32
-    ldp q0, q1, [x16]
-    add x16, x5, #32
-    stp q0, q1, [x16]
     add x5, x5, #2
     ldr w0, [x25, #retract_f]
     invoke put_uint
@@ -481,19 +457,11 @@ lift:
     add x16, x24, #text_lift
     ldp q0, q1, [x16]
     stp q0, q1, [x5]
-    add x16, x24, #text_lift + 32
-    ldp q0, q1, [x16]
-    add x16, x5, #32
-    stp q0, q1, [x16]
     add x5, x5, #4
     invoke put_fixed
     add x16, x24, #text_lift_speed
     ldp q0, q1, [x16]
     stp q0, q1, [x5]
-    add x16, x24, #text_lift_speed + 32
-    ldp q0, q1, [x16]
-    add x16, x5, #32
-    stp q0, q1, [x16]
     add x5, x5, #6
     ret
 
@@ -502,8 +470,7 @@ emit_layer:
     invoke measure
     ldr x5, [sp], #16
     ldr w12, [x28, #TC.layer]
-    cmp w12, #0
-    b.ne Lemit_layer_main_header
+    cbnz w12, Lemit_layer_main_header
     ldr w1, [x28, #TC.npath]
     area x4, PA_R
 Lemit_layer_search:
@@ -517,10 +484,6 @@ Lemit_layer_search:
     add x16, x24, #text_layer
     ldp q0, q1, [x16]
     stp q0, q1, [x5]
-    add x16, x24, #text_layer + 32
-    ldp q0, q1, [x16]
-    add x16, x5, #32
-    stp q0, q1, [x16]
     add x5, x5, #17
     ldr w0, [x25, #first_um]
     lsr w0, w0, #1
@@ -528,10 +491,6 @@ Lemit_layer_search:
     add x16, x24, #text_height
     ldp q0, q1, [x16]
     stp q0, q1, [x5]
-    add x16, x24, #text_height + 32
-    ldp q0, q1, [x16]
-    add x16, x5, #32
-    stp q0, q1, [x16]
     add x5, x5, #9
     ldr w0, [x25, #first_um]
     lsr w0, w0, #1
@@ -542,10 +501,6 @@ Lemit_layer_main_header:
     add x16, x24, #text_layer
     ldp q0, q1, [x16]
     stp q0, q1, [x5]
-    add x16, x24, #text_layer + 32
-    ldp q0, q1, [x16]
-    add x16, x5, #32
-    stp q0, q1, [x16]
     add x5, x5, #17
     ldr w0, [x28, #TC.layer]
     ldr w13, [x25, #height_um]
@@ -556,10 +511,6 @@ Lemit_layer_main_header:
     add x16, x24, #text_height
     ldp q0, q1, [x16]
     stp q0, q1, [x5]
-    add x16, x24, #text_height + 32
-    ldp q0, q1, [x16]
-    add x16, x5, #32
-    stp q0, q1, [x16]
     add x5, x5, #9
     ldr w0, [x25, #height_um]
     ldr w12, [x28, #TC.layer]
@@ -580,8 +531,7 @@ Lemit_layer_layer_setup:
     ldr x1, [x25, #flow_per_width]
     ldr x2, [x25, #cap_loss]
     ldr w12, [x28, #TC.layer]
-    cmp w12, #0
-    b.ne Lemit_layer_normal
+    cbnz w12, Lemit_layer_normal
     ldr w0, [x25, #first_um]
     ldr x1, [x25, #first_flow]
     ldr x2, [x25, #first_loss]
@@ -590,17 +540,12 @@ Lemit_layer_normal:
     str x1, [x28, #TC.flow]
     str x2, [x28, #TC.loss]
     ldr w1, [x28, #TC.layer]
-    cmp w1, #0
-    b.eq Lemit_layer_no_fan
+    cbz w1, Lemit_layer_no_fan
     cmp w1, #3
     b.hi Lemit_layer_no_fan
     add x16, x24, #text_fan
     ldp q0, q1, [x16]
     stp q0, q1, [x5]
-    add x16, x24, #text_fan + 32
-    ldp q0, q1, [x16]
-    add x16, x5, #32
-    stp q0, q1, [x16]
     add x5, x5, #6
     ldr w0, [x25, #fan_pwm]
     mul w0, w0, w1
@@ -614,16 +559,13 @@ Lemit_layer_normal:
     invoke put_nl
 Lemit_layer_no_fan:
     ldr w12, [x28, #TC.npath]
-    cmp w12, #0
-    b.ne Lemit_layer_some
+    cbnz w12, Lemit_layer_some
     ret
 Lemit_layer_some:
     ldr w12, [x28, #TC.layer]
-    cmp w12, #0
-    b.ne Lemit_layer_begin
+    cbnz w12, Lemit_layer_begin
     ldr w12, [x25, #low_layer]
-    cmp w12, #0
-    b.eq Lemit_layer_begin
+    cbz w12, Lemit_layer_begin
     ldr w12, [x28, #TC.layer_z]
     lsr w12, w12, #1
     str w12, [x28, #TC.layer_z]
@@ -634,8 +576,7 @@ Lemit_layer_begin:
     add w0, w0, w13
     invoke lift
     ldr x0, [x25, #cost_retract]
-    add x16, x28, #TC.seconds
-    str x0, [x16]
+    str x0, [x28, #TC.seconds]
     mov w13, #-1
     str w13, [x28, #TC.last_role]
     mov w13, #-1
@@ -644,8 +585,7 @@ Lemit_layer_begin:
     str w13, [x28, #TC.save]
     movi v0.2d, #0
     movi v1.2d, #0
-    add x16, x28, #TC.filament
-    str d0, [x16]
+    str d0, [x28, #TC.filament]
     ldr w0, [x25, #bed_limit + 4]
     str w0, [x28, #TC.posy]
     ldr w0, [x25, #bed_limit]
@@ -660,20 +600,12 @@ Lemit_layer_begin:
     add x16, x24, #text_layer
     ldp q0, q1, [x16]
     stp q0, q1, [x5]
-    add x16, x24, #text_layer + 32
-    ldp q0, q1, [x16]
-    add x16, x5, #32
-    stp q0, q1, [x16]
     add x5, x5, #17
     ldr w0, [x25, #first_um]
     invoke put_fixed
     add x16, x24, #text_height
     ldp q0, q1, [x16]
     stp q0, q1, [x5]
-    add x16, x24, #text_height + 32
-    ldp q0, q1, [x16]
-    add x16, x5, #32
-    stp q0, q1, [x16]
     add x5, x5, #9
     ldr w0, [x25, #first_um]
     invoke put_fixed
@@ -706,8 +638,7 @@ Lemit_layer_wall:
     ld1r {v30.4s}, [x16]
     mov v28.16b, v30.16b
     ldr w12, [x28, #TC.save + 8]
-    cmp w12, #0
-    b.eq Lemit_layer_no_inner
+    cbz w12, Lemit_layer_no_inner
     mov w0, #0
     ldr w2, [x28, #TC.save + 16]
     invoke nn_find
@@ -715,8 +646,7 @@ Lemit_layer_wall:
     fsqrt s30, s0
 Lemit_layer_no_inner:
     ldr w12, [x28, #TC.save + 12]
-    cmp w12, #0
-    b.eq Lemit_layer_no_outer
+    cbz w12, Lemit_layer_no_outer
     ldr w0, [x28, #TC.save + 20]
     ldr w2, [x28, #TC.nn_n]
     invoke nn_find
@@ -733,8 +663,7 @@ Lemit_layer_no_outer:
     fcmp s30, s28
     b.gt Lemit_layer_outer
     ldr w12, [x28, #TC.save + 8]
-    cmp w12, #0
-    b.eq Lemit_layer_outer
+    cbz w12, Lemit_layer_outer
     ldr w12, [x28, #TC.save + 8]
     sub w12, w12, #1
     str w12, [x28, #TC.save + 8]
@@ -753,20 +682,17 @@ Lemit_layer_walls_done:
     invoke emit_group
     ldr w0, [x28, #TC.layer]
     ldr x1, [x25, #layer_filament]
-    add x16, x28, #TC.filament
-    ldr d0, [x16]
+    ldr d0, [x28, #TC.filament]
     str d0, [x1, x0, lsl #3]
     mov w14, #120
     mul w0, w0, w14
     ldr x13, [x25, #layers]
     add x0, x0, x13
-    add x16, x28, #TC.seconds
-    ldr x1, [x16]
+    ldr x1, [x28, #TC.seconds]
     str x1, [x0, #LAYER.time]
     ldr x1, [x28, #TC.first_xy]
     str x1, [x0, #LAYER.start]
-    add x16, x28, #TC.save + 32
-    ldr x1, [x16]
+    ldr x1, [x28, #TC.save + 32]
     str x1, [x0, #LAYER.end]
     ret
 
@@ -778,8 +704,7 @@ emit_group:
     ldr x5, [sp], #16
 Lemit_group_rest:
     ldr w12, [x28, #TC.save + 8]
-    cmp w12, #0
-    b.eq Lemit_group_finished
+    cbz w12, Lemit_group_finished
     ldr w12, [x28, #TC.save + 8]
     sub w12, w12, #1
     str w12, [x28, #TC.save + 8]
@@ -817,8 +742,7 @@ Lemit_path_selected:
     area x10, UMX
     area x11, UMY
     mov w1, #0
-    cmp w2, #0
-    b.ne Lemit_path_reversed
+    cbnz w2, Lemit_path_reversed
     mov w0, w21
     sub w0, w0, #1
     ldr w0, [x8, x0, lsl #2]
@@ -935,8 +859,7 @@ Lemit_path_bead:
     mov w0, w21
     ldr s24, [x8]
 Lemit_path_widths:
-    cmp w2, #0
-    b.ne Lemit_path_widths_back
+    cbnz w2, Lemit_path_widths_back
     add x16, x8, x1, lsl #2
     ldr q0, [x16]
     fcvtl2 v1.2d, v0.4s
@@ -1083,8 +1006,7 @@ Lemit_path_lengths:
     fmul v0.2d, v0.2d, v12.2d
     fmul v1.2d, v1.2d, v13.2d
     add x16, x20, x1, lsl #3
-    add x16, x16, #32
-    ldp q12, q13, [x16]
+    ldp q12, q13, [x16, #32]
     fmul v2.2d, v2.2d, v12.2d
     fmul v3.2d, v3.2d, v13.2d
     and v0.16b, v0.16b, v8.16b
@@ -1142,11 +1064,9 @@ Lemit_path_lengths:
     cmp w1, w19
     b.lo Lemit_path_lengths
     frintn d18, d18
-    add x16, x28, #TC.filament
-    ldr d12, [x16]
+    ldr d12, [x28, #TC.filament]
     fadd d0, d18, d12
-    add x16, x28, #TC.filament
-    str d0, [x16]
+    str d0, [x28, #TC.filament]
     mov w20, w19
     area x4, UMX
     area x11, UMY
@@ -1174,18 +1094,13 @@ Lemit_path_change_height:
     add x16, x24, #text_height
     ldp q0, q1, [x16]
     stp q0, q1, [x5]
-    add x16, x24, #text_height + 32
-    ldp q0, q1, [x16]
-    add x16, x5, #32
-    stp q0, q1, [x16]
     add x5, x5, #9
     invoke put_fixed
     invoke put_nl
     ldr x4, [sp], #16
 Lemit_path_role:
     add x8, x24, #role_text
-    mov w0, w22
-    lsl w0, w0, #5
+    lsl w0, w22, #5
     add x16, x8, x0
     ldp q0, q1, [x16]
     stp q0, q1, [x5]
@@ -1194,8 +1109,7 @@ Lemit_path_role:
     add x5, x5, x0
 Lemit_path_same_role:
     ldr w12, [x28, #TC.save + 40]
-    cmp w12, #0
-    b.ne Lemit_path_same_width
+    cbnz w12, Lemit_path_same_width
     add x16, x24, #thousand_s
     ldr s12, [x16]
     fmul s0, s24, s12
@@ -1208,10 +1122,6 @@ Lemit_path_same_role:
     add x16, x24, #text_width
     ldp q0, q1, [x16]
     stp q0, q1, [x5]
-    add x16, x24, #text_width + 32
-    ldp q0, q1, [x16]
-    add x16, x5, #32
-    stp q0, q1, [x16]
     add x5, x5, #7
     ldr x0, [sp], #16
     str x4, [sp, #-16]!
@@ -1227,16 +1137,14 @@ Lemit_path_same_width:
     add x5, x5, #4
     add x8, x25, #role_speed
     ldr d0, [x8, x22, lsl #3]
-    add x16, x28, #TC.speed_scale
-    ldr d12, [x16]
+    ldr d12, [x28, #TC.speed_scale]
     fmul d0, d0, d12
     ldr d12, [x24, #slowest]
     fmaxnm d0, d0, d12
     ldr d12, [x8, x22, lsl #3]
     fminnm d0, d0, d12
     ldr w12, [x28, #TC.layer]
-    cmp w12, #0
-    b.ne Lemit_path_fast
+    cbnz w12, Lemit_path_fast
     ldr d12, [x25, #first_speed]
     fminnm d0, d0, d12
 Lemit_path_fast:
@@ -1254,11 +1162,9 @@ Lemit_path_fast:
     ldr d12, [x24, #thousand]
     fdiv d2, d2, d12
     fdiv d2, d2, d0
-    add x16, x28, #TC.seconds
-    ldr d12, [x16]
+    ldr d12, [x28, #TC.seconds]
     fadd d2, d2, d12
-    add x16, x28, #TC.seconds
-    str d2, [x16]
+    str d2, [x28, #TC.seconds]
     str x4, [sp, #-16]!
     invoke put_uint
     ldr x4, [sp], #16
@@ -1279,8 +1185,7 @@ Lemit_path_line:
     b.eq Lemit_path_line_next
 Lemit_path_moves:
     ldr w12, [x28, #TC.save + 40]
-    cmp w12, #0
-    b.ne Lemit_path_tag_width
+    cbnz w12, Lemit_path_tag_width
 Lemit_path_tagged:
     fmov s0, w0
     ins v0.s[1], w2
@@ -1373,10 +1278,6 @@ Lemit_path_tag_width:
     add x16, x24, #text_width
     ldp q0, q1, [x16]
     stp q0, q1, [x5]
-    add x16, x24, #text_width + 32
-    ldp q0, q1, [x16]
-    add x16, x5, #32
-    stp q0, q1, [x16]
     add x5, x5, #7
     ldr x0, [sp], #16
     invoke put_fixed
@@ -1395,10 +1296,8 @@ travel:
     str w0, [x28, #TC.save + 24]
     str w2, [x28, #TC.save + 28]
     ldr w12, [x28, #TC.save]
-    cmp w12, #0
-    b.eq Ltravel_again
-    add x16, x28, #TC.save + 24
-    ldr x1, [x16]
+    cbz w12, Ltravel_again
+    ldr x1, [x28, #TC.save + 24]
     str x1, [x28, #TC.first_xy]
     b Ltravel_move
 Ltravel_again:
@@ -1417,23 +1316,19 @@ Ltravel_again:
     scvtf d0, x1
     fsqrt d0, d0
     ldr d2, [x25, #cost_travel]
-    add x16, x28, #TC.seconds
-    ldr d29, [x16]
+    ldr d29, [x28, #TC.seconds]
     fmadd d0, d2, d0, d29
-    add x16, x28, #TC.seconds
-    str d0, [x16]
+    str d0, [x28, #TC.seconds]
     add x16, x24, #retract_least2
     ldr x13, [x16]
     cmp x1, x13
     b.lo Ltravel_move
     ldr d29, [x25, #cost_retract]
     fadd d0, d0, d29
-    add x16, x28, #TC.seconds
-    str d0, [x16]
+    str d0, [x28, #TC.seconds]
     invoke do_retract
     ldr w12, [x25, #hop_um]
-    cmp w12, #0
-    b.eq Ltravel_no_hop
+    cbz w12, Ltravel_no_hop
     ldr w0, [x28, #TC.layer_z]
     ldr w13, [x25, #hop_um]
     add w0, w0, w13
@@ -1487,21 +1382,15 @@ Lloc369_write:
     add x16, x24, #text_speed
     ldp q0, q1, [x16]
     stp q0, q1, [x5]
-    add x16, x24, #text_speed + 32
-    ldp q0, q1, [x16]
-    add x16, x5, #32
-    stp q0, q1, [x16]
     add x5, x5, #2
     ldr w0, [x25, #travel_f]
     invoke put_uint
     invoke put_nl
     ldr w12, [x28, #TC.save]
-    cmp w12, #0
-    b.eq Ltravel_stay
+    cbz w12, Ltravel_stay
     str wzr, [x28, #TC.save]
     ldr w12, [x25, #hop_um]
-    cmp w12, #0
-    b.eq Ltravel_prime
+    cbz w12, Ltravel_prime
     ldr w0, [x28, #TC.layer_z]
     invoke lift
 Ltravel_prime:
@@ -1516,82 +1405,61 @@ Ltravel_stay:
     ret
 
 write_header:
+    str x30, [sp, #-16]!
     add x5, x25, #header
     add x4, x24, #text_head
     mov w1, #70
-    invoke copy_bytes
+    bl copy_bytes
     ldr w0, [x25, #nlayers]
     ldr w13, [x25, #low_layer]
     add w0, w0, w13
-    invoke put_uint
+    bl put_uint
     add x16, x24, #text_start
     ldp q0, q1, [x16]
     stp q0, q1, [x5]
-    add x16, x24, #text_start + 32
-    ldp q0, q1, [x16]
-    add x16, x5, #32
-    stp q0, q1, [x16]
     add x5, x5, #12
     ldr d29, [x25, #bed_temp]
     fcvtns w0, d29
-    invoke put_uint
+    bl put_uint
     add x16, x24, #text_nozzle
     ldp q0, q1, [x16]
     stp q0, q1, [x5]
-    add x16, x24, #text_nozzle + 32
-    ldp q0, q1, [x16]
-    add x16, x5, #32
-    stp q0, q1, [x16]
     add x5, x5, #7
     ldr d29, [x25, #hotend]
     fcvtns w0, d29
-    invoke put_uint
+    bl put_uint
     add x16, x24, #text_home
     ldp q0, q1, [x16]
     stp q0, q1, [x5]
-    add x16, x24, #text_home + 32
-    ldp q0, q1, [x16]
-    add x16, x5, #32
-    stp q0, q1, [x16]
     add x5, x5, #11
     ldr d29, [x25, #bed_temp]
     fcvtns w0, d29
-    invoke put_uint
+    bl put_uint
     add x16, x24, #text_wait
     ldp q0, q1, [x16]
     stp q0, q1, [x5]
-    add x16, x24, #text_wait + 32
-    ldp q0, q1, [x16]
-    add x16, x5, #32
-    stp q0, q1, [x16]
     add x5, x5, #7
     ldr d29, [x25, #hotend]
     fcvtns w0, d29
-    invoke put_uint
+    bl put_uint
     add x16, x24, #text_mode
     ldp q0, q1, [x16]
     stp q0, q1, [x5]
-    add x16, x24, #text_mode + 32
-    ldp q0, q1, [x16]
-    add x16, x5, #32
-    stp q0, q1, [x16]
     add x5, x5, #20
     add x4, x25, #header
     mov x2, x5
     sub x2, x2, x4
+    ldr x30, [sp], #16
     b write_out
 
 write_footer:
+    str x30, [sp, #-16]!
     ldr x5, [x25, #out_buffers]
     add x16, x24, #text_stop
     ldp q0, q1, [x16]
     stp q0, q1, [x5]
-    add x16, x24, #text_stop + 32
-    ldp q0, q1, [x16]
-    add x16, x5, #32
-    stp q0, q1, [x16]
     add x5, x5, #13
-    invoke do_retract
+    bl do_retract
     ldr w0, [x25, #nlayers]
     sub w0, w0, #1
     ldr w13, [x25, #height_um]
@@ -1613,14 +1481,12 @@ write_footer:
     ldr d29, [x25, #retract_speed]
     fdiv d0, d0, d29
     fadd d12, d12, d0
-    invoke lift
+    bl lift
     add x16, x24, #text_end
     ldp q0, q1, [x16]
     stp q0, q1, [x5]
-    add x16, x24, #text_end + 32
-    ldp q0, q1, [x16]
-    add x16, x5, #32
-    stp q0, q1, [x16]
+    ldp q0, q1, [x16, #32]
+    stp q0, q1, [x5, #32]
     add x5, x5, #53
     movi v0.2d, #0
     movi v1.2d, #0
@@ -1633,8 +1499,7 @@ Lwrite_footer_sum:
     ldr d29, [x4]
     fadd d0, d0, d29
     ldr x12, [x19, #LAYER.time]
-    cmp x12, #0
-    b.eq Lwrite_footer_next
+    cbz x12, Lwrite_footer_next
     ldr d4, [x19, #LAYER.start]
     sub v4.4s, v4.4s, v10.4s
     sxtl v4.2d, v4.2s
@@ -1664,114 +1529,99 @@ Lwrite_footer_printed:
     ldr d29, [x24, #grams]
     fmul d10, d0, d29
     fcvtns x0, d0
-    invoke put_fixed
+    bl put_fixed
     add x16, x24, #text_grams
     ldp q0, q1, [x16]
     stp q0, q1, [x5]
-    add x16, x24, #text_grams + 32
-    ldp q0, q1, [x16]
-    add x16, x5, #32
-    stp q0, q1, [x16]
     add x5, x5, #23
     fcvtns x0, d10
-    invoke put_fixed
+    bl put_fixed
     add x16, x24, #text_time
     ldp q0, q1, [x16]
     stp q0, q1, [x5]
-    add x16, x24, #text_time + 32
-    ldp q0, q1, [x16]
-    add x16, x5, #32
-    stp q0, q1, [x16]
     add x5, x5, #29
     fcvtns x0, d12
-    invoke put_uint
+    bl put_uint
     add x16, x24, #text_seconds
     ldp q0, q1, [x16]
     stp q0, q1, [x5]
-    add x16, x24, #text_seconds + 32
-    ldp q0, q1, [x16]
-    add x16, x5, #32
-    stp q0, q1, [x16]
     add x5, x5, #1
     add x4, x24, #set_height
     mov w1, #18
-    invoke copy_bytes
+    bl copy_bytes
     ldr d0, [x25, #arg_height]
     ldr d29, [x24, #thousand]
     fmul d0, d0, d29
     fcvtns w0, d0
-    invoke put_fixed
+    bl put_fixed
     add x4, x24, #set_first
     mov w1, #32
-    invoke copy_bytes
+    bl copy_bytes
     ldr d0, [x25, #arg_first]
     ldr d29, [x24, #thousand]
     fmul d0, d0, d29
     fcvtns w0, d0
-    invoke put_fixed
+    bl put_fixed
     add x4, x24, #set_walls
     mov w1, #16
-    invoke copy_bytes
+    bl copy_bytes
     ldr d0, [x25, #arg_walls]
     ldr d29, [x24, #thousand]
     fmul d0, d0, d29
     fcvtns w0, d0
-    invoke put_fixed
+    bl put_fixed
     add x4, x24, #set_top
     mov w1, #22
-    invoke copy_bytes
+    bl copy_bytes
     ldr d0, [x25, #arg_top]
     ldr d29, [x24, #thousand]
     fmul d0, d0, d29
     fcvtns w0, d0
-    invoke put_fixed
+    bl put_fixed
     add x4, x24, #set_bottom
     mov w1, #25
-    invoke copy_bytes
+    bl copy_bytes
     ldr d0, [x25, #arg_bottom]
     ldr d29, [x24, #thousand]
     fmul d0, d0, d29
     fcvtns w0, d0
-    invoke put_fixed
+    bl put_fixed
     add x4, x24, #set_pattern
     mov w1, #27
-    invoke copy_bytes
+    bl copy_bytes
     address x4, x24, pattern_names
     ldr w1, [x25, #pattern]
 Lwrite_footer_pattern:
-    cmp w1, #0
-    b.eq Lwrite_footer_name
+    cbz w1, Lwrite_footer_name
 Lwrite_footer_skip:
     ldrb w0, [x4], #1
     uxtb w12, w0
-    cmp w12, #0
-    b.ne Lwrite_footer_skip
+    cbnz w12, Lwrite_footer_skip
     sub w1, w1, #1
     b Lwrite_footer_pattern
 Lwrite_footer_name:
     ldrb w0, [x4], #1
     uxtb w12, w0
-    cmp w12, #0
-    b.eq Lwrite_footer_named
+    cbz w12, Lwrite_footer_named
     strb w0, [x5], #1
     b Lwrite_footer_name
 Lwrite_footer_named:
     add x4, x24, #set_infill
     mov w1, #27
-    invoke copy_bytes
+    bl copy_bytes
     ldr d0, [x25, #arg_infill]
     ldr d29, [x24, #thousand]
     fmul d0, d0, d29
     fcvtns w0, d0
-    invoke put_fixed
+    bl put_fixed
     add x4, x24, #set_area
     mov w1, #25
-    invoke copy_bytes
+    bl copy_bytes
     ldr d0, [x25, #bed_x]
     ldr d29, [x24, #thousand]
     fmul d0, d0, d29
     fcvtns w0, d0
-    invoke put_fixed
+    bl put_fixed
     movz w13, #0x3078, lsl #0
     movk w13, #0x2c, lsl #16
     str w13, [x5]
@@ -1780,7 +1630,7 @@ Lwrite_footer_named:
     ldr d29, [x24, #thousand]
     fmul d0, d0, d29
     fcvtns w0, d0
-    invoke put_fixed
+    bl put_fixed
     mov w13, #120
     strb w13, [x5]
     add x5, x5, #1
@@ -1788,7 +1638,7 @@ Lwrite_footer_named:
     ldr d29, [x24, #thousand]
     fmul d0, d0, d29
     fcvtns w0, d0
-    invoke put_fixed
+    bl put_fixed
     movz w13, #0x302c, lsl #0
     movk w13, #0x78, lsl #16
     str w13, [x5]
@@ -1797,62 +1647,63 @@ Lwrite_footer_named:
     ldr d29, [x24, #thousand]
     fmul d0, d0, d29
     fcvtns w0, d0
-    invoke put_fixed
+    bl put_fixed
     add x4, x24, #set_rest
     mov w1, #99
-    invoke copy_bytes
+    bl copy_bytes
     add x4, x24, #set_hotend
     mov w1, #23
-    invoke copy_bytes
+    bl copy_bytes
     ldr d0, [x25, #hotend]
     ldr d29, [x24, #thousand]
     fmul d0, d0, d29
     fcvtns w0, d0
-    invoke put_fixed
+    bl put_fixed
     add x4, x24, #set_bed
     mov w1, #21
-    invoke copy_bytes
+    bl copy_bytes
     ldr d0, [x25, #bed_temp]
     ldr d29, [x24, #thousand]
     fmul d0, d0, d29
     fcvtns w0, d0
-    invoke put_fixed
+    bl put_fixed
     add x4, x24, #set_retract
     mov w1, #23
-    invoke copy_bytes
+    bl copy_bytes
     ldr d0, [x25, #retract]
     ldr d29, [x24, #thousand]
     fmul d0, d0, d29
     fcvtns w0, d0
-    invoke put_fixed
+    bl put_fixed
     add x4, x24, #set_retract_speed
     mov w1, #22
-    invoke copy_bytes
+    bl copy_bytes
     ldr d0, [x25, #retract_speed]
     ldr d29, [x24, #thousand]
     fmul d0, d0, d29
     fcvtns w0, d0
-    invoke put_fixed
+    bl put_fixed
     add x4, x24, #set_hop
     mov w1, #11
-    invoke copy_bytes
+    bl copy_bytes
     ldr d0, [x25, #hop]
     ldr d29, [x24, #thousand]
     fmul d0, d0, d29
     fcvtns w0, d0
-    invoke put_fixed
+    bl put_fixed
     address x4, x24, set_width
     mov w1, #16
-    invoke copy_bytes
+    bl copy_bytes
     ldr d0, [x25, #width_inner]
     ldr d29, [x24, #thousand]
     fmul d0, d0, d29
     fcvtns w0, d0
-    invoke put_fixed
+    bl put_fixed
     address x4, x24, set_end
     mov w1, #56
-    invoke copy_bytes
+    bl copy_bytes
     ldr x4, [x25, #out_buffers]
     mov x2, x5
     sub x2, x2, x4
+    ldr x30, [sp], #16
     b write_out

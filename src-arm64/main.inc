@@ -39,7 +39,15 @@ Lteam:
     ldr w0, [x25, ntri]
     mov w1, #24000
     cmp w0, w1
-    b.hi Lrun
+    b.ls Lsmall_input
+    mov w1, #8
+    add w0, w1, w0, lsr #16
+    ldr w1, [x25, ncpus]
+    cmp w0, w1
+    csel w0, w0, w1, lo
+    str w0, [x25, nthreads]
+    b Lrun
+Lsmall_input:
     mov w0, #1
     str w0, [x25, nthreads]
     str w0, [x25, small_mesh]
@@ -146,7 +154,7 @@ worker:
     ldr x0, [x0, x1, lsl #3]
     add x0, x0, x1, lsl #6
     mov x1, #1
-    add x0, x1, x0, lsr #11
+    add x0, x1, x0, lsr #13
     ldr w2, [x25, ncpus]
     cmp x0, x2
     csel x0, x0, x2, lo

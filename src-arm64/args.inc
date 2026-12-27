@@ -52,14 +52,12 @@ parse_args:
     add x19, x20, #32
 Lparse_args_option:
     ldr x4, [x19]
-    cmp x4, #0
-    b.eq Lparse_args_check
+    cbz x4, Lparse_args_check
     add x19, x19, #8
     address x8, x24, option_table
 Lparse_args_match:
     ldr x2, [x8]
-    cmp x2, #0
-    b.eq Lparse_args_usage
+    cbz x2, Lparse_args_usage
     mov x1, x4
 Lparse_args_char:
     ldrb w0, [x1]
@@ -68,8 +66,7 @@ Lparse_args_char:
     b.ne Lparse_args_next
     add x1, x1, #1
     add x2, x2, #1
-    cmp w0, #0
-    b.ne Lparse_args_char
+    cbnz w0, Lparse_args_char
     ldr x2, [x8, #8]
     add x0, x25, #supports
     cmp x2, x0
@@ -79,8 +76,7 @@ Lparse_args_char:
     b Lparse_args_option
 Lparse_args_value:
     ldr x5, [x19]
-    cmp x5, #0
-    b.eq Lparse_args_usage
+    cbz x5, Lparse_args_usage
     add x19, x19, #8
     address x10, x24, pattern_names
     add x0, x25, #pattern
@@ -117,8 +113,7 @@ Lparse_args_test:
     b.ne Lparse_args_skip
     add x4, x4, #1
     add x10, x10, #1
-    cmp w0, #0
-    b.ne Lparse_args_test
+    cbnz w0, Lparse_args_test
     str w1, [x2]
     b Lparse_args_option
 Lparse_args_skip:
@@ -172,16 +167,14 @@ Lparse_args_check:
     ldr w0, [x25, #opt_top]
     ldr w13, [x25, #opt_bottom]
     orr w0, w0, w13
-    cmp w0, #0
-    b.ne Lparse_args_width
+    cbnz w0, Lparse_args_width
     ldr x12, [x25, #arg_infill]
     cmp x12, #0
     cset w12, eq
     strb w12, [x25, #shell_only]
 Lparse_args_width:
     ldr x12, [x25, #arg_width]
-    cmp x12, #0
-    b.eq Lparse_args_height
+    cbz x12, Lparse_args_height
     ldr x0, [x25, #arg_width]
     str x0, [x25, #width_inner]
     str x0, [x25, #width_outer]
@@ -195,8 +188,7 @@ Lparse_args_height:
     add w0, w0, #500
     str w0, [x25, #support_margin]
     ldr x12, [x25, #arg_first]
-    cmp x12, #0
-    b.ne Lparse_args_ready
+    cbnz x12, Lparse_args_ready
     ldr x0, [x25, #arg_height]
     str x0, [x25, #arg_first]
 Lparse_args_ready:
@@ -343,8 +335,7 @@ parse_number:
 Lparse_number_digit:
     ldrb w0, [x5]
     add x5, x5, #1
-    cmp w0, #0
-    b.eq Lparse_number_end
+    cbz w0, Lparse_number_end
     cmp w0, #46
     b.eq Lparse_number_dot
     sub w0, w0, #48
@@ -353,21 +344,17 @@ Lparse_number_digit:
     add w9, w9, #1
     scvtf d4, w0
     fmadd d0, d6, d0, d4
-    cmp w1, #0
-    b.eq Lparse_number_digit
+    cbz w1, Lparse_number_digit
     fmul d2, d2, d6
     b Lparse_number_digit
 Lparse_number_dot:
-    cmp w1, #0
-    b.ne Lparse_number_bad
+    cbnz w1, Lparse_number_bad
     add w1, w1, #1
     b Lparse_number_digit
 Lparse_number_end:
-    cmp w9, #0
-    b.eq Lparse_number_bad
+    cbz w9, Lparse_number_bad
     fdiv d0, d0, d2
-    cmp w11, #0
-    b.eq Lparse_number_positive
+    cbz w11, Lparse_number_positive
     ldr q29, [x24, #sign_both]
     eor v0.16b, v0.16b, v29.16b
 Lparse_number_positive:

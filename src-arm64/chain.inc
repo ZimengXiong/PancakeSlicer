@@ -49,8 +49,7 @@ chain_layer:
     str wzr, [x28, #TC.setA + SET.nc]
     mov w13, #16
     str w13, [x28, #TC.setA + SET.ns]
-    cmp w1, #0
-    b.ne Lchain_layer_some
+    cbnz w1, Lchain_layer_some
     ret
 Lchain_layer_some:
     movz w13, #0x8, lsl #16
@@ -69,14 +68,12 @@ Lchain_layer_some:
     lsl w22, w22, w1
     area x8, TABLE
     mov x5, x8
-    mov w1, w22
-    lsr w1, w1, #4
+    lsr w1, w22, #4
     movi v0.2d, #0
     movi v1.2d, #0
 Lchain_layer_clear_table:
     stp q0, q1, [x5]
-    add x16, x5, #32
-    stp q0, q1, [x16]
+    stp q0, q1, [x5, #32]
     add x5, x5, #64
     subs w1, w1, #1
     b.ne Lchain_layer_clear_table
@@ -86,8 +83,7 @@ Lchain_layer_clear_table:
     lsr w1, w1, #6
 Lchain_layer_clear_pred:
     stp q0, q1, [x5]
-    add x16, x5, #32
-    stp q0, q1, [x16]
+    stp q0, q1, [x5, #32]
     add x5, x5, #64
     subs w1, w1, #1
     b.ne Lchain_layer_clear_pred
@@ -107,8 +103,7 @@ Lchain_layer_insert:
     lsr x0, x0, x23
 Lchain_layer_insert_probe:
     ldr w12, [x8, x0, lsl #2]
-    cmp w12, #0
-    b.eq Lchain_layer_insert_put
+    cbz w12, Lchain_layer_insert_put
     add w0, w0, #1
     and w0, w0, w22
     b Lchain_layer_insert_probe
@@ -135,9 +130,8 @@ Lchain_layer_link:
     lsr x2, x2, x23
 Lchain_layer_link_probe:
     ldr w0, [x8, x2, lsl #2]
-    cmp w0, #0
-    b.eq Lchain_layer_link_none
-    b.mi Lchain_layer_link_step
+    cbz w0, Lchain_layer_link_none
+    tbnz w0, #31, Lchain_layer_link_step
     sub x28, x0, #1
     lsl x28, x28, #4
     ldr x12, [x4, x28]
@@ -169,8 +163,7 @@ Lchain_layer_link_store:
     add x28, x8, x17
     str wzr, [x28, #TC.nopen]
     str wzr, [x28, #TC.nopenpt]
-    cmp w20, #0
-    b.eq Lchain_layer_closed
+    cbz w20, Lchain_layer_closed
     invoke collect_open
 Lchain_layer_closed:
     mov w19, #0
@@ -216,8 +209,7 @@ Lchain_layer_loop_next:
     cmp w19, w21
     b.lo Lchain_layer_loop
     ldr w12, [x28, #TC.nopen]
-    cmp w12, #0
-    b.ne join_open
+    cbnz w12, join_open
     ret
 
 collect_open:
@@ -228,8 +220,7 @@ collect_open:
     mov w20, #0
 Lcollect_open_head:
     ldrb w12, [x9, x19]
-    cmp w12, #0
-    b.ne Lcollect_open_next
+    cbnz w12, Lcollect_open_next
     ldr w12, [x10, x19, lsl #2]
     mov w13, #-2
     cmp w12, w13
@@ -316,8 +307,7 @@ join_open:
     mov w19, #0
 Ljoin_open_chain:
     ldr w12, [x9, x19, lsl #2]
-    cmp w12, #0
-    b.eq Ljoin_open_next
+    cbz w12, Ljoin_open_next
     ldr w20, [x28, #TC.setA + SET.ns]
     ldr w0, [x28, #TC.nopenpt]
     add w0, w0, w20
@@ -363,8 +353,7 @@ Ljoin_open_search:
     cmp w2, w13
     b.hs Ljoin_open_found
     ldr w12, [x9, x2, lsl #2]
-    cmp w12, #0
-    b.eq Ljoin_open_search_next
+    cbz w12, Ljoin_open_search_next
     ldr w0, [x8, x2, lsl #2]
     ldr s8, [x10, x0, lsl #2]
     add x16, x11, x0, lsl #2

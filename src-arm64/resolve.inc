@@ -5,13 +5,11 @@ winding:
     area x8, RAW_X
     area x9, RAW_Y
     address x10, x28, RAW_BLOCKS
-    mov w1, w22
-    asr w1, w1, #1
+    asr w1, w22, #1
     fmov s28, w1
     dup v28.4s, v28.s[0]
     mov v29.16b, v28.16b
-    mov w20, w23
-    asr w20, w20, #1
+    asr w20, w23, #1
     fmov s30, w20
     dup v30.4s, v30.s[0]
     mov v31.16b, v30.16b
@@ -44,8 +42,7 @@ Lwinding_scan:
     and x12, x12, #0x0101010101010101
     mul x12, x12, x26
     lsr x4, x12, #56
-    cmp w4, #0
-    b.eq Lwinding_scan_next
+    cbz w4, Lwinding_scan_next
 Lwinding_block:
     rbit w5, w4
     clz w5, w5
@@ -102,8 +99,7 @@ Lwinding_half:
     mul x12, x12, x26
     lsr x21, x12, #56
     and w21, w21, w11
-    cmp w21, #0
-    b.eq Lwinding_next
+    cbz w21, Lwinding_next
 Lwinding_edge:
     rbit w19, w21
     clz w19, w19
@@ -149,16 +145,13 @@ Lwinding_up:
     b.ge Lwinding_edge_next
     add w2, w2, #1
 Lwinding_edge_next:
-    cmp w21, #0
-    b.ne Lwinding_edge
+    cbnz w21, Lwinding_edge
 Lwinding_next:
     add w5, w5, #8
     lsr w11, w11, #8
-    cmp w11, #0
-    b.ne Lwinding_half
+    cbnz w11, Lwinding_half
 Lwinding_block_next:
-    cmp w4, #0
-    b.ne Lwinding_block
+    cbnz w4, Lwinding_block
 Lwinding_scan_next:
     add w1, w1, #8
     ldr w13, [x28, #TC.nblocks]
@@ -191,8 +184,7 @@ add_event:
     add x4, x4, x0, lsl #2
 Ladd_event_walk:
     ldr w1, [x4]
-    cmp w1, #0
-    b.eq Ladd_event_insert
+    cbz w1, Ladd_event_insert
     ldr d29, [x5, x1, lsl #3]
     fcmp d28, d29
     b.lt Ladd_event_insert
@@ -216,10 +208,8 @@ Lfind_crossings_outer:
     add x16, x19, x20, lsl #2
     address x16, x16, BSTRIDE*6
     ldr w12, [x16]
-    cmp w12, #0
-    b.eq Lfind_crossings_outer_next
-    mov w4, w20
-    lsl w4, w4, #4
+    cbz w12, Lfind_crossings_outer_next
+    lsl w4, w20, #4
     mov w11, w20
     mov w13, #-8
     and w11, w11, w13
@@ -279,8 +269,7 @@ Lfind_crossings_others:
     mov w13, #255
     eor w21, w21, w13
     and w21, w21, w2
-    cmp w21, #0
-    b.eq Lfind_crossings_others_next
+    cbz w21, Lfind_crossings_others_next
 Lfind_crossings_pair:
     rbit w5, w21
     clz w5, w5
@@ -392,10 +381,8 @@ Lfind_crossings_pair:
     address x16, x16, BSTRIDE*6
     ldr w13, [x16]
     and w22, w22, w13
-    cmp w22, #0
-    b.eq Lfind_crossings_pair_next
-    mov w23, w5
-    lsl w23, w23, #4
+    cbz w22, Lfind_crossings_pair_next
+    lsl w23, w5, #4
 Lfind_crossings_edge:
     rbit w1, w22
     clz w1, w1
@@ -523,15 +510,12 @@ Lfind_crossings_edge:
     and w2, w2, w5
     ldr x5, [sp], #16
 Lfind_crossings_tested:
-    cmp w2, #0
-    b.eq Lfind_crossings_next
+    cbz w2, Lfind_crossings_next
     invoke test_edges
 Lfind_crossings_next:
-    cmp w22, #0
-    b.ne Lfind_crossings_edge
+    cbnz w22, Lfind_crossings_edge
 Lfind_crossings_pair_next:
-    cmp w21, #0
-    b.ne Lfind_crossings_pair
+    cbnz w21, Lfind_crossings_pair
 Lfind_crossings_others_next:
     add w11, w11, #8
     mov w2, #255
@@ -617,14 +601,12 @@ Ltest_edges_hit:
     and v29.16b, v6.16b, v10.16b
     umaxv b29, v29.16b
     umov w12, v29.b[0]
-    cmp w12, #0
-    b.eq Ltest_edges_next
+    cbz w12, Ltest_edges_next
     fcmeq v6.2d, v14.2d, v30.2d
     not v6.16b, v6.16b
     umaxv b29, v6.16b
     umov w12, v29.b[0]
-    cmp w12, #0
-    b.eq Ltest_edges_next
+    cbz w12, Ltest_edges_next
     fsub d14, d22, d24
     fdiv d14, d22, d14
     fsub d16, d18, d20
@@ -687,8 +669,7 @@ Ltest_edges_hit:
     invoke add_event
     area x8, RAW_X
 Ltest_edges_next:
-    cmp w11, #0
-    b.ne Ltest_edges_hit
+    cbnz w11, Ltest_edges_hit
     ldr x22, [sp], #16
     ldr x21, [sp], #16
     ldr x11, [sp], #16
@@ -755,14 +736,12 @@ Lloop_turns_next:
     ret
 
 mark_range:
-    cmp w1, #0
-    b.eq Lmark_range_done
+    cbz w1, Lmark_range_done
     ldr w12, [x28, #TC.dropped]
     add w12, w12, #1
     str w12, [x28, #TC.dropped]
     ldr w12, [x28, #TC.track]
-    cmp w12, #0
-    b.eq Lmark_range_done
+    cbz w12, Lmark_range_done
     str x19, [sp, #-16]!
     movi v10.2d, #0
     movi v11.2d, #0
@@ -799,8 +778,7 @@ Lmark_range_edge:
     mov v6.16b, v0.16b
 Lmark_range_spread:
     ldrb w12, [x9, x2]
-    cmp w12, #0
-    b.ne Lmark_range_wider
+    cbnz w12, Lmark_range_wider
     mov w13, #1
     strb w13, [x9, x2]
     str s4, [x10, x2, lsl #2]
@@ -841,8 +819,7 @@ Lmark_range_project:
     dup v16.2d, v0.d[0]
     fmla v12.2d, v14.2d, v16.2d
     ldr w2, [x8, x0, lsl #2]
-    add x16, x28, #TC.src
-    ldr x4, [x16]
+    ldr x4, [x28, #TC.src]
     ldr x5, [x4, #SET.y]
     ldr x4, [x4]
     ldr s14, [x4, x2, lsl #2]
@@ -866,12 +843,10 @@ Lmark_range_project:
 copy_range:
     area x8, RAW_X
     area x9, RAW_Y
-    add x16, x28, #TC.dst
-    ldr x2, [x16]
+    ldr x2, [x28, #TC.dst]
     ldr x10, [x2]
     ldr x11, [x2, #SET.y]
-    cmp w1, #0
-    b.eq Lcopy_range_done
+    cbz w1, Lcopy_range_done
 Lcopy_range_part:
     mov w2, w23
     sub w2, w2, w0
@@ -895,8 +870,7 @@ Lcopy_range_chunk:
     subs w2, w2, w4
     b.ne Lcopy_range_chunk
     mov w0, w22
-    cmp w1, #0
-    b.ne Lcopy_range_part
+    cbnz w1, Lcopy_range_part
 Lcopy_range_done:
     ret
 
@@ -912,31 +886,26 @@ resolve:
     movi v1.2d, #0
 Lresolve_clear:
     stp q0, q1, [x5]
-    add x16, x5, #32
-    stp q0, q1, [x16]
+    stp q0, q1, [x5, #32]
     add x5, x5, #64
     subs w1, w1, #1
     b.ne Lresolve_clear
     ldr w12, [x28, #TC.track]
-    cmp w12, #0
-    b.eq Lresolve_cleared
-    add x16, x28, #TC.src
-    ldr x0, [x16]
+    cbz w12, Lresolve_cleared
+    ldr x0, [x28, #TC.src]
     ldr w1, [x0, #SET.ns]
     add w1, w1, #63
     lsr w1, w1, #6
     area x5, FLAG
 Lresolve_clear_flags:
     stp q0, q1, [x5]
-    add x16, x5, #32
-    stp q0, q1, [x16]
+    stp q0, q1, [x5, #32]
     add x5, x5, #64
     subs w1, w1, #1
     b.ne Lresolve_clear_flags
 Lresolve_cleared:
     invoke find_crossings
-    add x16, x28, #TC.dst
-    ldr x0, [x16]
+    ldr x0, [x28, #TC.dst]
     str wzr, [x0, #SET.nc]
     mov w13, #16
     str w13, [x0, #SET.ns]
@@ -974,8 +943,7 @@ Lresolve_scan:
     cmeq v2.4s, v0.4s, v28.4s
     cmeq v3.4s, v1.4s, v29.4s
     add x16, x8, x1, lsl #2
-    add x16, x16, #32
-    ldp q28, q29, [x16]
+    ldp q28, q29, [x16, #32]
     cmeq v4.4s, v0.4s, v28.4s
     cmeq v5.4s, v1.4s, v29.4s
     xtn v29.4h, v2.4s
@@ -996,8 +964,7 @@ Lresolve_scan:
     orr w0, w0, w2
     mov w13, #65535
     eor w0, w0, w13
-    cmp w0, #0
-    b.eq Lresolve_scan_next
+    cbz w0, Lresolve_scan_next
 Lresolve_scan_edge:
     rbit w2, w0
     clz w2, w2
@@ -1010,23 +977,19 @@ Lresolve_scan_event:
     str w2, [x11, x20, lsl #2]
     add w20, w20, #1
     ldr w4, [x9, x4, lsl #2]
-    cmp w4, #0
-    b.ne Lresolve_scan_event
-    cmp w0, #0
-    b.ne Lresolve_scan_edge
+    cbnz w4, Lresolve_scan_event
+    cbnz w0, Lresolve_scan_edge
 Lresolve_scan_next:
     add w1, w1, #16
     cmp w1, w23
     b.lo Lresolve_scan
     str w20, [x28, #TC.nseq]
-    cmp w20, #0
-    b.ne Lresolve_cut
+    cbnz w20, Lresolve_cut
     invoke tallest_edge
     invoke middle_winding
     cmp w0, #1
     b.ne Lresolve_whole_drop
-    add x16, x28, #TC.dst
-    ldr x0, [x16]
+    ldr x0, [x28, #TC.dst]
     ldr w5, [x0, #SET.ns]
     mov w0, w22
     mov w1, w23
@@ -1036,8 +999,7 @@ Lresolve_scan_next:
     mov w1, w5
     ldr x0, [sp], #16
     sub w1, w1, w0
-    add x16, x28, #TC.dst
-    ldr x5, [x16]
+    ldr x5, [x28, #TC.dst]
     invoke close_contour
     b Lresolve_contour
 Lresolve_whole_drop:
@@ -1070,8 +1032,7 @@ Lresolve_chain:
     ldr w5, [x10, x1, lsl #2]
     ldr w9, [x11, x1, lsl #2]
     sub w9, w9, w2
-    cmp w1, #0
-    b.ne Lresolve_ordered
+    cbnz w1, Lresolve_ordered
     add w9, w9, w23
     sub w9, w9, w22
 Lresolve_ordered:
@@ -1101,8 +1062,7 @@ Lresolve_ordered:
     str w23, [x8, x1, lsl #2]
     area x8, NODE_OUT
     ldr w12, [x8, x4, lsl #2]
-    cmp w12, #0
-    b.eq Lresolve_single
+    cbz w12, Lresolve_single
     ldr w12, [x28, #TC.errors]
     add w12, w12, #1
     str w12, [x28, #TC.errors]
@@ -1111,8 +1071,7 @@ Lresolve_single:
     b Lresolve_chain_next
 Lresolve_drop:
     ldr w12, [x28, #TC.track]
-    cmp w12, #0
-    b.eq Lresolve_drop_mark
+    cbz w12, Lresolve_drop_mark
     mov w0, w4
     eor w0, w0, w5
     cmp w0, #1
@@ -1142,10 +1101,8 @@ Lresolve_trace_chain:
     b.hs Lresolve_done
     area x8, CH_LO
     ldr w12, [x8, x19, lsl #2]
-    cmp w12, #0
-    b.eq Lresolve_trace_next
-    add x16, x28, #TC.dst
-    ldr x0, [x16]
+    cbz w12, Lresolve_trace_next
+    ldr x0, [x28, #TC.dst]
     ldr w5, [x0, #SET.ns]
     str w5, [x28, #TC.save + 32]
     mov w20, w19
@@ -1155,8 +1112,7 @@ Lresolve_follow:
     b.hi too_complex
     area x8, 249336064
     ldr w4, [x8, x20, lsl #2]
-    add x16, x28, #TC.dst
-    ldr x2, [x16]
+    ldr x2, [x28, #TC.dst]
     ldr x10, [x2]
     ldr x11, [x2, #SET.y]
     area x8, NODE_X
@@ -1180,14 +1136,12 @@ Lresolve_follow:
     ldr w4, [x8, x20, lsl #2]
     area x8, NODE_OUT
     ldr w20, [x8, x4, lsl #2]
-    cmp w20, #0
-    b.eq Lresolve_broken
+    cbz w20, Lresolve_broken
     cmp w20, w19
     b.eq Lresolve_closed
     area x8, CH_LO
     ldr w12, [x8, x20, lsl #2]
-    cmp w12, #0
-    b.ne Lresolve_follow
+    cbnz w12, Lresolve_follow
 Lresolve_broken:
     ldr w12, [x28, #TC.errors]
     add w12, w12, #1
@@ -1199,8 +1153,7 @@ Lresolve_closed:
     sub w1, w1, w0
     cmp w1, #3
     b.lo Lresolve_trace_next
-    add x16, x28, #TC.dst
-    ldr x5, [x16]
+    ldr x5, [x28, #TC.dst]
     invoke close_contour
 Lresolve_trace_next:
     add w19, w19, #1
@@ -1262,8 +1215,7 @@ Ltallest_edge_scan:
     add x16, x16, #36
     ldp q12, q13, [x16]
     add x16, x9, x1, lsl #2
-    add x16, x16, #32
-    ldp q28, q29, [x16]
+    ldp q28, q29, [x16, #32]
     sub v12.4s, v12.4s, v28.4s
     sub v13.4s, v13.4s, v29.4s
     abs v12.4s, v12.4s
@@ -1305,8 +1257,7 @@ Ltallest_edge_pick:
     and x12, x12, #0x0101010101010101
     mul x12, x12, x26
     lsr x0, x12, #56
-    cmp w0, #0
-    b.ne Ltallest_edge_index
+    cbnz w0, Ltallest_edge_index
     cmeq v2.4s, v2.4s, v10.4s
     cmeq v3.4s, v3.4s, v11.4s
     xtn v29.4h, v2.4s
@@ -1364,8 +1315,7 @@ start_winding:
     mov x5, #0
 Lstart_winding_edge:
     ldr w12, [x8, x1, lsl #2]
-    cmp w12, #0
-    b.ne Lstart_winding_next
+    cbnz w12, Lstart_winding_next
     add x16, x10, x1, lsl #2
     ldr w0, [x16, #4]
     ldr w13, [x10, x1, lsl #2]
@@ -1382,8 +1332,7 @@ Lstart_winding_next:
     cmp w1, w23
     b.lo Lstart_winding_edge
 Lstart_winding_chosen:
-    cmp w4, #0
-    b.eq Lstart_winding_gap
+    cbz w4, Lstart_winding_gap
     str x4, [sp, #-16]!
     mov w0, w4
     invoke middle_winding
@@ -1416,8 +1365,7 @@ Lstart_winding_gap_event:
     ldr d2, [x8, x2, lsl #3]
     movi v0.2d, #0
     movi v1.2d, #0
-    cmp w1, #0
-    b.eq Lstart_winding_gap_first
+    cbz w1, Lstart_winding_gap_first
     add x16, x11, x1, lsl #2
     ldr w13, [x16, #-4]
     cmp w0, w13
@@ -1486,20 +1434,16 @@ Lstart_winding_gap_done:
     ret
 
 offset:
-    add x16, x28, #TC.src
-    str x4, [x16]
-    add x16, x28, #TC.dst
-    str x5, [x16]
+    str x4, [x28, #TC.src]
+    str x5, [x28, #TC.dst]
     str d0, [x28, #TC.offset]
     str wzr, [x28, #TC.seed]
     str wzr, [x28, #TC.tries]
 Loffset_try:
-    add x16, x28, #TC.src
-    ldr x4, [x16]
+    ldr x4, [x28, #TC.src]
     invoke raw_offset
     invoke resolve
-    cmp w0, #0
-    b.eq Loffset_clean
+    cbz w0, Loffset_clean
     add x16, x25, #stat_retries
     mov w12, #1
     stadd w12, [x16]
@@ -1518,16 +1462,12 @@ Loffset_try:
     stadd w12, [x16]
 Loffset_clean:
     ldr w12, [x28, #TC.lazy]
-    cmp w12, #0
-    b.eq Loffset_tidy
-    add x16, x28, #TC.dst
-    ldr x4, [x16]
+    cbz w12, Loffset_tidy
+    ldr x4, [x28, #TC.dst]
     invoke short_edges
-    cmp w0, #0
-    b.eq Loffset_kept
+    cbz w0, Loffset_kept
 Loffset_tidy:
-    add x16, x28, #TC.dst
-    ldr x4, [x16]
+    ldr x4, [x28, #TC.dst]
     str x4, [sp, #-16]!
     invoke simplify
     ldr x4, [sp], #16

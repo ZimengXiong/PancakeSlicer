@@ -6,17 +6,13 @@ bridge_axis:
     str w2, [x28, #TC.direction]
     mov w13, #1
     str w13, [x28, #TC.grounded]
-    cmp w0, #0
-    b.eq Lbridge_axis_done
+    cbz w0, Lbridge_axis_done
     ldr w23, [x25, #raster_stride]
-    add x16, x25, #raster_size
-    ldr x1, [x16]
+    ldr x1, [x25, #raster_size]
     mul x0, x0, x1
-    add x16, x25, #need_grid
-    ldr x13, [x16]
+    ldr x13, [x25, #need_grid]
     add x0, x0, x13
-    add x16, x28, #TC.map
-    str x0, [x16]
+    str x0, [x28, #TC.map]
     mov x5, x0
     sub x5, x5, x23
     mov w19, #0
@@ -27,8 +23,7 @@ bridge_axis:
     mov w22, #0
 Lbridge_axis_score:
     ldr x2, [x0]
-    cmp x2, #0
-    b.eq Lbridge_axis_next
+    cbz x2, Lbridge_axis_next
     fmov d31, x2
     cnt v31.8b, v31.8b
     addv b31, v31.8b
@@ -43,11 +38,9 @@ Lbridge_axis_score:
     ldr x13, [x5]
     and x11, x11, x13
     and x11, x11, x2
-    mov x21, x11
-    lsr x21, x21, #1
+    lsr x21, x11, #1
     and x11, x11, x21
-    mov x21, x11
-    lsr x21, x21, #2
+    lsr x21, x11, #2
     and x11, x11, x21
     fmov d31, x11
     cnt v31.8b, v31.8b
@@ -92,12 +85,10 @@ Lbridge_axis_next:
     add x5, x5, #8
     subs x1, x1, #8
     b.ne Lbridge_axis_score
-    cmp w10, #0
-    b.eq Lbridge_axis_done
+    cbz w10, Lbridge_axis_done
     str wzr, [x28, #TC.grounded]
     cmp w22, #12
     b.lo Lbridge_axis_done
-    mov w0, #0
     cmp w9, w8
     cset w0, hi
     csel w8, w9, w8, hi
@@ -120,16 +111,13 @@ Lbridge_axis_done:
 
 mark_overhangs:
     ldr w12, [x28, #TC.grounded]
-    cmp w12, #0
-    b.ne Lmark_overhangs_done
+    cbnz w12, Lmark_overhangs_done
     area x8, PV_X
     area x9, PV_Y
     add x16, x24, #cell_inv
     ld1r {v12.2d}, [x16]
-    add x16, x25, #raster_x
-    ldr d14, [x16]
-    add x16, x28, #TC.map
-    ldr x5, [x16]
+    ldr d14, [x25, #raster_x]
+    ldr x5, [x28, #TC.map]
     ldr w23, [x25, #raster_stride]
     lsl w21, w23, #3
     mov w19, #0
@@ -210,9 +198,7 @@ Lmark_overhangs_point:
     mov w14, #1
     lsl w14, w14, w0
     and w12, w12, w14
-    cmp w12, #1
-    cmp wzr, w12
-    b.hs Lmark_overhangs_skip
+    cbz w12, Lmark_overhangs_skip
     subs w11, w11, #1
     b.eq Lmark_overhangs_found
 Lmark_overhangs_skip:

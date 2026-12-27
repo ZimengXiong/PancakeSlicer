@@ -1,35 +1,29 @@
 medial:
     ldr w12, [x28, #TC.dropped]
-    cmp w12, #0
-    b.ne Lmedial_work
+    cbnz w12, Lmedial_work
     ret
 Lmedial_work:
-    add x16, x28, #TC.src
-    ldr x4, [x16]
+    ldr x4, [x28, #TC.src]
     address x19, x28, SRC_BLOCKS
     invoke make_blocks
     str wzr, [x28, #TC.nmed]
     str wzr, [x28, #TC.med_start]
     mov w13, #-1
     str w13, [x28, #TC.md_hit]
-    add x16, x28, #TC.md_max
-    ldr d0, [x16]
+    ldr d0, [x28, #TC.md_max]
     ldr d29, [x24, #half]
     fmul d0, d0, d29
     ldr d29, [x24, #tie_reach]
     fsub d2, d0, d29
     ldr d29, [x24, #tie_reach]
     fadd d0, d0, d29
-    add x16, x28, #TC.md_rmax
-    str d0, [x16]
-    add x16, x28, #TC.md_tie
-    str d2, [x16]
+    str d0, [x28, #TC.md_rmax]
+    str d2, [x28, #TC.md_tie]
     str wzr, [x28, #TC.nblocks_core]
     str wzr, [x28, #TC.contour]
 Lmedial_contour:
     ldr w0, [x28, #TC.contour]
-    add x16, x28, #TC.src
-    ldr x4, [x16]
+    ldr x4, [x28, #TC.src]
     ldr w13, [x4, #SET.nc]
     cmp w0, w13
     b.hs Lmedial_done
@@ -46,8 +40,7 @@ Lmedial_contour:
     ldr w0, [x28, #TC.npath]
     str w0, [x28, #TC.save + 40]
     ldr x0, [x24, #plus_inf_d]
-    add x16, x28, #TC.md_since
-    str x0, [x16]
+    str x0, [x28, #TC.md_since]
     mov w21, w22
 Lmedial_edge:
     area x8, FLAG
@@ -57,8 +50,7 @@ Lmedial_edge:
     b.ne Lmedial_flagged
     invoke flush_medial
     ldr x0, [x24, #plus_inf_d]
-    add x16, x28, #TC.md_since
-    str x0, [x16]
+    str x0, [x28, #TC.md_since]
     area x8, FLAG
     add x16, x8, x21
     ldp q0, q1, [x16]
@@ -92,16 +84,14 @@ Lmedial_contour_end:
     cmp w0, w13
     b.ne Lmedial_contour
     ldr w12, [x28, #TC.med_role]
-    cmp w12, #0
-    b.ne Lmedial_contour
+    cbnz w12, Lmedial_contour
     invoke emit_dot
     b Lmedial_contour
 Lmedial_done:
     ret
 
 emit_dot:
-    add x16, x28, #TC.src
-    ldr x4, [x16]
+    ldr x4, [x28, #TC.src]
     ldr x8, [x4]
     ldr x9, [x4, #SET.y]
     mov w1, w22
@@ -236,21 +226,17 @@ sample_edge:
     ldr d29, [x24, #medial_step]
     fcmp d0, d29
     b.gt Lsample_edge_many
-    add x16, x28, #TC.md_since
-    ldr d29, [x16]
+    ldr d29, [x28, #TC.md_since]
     fadd d2, d0, d29
-    add x16, x28, #TC.md_since
-    str d2, [x16]
+    str d2, [x28, #TC.md_since]
     ldr d29, [x24, #medial_space]
     fcmp d2, d29
     b.lt Lsample_edge_skip
-    add x16, x28, #TC.md_since
-    str xzr, [x16]
+    str xzr, [x28, #TC.md_since]
     ldr d29, [x24, #half]
     fmul d0, d0, d29
     invoke ball
-    cmp w0, #0
-    b.eq Lsample_edge_reject
+    cbz w0, Lsample_edge_reject
     b push_medial
 Lsample_edge_reject:
     b flush_medial
@@ -258,8 +244,7 @@ Lsample_edge_skip:
     ret
 Lsample_edge_many:
     ldr x1, [x24, #plus_inf_d]
-    add x16, x28, #TC.md_since
-    str x1, [x16]
+    str x1, [x28, #TC.md_since]
     area x0, DROP_LO
     area x1, DROP_HI
     ldr s29, [x0, x21, lsl #2]
@@ -277,15 +262,13 @@ Lsample_edge_many:
     fsub d4, d4, d2
     fcmp d4, d8
     b.le Lsample_edge_skip
-    add x16, x28, #TC.sm_lo
-    str d2, [x16]
+    str d2, [x28, #TC.sm_lo]
     ldr d29, [x24, #medial_step]
     fdiv d2, d4, d29
     frintp d2, d2
     fcvtzs w20, d2
     fdiv d4, d4, d2
-    add x16, x28, #TC.sm_step
-    str d4, [x16]
+    str d4, [x28, #TC.sm_step]
     str w20, [x28, #TC.sm_count]
     str wzr, [x28, #TC.sm_k]
     mov w13, #8
@@ -293,8 +276,7 @@ Lsample_edge_many:
     mov w0, #0
     invoke Lsample_edge_at
     str w0, [x28, #TC.sm_state]
-    cmp w0, #0
-    b.ne Lsample_edge_first_in
+    cbnz w0, Lsample_edge_first_in
     invoke flush_medial
     b Lsample_edge_chunk
 Lsample_edge_first_in:
@@ -315,8 +297,7 @@ Lsample_edge_chunk:
     cmp w0, #1
     b.eq Lsample_edge_fine
     ldr w12, [x28, #TC.sm_state]
-    cmp w12, #0
-    b.eq Lsample_edge_fine
+    cbz w12, Lsample_edge_fine
     ldr w12, [x28, #TC.contact]
     cmp w12, #0
     b.lt Lsample_edge_fine
@@ -331,20 +312,16 @@ Lsample_edge_chunk:
     invoke Lsample_edge_at
     add x16, x28, #TC.sm_from
     ldp q0, q1, [x16]
-    cmp w0, #0
-    b.eq Lsample_edge_uneven
+    cbz w0, Lsample_edge_uneven
     ldr w1, [x28, #TC.contact]
     ldr w13, [x28, #TC.sm_contact]
     cmp w1, w13
     b.ne Lsample_edge_uneven
     ldr w12, [x28, #TC.md_dup]
-    cmp w12, #0
-    b.eq Lsample_edge_stretch
-    add x16, x28, #TC.cx
-    ldr d29, [x16]
+    cbz w12, Lsample_edge_stretch
+    ldr d29, [x28, #TC.cx]
     fcvtns w0, d29
-    add x16, x28, #TC.cy
-    ldr d29, [x16]
+    ldr d29, [x28, #TC.cy]
     fcvtns w1, d29
     invoke near_scan
     b.hs Lsample_edge_reload
@@ -423,10 +400,8 @@ Lsample_edge_fine:
     invoke Lsample_edge_at
     ldr w1, [x28, #TC.sm_state]
     str w0, [x28, #TC.sm_state]
-    cmp w0, #0
-    b.eq Lsample_edge_rejected
-    cmp w1, #0
-    b.ne Lsample_edge_take
+    cbz w0, Lsample_edge_rejected
+    cbnz w1, Lsample_edge_take
     add x16, x28, #TC.cx
     ldp q0, q1, [x16]
     add x16, x28, #TC.sm_best
@@ -452,8 +427,7 @@ Lsample_edge_take:
     stp q0, q1, [x16]
     b Lsample_edge_fine_next
 Lsample_edge_rejected:
-    cmp w1, #0
-    b.eq Lsample_edge_drop
+    cbz w1, Lsample_edge_drop
     add x16, x28, #TC.sm_last
     ldp q0, q1, [x16]
     add x16, x28, #TC.sm_best
@@ -473,66 +447,50 @@ Lsample_edge_fine_next:
     mov w13, #2
     str w13, [x28, #TC.sm_try]
     ldr w12, [x28, #TC.sm_state]
-    cmp w12, #0
-    b.ne Lsample_edge_chunk
+    cbnz w12, Lsample_edge_chunk
     mov w13, #8
     str w13, [x28, #TC.sm_try]
     b Lsample_edge_chunk
 Lsample_edge_at:
     scvtf d0, w0
-    add x16, x28, #TC.sm_step
-    ldr d29, [x16]
+    ldr d29, [x28, #TC.sm_step]
     fmul d0, d0, d29
-    add x16, x28, #TC.sm_lo
-    ldr d29, [x16]
+    ldr d29, [x28, #TC.sm_lo]
     fadd d0, d0, d29
-    add x16, x28, #TC.sm_t
-    str d0, [x16]
+    str d0, [x28, #TC.sm_t]
     b ball
 
 bisect:
-    add x16, x28, #TC.sm_t
-    ldr d2, [x16]
-    add x16, x28, #TC.sm_step
-    ldr d29, [x16]
+    ldr d2, [x28, #TC.sm_t]
+    ldr d29, [x28, #TC.sm_step]
     fsub d4, d2, d29
-    cmp w0, #0
-    b.eq Lbisect_set
+    cbz w0, Lbisect_set
     mov v6.16b, v2.16b
     mov v2.16b, v4.16b
     mov v4.16b, v6.16b
 Lbisect_set:
-    add x16, x28, #TC.sm_in
-    str d4, [x16]
-    add x16, x28, #TC.sm_out
-    str d2, [x16]
+    str d4, [x28, #TC.sm_in]
+    str d2, [x28, #TC.sm_out]
     mov w13, #3
     str w13, [x28, #TC.sm_steps]
 Lbisect_step:
-    add x16, x28, #TC.sm_in
-    ldr d0, [x16]
-    add x16, x28, #TC.sm_out
-    ldr d29, [x16]
+    ldr d0, [x28, #TC.sm_in]
+    ldr d29, [x28, #TC.sm_out]
     fadd d0, d0, d29
     ldr d29, [x24, #half]
     fmul d0, d0, d29
-    add x16, x28, #TC.sm_mid
-    str d0, [x16]
+    str d0, [x28, #TC.sm_mid]
     invoke ball
-    add x16, x28, #TC.sm_mid
-    ldr d0, [x16]
-    cmp w0, #0
-    b.eq Lbisect_outside
-    add x16, x28, #TC.sm_in
-    str d0, [x16]
+    ldr d0, [x28, #TC.sm_mid]
+    cbz w0, Lbisect_outside
+    str d0, [x28, #TC.sm_in]
     add x16, x28, #TC.cx
     ldp q0, q1, [x16]
     add x16, x28, #TC.sm_best
     stp q0, q1, [x16]
     b Lbisect_next
 Lbisect_outside:
-    add x16, x28, #TC.sm_out
-    str d0, [x16]
+    str d0, [x28, #TC.sm_out]
 Lbisect_next:
     ldr w12, [x28, #TC.sm_steps]
     subs w12, w12, #1
@@ -545,8 +503,7 @@ Lbisect_next:
     ret
 
 ball:
-    add x16, x28, #TC.src
-    ldr x4, [x16]
+    ldr x4, [x28, #TC.src]
     ldr x8, [x4]
     ldr x9, [x4, #SET.y]
     area x10, UX
@@ -561,14 +518,10 @@ ball:
     fmadd d8, d0, d4, d8
     ldr q12, [x24, #sign_both]
     eor v10.16b, v4.16b, v12.16b
-    add x16, x28, #TC.px
-    str d6, [x16]
-    add x16, x28, #TC.py
-    str d8, [x16]
-    add x16, x28, #TC.nx
-    str d10, [x16]
-    add x16, x28, #TC.ny
-    str d2, [x16]
+    str d6, [x28, #TC.px]
+    str d8, [x28, #TC.py]
+    str d10, [x28, #TC.nx]
+    str d2, [x28, #TC.ny]
     fcvtns w0, d6
     fcvtns w1, d8
     address x16, x28, SCRATCH+128
@@ -581,8 +534,7 @@ ball:
     mov v25.16b, v24.16b
     dup v26.4s, v26.s[0]
     mov v27.16b, v26.16b
-    add x16, x28, #TC.md_rmax
-    ldr d12, [x16]
+    ldr d12, [x28, #TC.md_rmax]
     fcvt s28, d12
     dup v28.4s, v28.s[0]
     mov v29.16b, v28.16b
@@ -667,8 +619,7 @@ Lball_scan:
     eor w0, w0, w13
     mov w13, #255
     and w0, w0, w13
-    cmp w0, #0
-    b.eq Lball_scan_next
+    cbz w0, Lball_scan_next
 Lball_block:
     rbit w2, w0
     clz w2, w2
@@ -801,8 +752,7 @@ Lball_half:
     orr v14.16b, v14.16b, v15.16b
     umaxv b14, v14.16b
     umov w12, v14.b[0]
-    cmp w12, #0
-    b.eq Lball_next
+    cbz w12, Lball_next
     bif v12.16b, v6.16b, v0.16b
     bif v13.16b, v7.16b, v1.16b
     mov v14.16b, v13.16b
@@ -844,8 +794,7 @@ Lball_half:
     fmov s20, w12
     tbl v4.8b, {v4.16b, v5.16b}, v20.8b
     fmov w9, s4
-    cmp w9, #0
-    b.eq Lball_edge
+    cbz w9, Lball_edge
     fmov w12, s0
     lsl w12, w12, #2
     mov w13, #0x01010101
@@ -863,17 +812,14 @@ Lball_edge:
     add w8, w8, w2
 Lball_contact:
     str w8, [x28, #TC.contact]
-    add x16, x28, #TC.src
-    ldr x8, [x16]
+    ldr x8, [x28, #TC.src]
     ldr x9, [x8, #SET.y]
     ldr x8, [x8]
 Lball_next:
     add w2, w2, #8
     lsr w4, w4, #8
-    cmp w4, #0
-    b.ne Lball_half
-    cmp w0, #0
-    b.ne Lball_block
+    cbnz w4, Lball_half
+    cbnz w0, Lball_block
 Lball_scan_next:
     add w1, w1, #8
     ldr w13, [x28, #TC.nblocks]
@@ -881,8 +827,7 @@ Lball_scan_next:
     b.lo Lball_scan
     mov w0, #0
     fcvt d28, s28
-    add x16, x28, #TC.md_rmax
-    ldr d6, [x16]
+    ldr d6, [x28, #TC.md_rmax]
     ldr d20, [x24, #one]
     fsub d6, d6, d20
     fcmp d28, d6
@@ -892,34 +837,23 @@ Lball_scan_next:
     fcmp s30, s20
     b.gt Lball_no
     fadd d6, d28, d28
-    add x16, x28, #TC.md_deduct
-    ldr d20, [x16]
+    ldr d20, [x28, #TC.md_deduct]
     fsub d0, d6, d20
-    add x16, x28, #TC.md_min
-    ldr d20, [x16]
+    ldr d20, [x28, #TC.md_min]
     fcmp d0, d20
     b.lt Lball_no
-    add x16, x28, #TC.r
-    str d0, [x16]
-    add x16, x28, #TC.span
-    str d6, [x16]
-    add x16, x28, #TC.px
-    ldr d2, [x16]
-    add x16, x28, #TC.py
-    ldr d4, [x16]
-    add x16, x28, #TC.nx
-    ldr d20, [x16]
+    str d0, [x28, #TC.r]
+    str d6, [x28, #TC.span]
+    ldr d2, [x28, #TC.px]
+    ldr d4, [x28, #TC.py]
+    ldr d20, [x28, #TC.nx]
     fmadd d2, d28, d20, d2
-    add x16, x28, #TC.ny
-    ldr d20, [x16]
+    ldr d20, [x28, #TC.ny]
     fmadd d4, d28, d20, d4
-    add x16, x28, #TC.cx
-    str d2, [x16]
-    add x16, x28, #TC.cy
-    str d4, [x16]
+    str d2, [x28, #TC.cx]
+    str d4, [x28, #TC.cy]
     add w0, w0, #1
-    add x16, x28, #TC.md_tie
-    ldr d20, [x16]
+    ldr d20, [x28, #TC.md_tie]
     fcmp d28, d20
     b.gt near_core
 Lball_no:
@@ -928,8 +862,7 @@ Lball_no:
 near_core:
     address x19, x28, RAW_BLOCKS
     ldr w12, [x28, #TC.nblocks_core]
-    cmp w12, #0
-    b.ne Lnear_core_ready
+    cbnz w12, Lnear_core_ready
     str x21, [sp, #-16]!
     str x22, [sp, #-16]!
     str x20, [sp, #-16]!
@@ -953,11 +886,9 @@ Lnear_core_ready:
     add x16, x28, #TC.cy
     ld1r {v26.2d}, [x16]
     mov v27.16b, v26.16b
-    add x16, x28, #TC.cx
-    ldr d12, [x16]
+    ldr d12, [x28, #TC.cx]
     fcvtns w0, d12
-    add x16, x28, #TC.cy
-    ldr d12, [x16]
+    ldr d12, [x28, #TC.cy]
     fcvtns w1, d12
     ldr d12, [x24, #tie_near]
     fcvtns w2, d12
@@ -1025,8 +956,7 @@ Lnear_core_scan:
     eor w0, w0, w13
     mov w13, #255
     and w0, w0, w13
-    cmp w0, #0
-    b.eq Lnear_core_scan_next
+    cbz w0, Lnear_core_scan_next
 Lnear_core_block:
     rbit w2, w0
     clz w2, w2
@@ -1105,10 +1035,8 @@ Lnear_core_half:
     b.ne Lnear_core_touching
     add w2, w2, #4
     lsr w5, w5, #4
-    cmp w5, #0
-    b.ne Lnear_core_half
-    cmp w0, #0
-    b.ne Lnear_core_block
+    cbnz w5, Lnear_core_half
+    cbnz w0, Lnear_core_block
 Lnear_core_scan_next:
     add w1, w1, #8
     ldr w13, [x28, #TC.nblocks_core]
@@ -1121,8 +1049,7 @@ Lnear_core_touching:
     ret
 
 near_scan:
-    add x16, x28, #TC.span
-    ldr d0, [x16]
+    ldr d0, [x28, #TC.span]
     ldr d29, [x24, #medial_near]
     fmul d0, d0, d29
     ldr d29, [x24, #medial_reach]
@@ -1168,13 +1095,11 @@ Lnear_scan_near:
     fcmgt v10.4s, v0.4s, v6.4s
     fcmgt v11.4s, v1.4s, v7.4s
     add x16, x4, x2, lsl #2
-    add x16, x16, #32
-    ldp q20, q21, [x16]
+    ldp q20, q21, [x16, #32]
     sub v8.4s, v2.4s, v20.4s
     sub v9.4s, v3.4s, v21.4s
     add x16, x5, x2, lsl #2
-    add x16, x16, #32
-    ldp q20, q21, [x16]
+    ldp q20, q21, [x16, #32]
     sub v14.4s, v4.4s, v20.4s
     sub v15.4s, v5.4s, v21.4s
     scvtf v8.4s, v8.4s
@@ -1206,8 +1131,7 @@ Lnear_scan_near:
     orr v20.16b, v14.16b, v15.16b
     umaxv b20, v20.16b
     umov w12, v20.b[0]
-    cmp w12, #0
-    b.ne Lnear_scan_hit
+    cbnz w12, Lnear_scan_hit
     add w2, w2, #16
     b Lnear_scan_near
 Lnear_scan_clear:
@@ -1220,25 +1144,19 @@ Lnear_scan_hit:
 
 push_medial:
     str wzr, [x28, #TC.md_dup]
-    add x16, x28, #TC.cx
-    ldr d29, [x16]
+    ldr d29, [x28, #TC.cx]
     fcvtns w0, d29
-    add x16, x28, #TC.cy
-    ldr d29, [x16]
+    ldr d29, [x28, #TC.cy]
     fcvtns w1, d29
     ldr w2, [x28, #TC.nmed]
     ldr w13, [x28, #TC.med_start]
     cmp w2, w13
     b.eq Lpush_medial_fresh
-    add x16, x28, #TC.cx
-    ldr d2, [x16]
-    add x16, x28, #TC.cy
-    ldr d4, [x16]
-    add x16, x28, #TC.md_lastx
-    ldr d29, [x16]
+    ldr d2, [x28, #TC.cx]
+    ldr d4, [x28, #TC.cy]
+    ldr d29, [x28, #TC.md_lastx]
     fsub d2, d2, d29
-    add x16, x28, #TC.md_lasty
-    ldr d29, [x16]
+    ldr d29, [x28, #TC.md_lasty]
     fsub d4, d4, d29
     fmul d2, d2, d2
     fmadd d2, d4, d4, d2
@@ -1290,13 +1208,11 @@ Lpush_medial_append:
     ldr w2, [x28, #TC.nmed]
     str w0, [x4, x2, lsl #2]
     str w1, [x5, x2, lsl #2]
-    add x16, x28, #TC.r
-    ldr d6, [x16]
+    ldr d6, [x28, #TC.r]
     ldr d29, [x24, #per_unit]
     fmul d6, d6, d29
     ldr w12, [x28, #TC.med_role]
-    cmp w12, #0
-    b.eq Lpush_medial_thin
+    cbz w12, Lpush_medial_thin
     ldr d29, [x25, #cap_loss]
     fadd d6, d6, d29
     ldr d29, [x24, #gap_width]
@@ -1315,14 +1231,10 @@ Lpush_medial_width:
     movk w13, #0x1f, lsl #16
     cmp w2, w13
     b.hi too_complex
-    add x16, x28, #TC.cx
-    ldr d2, [x16]
-    add x16, x28, #TC.md_lastx
-    str d2, [x16]
-    add x16, x28, #TC.cy
-    ldr d2, [x16]
-    add x16, x28, #TC.md_lasty
-    str d2, [x16]
+    ldr d2, [x28, #TC.cx]
+    str d2, [x28, #TC.md_lastx]
+    ldr d2, [x28, #TC.cy]
+    str d2, [x28, #TC.md_lasty]
 Lpush_medial_skip:
     ret
 Lpush_medial_duplicate:

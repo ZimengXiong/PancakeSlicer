@@ -32,15 +32,13 @@ plan_raster:
     add w0, w0, #63
     mov w13, #-64
     and w0, w0, w13
-    add x16, x25, #raster_size
-    str x0, [x16]
+    str x0, [x25, #raster_size]
     ldr w1, [x25, #nlayers]
     add w1, w1, #16
     mul x1, x1, x0
     lsl x4, x1, #1
     ldr w12, [x25, #supports]
-    cmp w12, #0
-    b.eq Lplan_raster_alloc
+    cbz w12, Lplan_raster_alloc
     add x4, x4, x1
     add x4, x4, x0
     mov x13, #8192
@@ -48,25 +46,19 @@ plan_raster:
 Lplan_raster_alloc:
     mov x19, x1
     invoke map_pages
-    add x16, x25, #raster_size
-    ldr x2, [x16]
+    ldr x2, [x25, #raster_size]
     add x0, x0, x2, lsl #3
-    add x16, x25, #model_grid
-    str x0, [x16]
+    str x0, [x25, #model_grid]
     add x0, x0, x19
-    add x16, x25, #need_grid
-    str x0, [x16]
+    str x0, [x25, #need_grid]
     add x0, x0, x19
-    add x16, x25, #support_grid
-    str x0, [x16]
+    str x0, [x25, #support_grid]
     add x0, x0, x19
     address x0, x0, 4096
-    add x16, x25, #raster_size
-    ldr x1, [x16]
+    ldr x1, [x25, #raster_size]
     lsl x1, x1, #3
     sub x0, x0, x1
-    add x16, x25, #low_grid
-    str x0, [x16]
+    str x0, [x25, #low_grid]
     ldr w0, [x25, #height_um]
     lsr w0, w0, #1
     add w0, w0, #200
@@ -80,8 +72,7 @@ Lplan_raster_alloc:
 
 rasterize:
     ldr w12, [x25, #shell_only]
-    cmp w12, #0
-    b.eq Lrasterize_solid
+    cbz w12, Lrasterize_solid
     invoke inner_walls
     str wzr, [x28, #TC.nlines]
     b Lrasterize_grid
@@ -90,12 +81,10 @@ Lrasterize_solid:
     mov w0, #4
     invoke hatch
 Lrasterize_grid:
-    add x16, x25, #raster_size
-    ldr x5, [x16]
+    ldr x5, [x25, #raster_size]
     ldr w0, [x28, #TC.layer]
     mul x5, x5, x0
-    add x16, x25, #model_grid
-    ldr x13, [x16]
+    ldr x13, [x25, #model_grid]
     add x5, x5, x13
     ldr w23, [x25, #raster_stride]
     area x21, CROSS_SORT
@@ -103,8 +92,7 @@ Lrasterize_grid:
     mov w19, #0
     add x16, x24, #cell_inv
     ld1r {v12.2d}, [x16]
-    add x16, x25, #raster_x
-    ldr d14, [x16]
+    ldr d14, [x25, #raster_x]
 Lrasterize_row:
     ldr w13, [x28, #TC.nlines]
     cmp w19, w13
@@ -256,10 +244,68 @@ Lrasterize_skip:
 Lrasterize_done:
     ret
 
+.macro merge_row ptr
+    ldp q16, q17, [\ptr]
+    ldur q18, [\ptr, #-8]
+    ldur q19, [\ptr, #24]
+    orr v0.16b, v0.16b, v16.16b
+    orr v1.16b, v1.16b, v17.16b
+    orr v2.16b, v2.16b, v18.16b
+    orr v3.16b, v3.16b, v19.16b
+.endm
+
+.macro expand_bits n
+    ushr v16.2d, v2.2d, #(64-\n)
+    ushr v17.2d, v4.2d, #(64-\n)
+    shl v18.2d, v4.2d, #(64-\n)
+    shl v19.2d, v3.2d, #(64-\n)
+    sli v16.2d, v0.2d, #\n
+    sli v17.2d, v1.2d, #\n
+    sri v18.2d, v0.2d, #\n
+    sri v19.2d, v1.2d, #\n
+    orr v16.16b, v16.16b, v18.16b
+    orr v17.16b, v17.16b, v19.16b
+    orr v20.16b, v20.16b, v16.16b
+    orr v21.16b, v21.16b, v17.16b
+.endm
+
+dilate_three:
+    mov w13, #3
+    b Ldilate
+dilate_two:
+    mov w13, #2
+    b Ldilate
+dilate_one:
+    mov w13, #1
+Ldilate:
+    ldp q0, q1, [x0]
+    ldur q2, [x0, #-8]
+    ldur q3, [x0, #24]
+    mov x1, x0
+    mov w14, w13
+Lmerge_rows:
+    add x0, x0, x23
+    sub x1, x1, x23
+    merge_row x0
+    merge_row x1
+    subs w14, w14, #1
+    b.ne Lmerge_rows
+    ext v4.16b, v0.16b, v1.16b, #8
+    mov v20.16b, v0.16b
+    mov v21.16b, v1.16b
+    expand_bits 1
+    cmp w13, #2
+    b.lo Ldilated
+    expand_bits 2
+    b.eq Ldilated
+    expand_bits 3
+Ldilated:
+    ret
+
 phase_need:
+    mov x15, x30
     ldr w23, [x25, #raster_stride]
-    add x16, x25, #raster_size
-    ldr x22, [x16]
+    ldr x22, [x25, #raster_size]
 Lphase_need_claim:
     mov w0, #1
     add x16, x25, #next_need
@@ -269,10 +315,8 @@ Lphase_need_claim:
     cmp w0, w13
     b.hs Lphase_need_done
     mul x0, x0, x22
-    add x16, x25, #model_grid
-    ldr x4, [x16]
-    add x16, x25, #need_grid
-    ldr x5, [x16]
+    ldr x4, [x25, #model_grid]
+    ldr x5, [x25, #need_grid]
     add x4, x4, x0
     add x5, x5, x0
     sub x4, x4, x22
@@ -284,55 +328,8 @@ Lphase_need_claim:
     mov x2, x4
     sub x2, x2, x21
 Lphase_need_fine:
-    ldp q0, q1, [x2]
-    sub x16, x2, #8
-    ldp q2, q3, [x16]
-    add x16, x2, #8
-    ldp q4, q5, [x16]
     mov x0, x2
-    mov x1, x2
-    add x0, x0, x23
-    sub x1, x1, x23
-    ldp q28, q29, [x0]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    ldp q28, q29, [x1]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    mov v20.16b, v0.16b
-    mov v21.16b, v1.16b
-    shl v22.2d, v0.2d, #1
-    shl v23.2d, v1.2d, #1
-    ushr v24.2d, v2.2d, #63
-    ushr v25.2d, v3.2d, #63
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
-    ushr v22.2d, v0.2d, #1
-    ushr v23.2d, v1.2d, #1
-    shl v24.2d, v4.2d, #63
-    shl v25.2d, v5.2d, #63
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
+    bl dilate_one
     ldp q28, q29, [x4]
     orr v20.16b, v20.16b, v28.16b
     orr v21.16b, v21.16b, v29.16b
@@ -342,146 +339,12 @@ Lphase_need_pitch:
     ldr w12, [x25, #height_um]
     cmp w12, #300
     b.lo Lphase_need_standard
-    ldp q0, q1, [x4]
-    sub x16, x4, #8
-    ldp q2, q3, [x16]
-    add x16, x4, #8
-    ldp q4, q5, [x16]
     mov x0, x4
-    mov x1, x4
-    add x0, x0, x23
-    sub x1, x1, x23
-    ldp q28, q29, [x0]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    ldp q28, q29, [x1]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    add x0, x0, x23
-    sub x1, x1, x23
-    ldp q28, q29, [x0]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    ldp q28, q29, [x1]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    mov v20.16b, v0.16b
-    mov v21.16b, v1.16b
-    shl v22.2d, v0.2d, #1
-    shl v23.2d, v1.2d, #1
-    ushr v24.2d, v2.2d, #63
-    ushr v25.2d, v3.2d, #63
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
-    ushr v22.2d, v0.2d, #1
-    ushr v23.2d, v1.2d, #1
-    shl v24.2d, v4.2d, #63
-    shl v25.2d, v5.2d, #63
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
-    shl v22.2d, v0.2d, #2
-    shl v23.2d, v1.2d, #2
-    ushr v24.2d, v2.2d, #62
-    ushr v25.2d, v3.2d, #62
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
-    ushr v22.2d, v0.2d, #2
-    ushr v23.2d, v1.2d, #2
-    shl v24.2d, v4.2d, #62
-    shl v25.2d, v5.2d, #62
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
+    bl dilate_two
     b Lphase_need_write
 Lphase_need_standard:
-    ldp q0, q1, [x4]
-    sub x16, x4, #8
-    ldp q2, q3, [x16]
-    add x16, x4, #8
-    ldp q4, q5, [x16]
     mov x0, x4
-    mov x1, x4
-    add x0, x0, x23
-    sub x1, x1, x23
-    ldp q28, q29, [x0]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    ldp q28, q29, [x1]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    mov v20.16b, v0.16b
-    mov v21.16b, v1.16b
-    shl v22.2d, v0.2d, #1
-    shl v23.2d, v1.2d, #1
-    ushr v24.2d, v2.2d, #63
-    ushr v25.2d, v3.2d, #63
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
-    ushr v22.2d, v0.2d, #1
-    ushr v23.2d, v1.2d, #1
-    shl v24.2d, v4.2d, #63
-    shl v25.2d, v5.2d, #63
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
+    bl dilate_one
 Lphase_need_write:
     add x16, x4, x22
     ldp q28, q29, [x16]
@@ -493,16 +356,15 @@ Lphase_need_write:
     add x19, x19, #32
     cmp x19, x22
     b.hs Lphase_need_claim
-    cmp x21, #0
-    b.ne Lphase_need_fine
+    cbnz x21, Lphase_need_fine
     b Lphase_need_pitch
 Lphase_need_done:
-    ret
+    ret x15
 
 phase_columns:
+    mov x15, x30
     ldr w23, [x25, #raster_stride]
-    add x16, x25, #raster_size
-    ldr x22, [x16]
+    ldr x22, [x25, #raster_size]
     ldr w21, [x25, #gap_steps]
     mul x21, x21, x22
 Lphase_columns_claim:
@@ -516,150 +378,20 @@ Lphase_columns_claim:
     mov x0, x20
     mul x0, x0, x22
     add x0, x0, x19
-    add x16, x25, #model_grid
-    ldr x4, [x16]
+    ldr x4, [x25, #model_grid]
     add x4, x4, x0
-    add x16, x25, #need_grid
-    ldr x5, [x16]
+    ldr x5, [x25, #need_grid]
     add x5, x5, x0
     add x5, x5, x21
-    add x16, x25, #support_grid
-    ldr x2, [x16]
+    ldr x2, [x25, #support_grid]
     add x2, x2, x0
     movi v10.2d, #0
     movi v11.2d, #0
 Lphase_columns_down:
     sub x4, x4, x22
     sub x2, x2, x22
-    ldp q0, q1, [x5]
-    sub x16, x5, #8
-    ldp q2, q3, [x16]
-    add x16, x5, #8
-    ldp q4, q5, [x16]
     mov x0, x5
-    mov x1, x5
-    add x0, x0, x23
-    sub x1, x1, x23
-    ldp q28, q29, [x0]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    ldp q28, q29, [x1]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    add x0, x0, x23
-    sub x1, x1, x23
-    ldp q28, q29, [x0]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    ldp q28, q29, [x1]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    add x0, x0, x23
-    sub x1, x1, x23
-    ldp q28, q29, [x0]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    ldp q28, q29, [x1]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    mov v20.16b, v0.16b
-    mov v21.16b, v1.16b
-    shl v22.2d, v0.2d, #1
-    shl v23.2d, v1.2d, #1
-    ushr v24.2d, v2.2d, #63
-    ushr v25.2d, v3.2d, #63
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
-    ushr v22.2d, v0.2d, #1
-    ushr v23.2d, v1.2d, #1
-    shl v24.2d, v4.2d, #63
-    shl v25.2d, v5.2d, #63
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
-    shl v22.2d, v0.2d, #2
-    shl v23.2d, v1.2d, #2
-    ushr v24.2d, v2.2d, #62
-    ushr v25.2d, v3.2d, #62
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
-    ushr v22.2d, v0.2d, #2
-    ushr v23.2d, v1.2d, #2
-    shl v24.2d, v4.2d, #62
-    shl v25.2d, v5.2d, #62
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
-    shl v22.2d, v0.2d, #3
-    shl v23.2d, v1.2d, #3
-    ushr v24.2d, v2.2d, #61
-    ushr v25.2d, v3.2d, #61
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
-    ushr v22.2d, v0.2d, #3
-    ushr v23.2d, v1.2d, #3
-    shl v24.2d, v4.2d, #61
-    shl v25.2d, v5.2d, #61
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
+    bl dilate_three
     mov v12.16b, v20.16b
     mov v13.16b, v21.16b
     orr v10.16b, v10.16b, v20.16b
@@ -668,137 +400,9 @@ Lphase_columns_down:
     orr v28.16b, v10.16b, v11.16b
     umaxv b28, v28.16b
     umov w12, v28.b[0]
-    cmp w12, #0
-    b.eq Lphase_columns_next
-    ldp q0, q1, [x4]
-    sub x16, x4, #8
-    ldp q2, q3, [x16]
-    add x16, x4, #8
-    ldp q4, q5, [x16]
+    cbz w12, Lphase_columns_next
     mov x0, x4
-    mov x1, x4
-    add x0, x0, x23
-    sub x1, x1, x23
-    ldp q28, q29, [x0]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    ldp q28, q29, [x1]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    add x0, x0, x23
-    sub x1, x1, x23
-    ldp q28, q29, [x0]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    ldp q28, q29, [x1]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    add x0, x0, x23
-    sub x1, x1, x23
-    ldp q28, q29, [x0]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    ldp q28, q29, [x1]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    mov v20.16b, v0.16b
-    mov v21.16b, v1.16b
-    shl v22.2d, v0.2d, #1
-    shl v23.2d, v1.2d, #1
-    ushr v24.2d, v2.2d, #63
-    ushr v25.2d, v3.2d, #63
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
-    ushr v22.2d, v0.2d, #1
-    ushr v23.2d, v1.2d, #1
-    shl v24.2d, v4.2d, #63
-    shl v25.2d, v5.2d, #63
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
-    shl v22.2d, v0.2d, #2
-    shl v23.2d, v1.2d, #2
-    ushr v24.2d, v2.2d, #62
-    ushr v25.2d, v3.2d, #62
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
-    ushr v22.2d, v0.2d, #2
-    ushr v23.2d, v1.2d, #2
-    shl v24.2d, v4.2d, #62
-    shl v25.2d, v5.2d, #62
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
-    shl v22.2d, v0.2d, #3
-    shl v23.2d, v1.2d, #3
-    ushr v24.2d, v2.2d, #61
-    ushr v25.2d, v3.2d, #61
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
-    ushr v22.2d, v0.2d, #3
-    ushr v23.2d, v1.2d, #3
-    shl v24.2d, v4.2d, #61
-    shl v25.2d, v5.2d, #61
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
+    bl dilate_three
     bic v10.16b, v10.16b, v20.16b
     bic v11.16b, v11.16b, v21.16b
     mov x8, x4
@@ -807,284 +411,23 @@ Lphase_columns_down:
 Lphase_columns_gap:
     add x8, x8, x22
     sub x9, x9, x22
-    ldp q0, q1, [x8]
-    sub x16, x8, #8
-    ldp q2, q3, [x16]
-    add x16, x8, #8
-    ldp q4, q5, [x16]
     mov x0, x8
-    mov x1, x8
-    add x0, x0, x23
-    sub x1, x1, x23
-    ldp q28, q29, [x0]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    ldp q28, q29, [x1]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    add x0, x0, x23
-    sub x1, x1, x23
-    ldp q28, q29, [x0]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    ldp q28, q29, [x1]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    mov v20.16b, v0.16b
-    mov v21.16b, v1.16b
-    shl v22.2d, v0.2d, #1
-    shl v23.2d, v1.2d, #1
-    ushr v24.2d, v2.2d, #63
-    ushr v25.2d, v3.2d, #63
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
-    ushr v22.2d, v0.2d, #1
-    ushr v23.2d, v1.2d, #1
-    shl v24.2d, v4.2d, #63
-    shl v25.2d, v5.2d, #63
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
-    shl v22.2d, v0.2d, #2
-    shl v23.2d, v1.2d, #2
-    ushr v24.2d, v2.2d, #62
-    ushr v25.2d, v3.2d, #62
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
-    ushr v22.2d, v0.2d, #2
-    ushr v23.2d, v1.2d, #2
-    shl v24.2d, v4.2d, #62
-    shl v25.2d, v5.2d, #62
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
+    bl dilate_two
     bic v10.16b, v10.16b, v20.16b
     bic v11.16b, v11.16b, v21.16b
     ldr w12, [x25, #gap_steps]
     cmp w12, #1
     b.ne Lphase_columns_fullgap
-    ldp q0, q1, [x9]
-    sub x16, x9, #8
-    ldp q2, q3, [x16]
-    add x16, x9, #8
-    ldp q4, q5, [x16]
     mov x0, x9
-    mov x1, x9
-    add x0, x0, x23
-    sub x1, x1, x23
-    ldp q28, q29, [x0]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    ldp q28, q29, [x1]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    add x0, x0, x23
-    sub x1, x1, x23
-    ldp q28, q29, [x0]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    ldp q28, q29, [x1]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    mov v20.16b, v0.16b
-    mov v21.16b, v1.16b
-    shl v22.2d, v0.2d, #1
-    shl v23.2d, v1.2d, #1
-    ushr v24.2d, v2.2d, #63
-    ushr v25.2d, v3.2d, #63
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
-    ushr v22.2d, v0.2d, #1
-    ushr v23.2d, v1.2d, #1
-    shl v24.2d, v4.2d, #63
-    shl v25.2d, v5.2d, #63
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
-    shl v22.2d, v0.2d, #2
-    shl v23.2d, v1.2d, #2
-    ushr v24.2d, v2.2d, #62
-    ushr v25.2d, v3.2d, #62
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
-    ushr v22.2d, v0.2d, #2
-    ushr v23.2d, v1.2d, #2
-    shl v24.2d, v4.2d, #62
-    shl v25.2d, v5.2d, #62
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
+    bl dilate_two
     bic v20.16b, v20.16b, v12.16b
     bic v21.16b, v21.16b, v13.16b
     bic v10.16b, v10.16b, v20.16b
     bic v11.16b, v11.16b, v21.16b
     b Lphase_columns_tight
 Lphase_columns_fullgap:
-    ldp q0, q1, [x9]
-    sub x16, x9, #8
-    ldp q2, q3, [x16]
-    add x16, x9, #8
-    ldp q4, q5, [x16]
     mov x0, x9
-    mov x1, x9
-    add x0, x0, x23
-    sub x1, x1, x23
-    ldp q28, q29, [x0]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    ldp q28, q29, [x1]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    add x0, x0, x23
-    sub x1, x1, x23
-    ldp q28, q29, [x0]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    ldp q28, q29, [x1]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    mov v20.16b, v0.16b
-    mov v21.16b, v1.16b
-    shl v22.2d, v0.2d, #1
-    shl v23.2d, v1.2d, #1
-    ushr v24.2d, v2.2d, #63
-    ushr v25.2d, v3.2d, #63
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
-    ushr v22.2d, v0.2d, #1
-    ushr v23.2d, v1.2d, #1
-    shl v24.2d, v4.2d, #63
-    shl v25.2d, v5.2d, #63
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
-    shl v22.2d, v0.2d, #2
-    shl v23.2d, v1.2d, #2
-    ushr v24.2d, v2.2d, #62
-    ushr v25.2d, v3.2d, #62
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
-    ushr v22.2d, v0.2d, #2
-    ushr v23.2d, v1.2d, #2
-    shl v24.2d, v4.2d, #62
-    shl v25.2d, v5.2d, #62
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
+    bl dilate_two
     bic v10.16b, v10.16b, v20.16b
     bic v11.16b, v11.16b, v21.16b
 Lphase_columns_tight:
@@ -1094,254 +437,35 @@ Lphase_columns_tight:
 Lphase_columns_next:
     subs w20, w20, #1
     b.ne Lphase_columns_down
-    add x16, x25, #need_grid
-    ldr x5, [x16]
+    ldr x5, [x25, #need_grid]
     add x5, x5, x19
     add x5, x5, x22
-    ldp q0, q1, [x5]
-    sub x16, x5, #8
-    ldp q2, q3, [x16]
-    add x16, x5, #8
-    ldp q4, q5, [x16]
     mov x0, x5
-    mov x1, x5
-    add x0, x0, x23
-    sub x1, x1, x23
-    ldp q28, q29, [x0]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    ldp q28, q29, [x1]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    add x0, x0, x23
-    sub x1, x1, x23
-    ldp q28, q29, [x0]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    ldp q28, q29, [x1]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    mov v20.16b, v0.16b
-    mov v21.16b, v1.16b
-    shl v22.2d, v0.2d, #1
-    shl v23.2d, v1.2d, #1
-    ushr v24.2d, v2.2d, #63
-    ushr v25.2d, v3.2d, #63
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
-    ushr v22.2d, v0.2d, #1
-    ushr v23.2d, v1.2d, #1
-    shl v24.2d, v4.2d, #63
-    shl v25.2d, v5.2d, #63
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
-    shl v22.2d, v0.2d, #2
-    shl v23.2d, v1.2d, #2
-    ushr v24.2d, v2.2d, #62
-    ushr v25.2d, v3.2d, #62
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
-    ushr v22.2d, v0.2d, #2
-    ushr v23.2d, v1.2d, #2
-    shl v24.2d, v4.2d, #62
-    shl v25.2d, v5.2d, #62
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
+    bl dilate_two
     mov v8.16b, v20.16b
     mov v9.16b, v21.16b
-    ldp q0, q1, [x4]
-    sub x16, x4, #8
-    ldp q2, q3, [x16]
-    add x16, x4, #8
-    ldp q4, q5, [x16]
     mov x0, x4
-    mov x1, x4
-    add x0, x0, x23
-    sub x1, x1, x23
-    ldp q28, q29, [x0]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    ldp q28, q29, [x1]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    add x0, x0, x23
-    sub x1, x1, x23
-    ldp q28, q29, [x0]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    ldp q28, q29, [x1]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    add x0, x0, x23
-    sub x1, x1, x23
-    ldp q28, q29, [x0]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    ldp q28, q29, [x1]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    mov v20.16b, v0.16b
-    mov v21.16b, v1.16b
-    shl v22.2d, v0.2d, #1
-    shl v23.2d, v1.2d, #1
-    ushr v24.2d, v2.2d, #63
-    ushr v25.2d, v3.2d, #63
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
-    ushr v22.2d, v0.2d, #1
-    ushr v23.2d, v1.2d, #1
-    shl v24.2d, v4.2d, #63
-    shl v25.2d, v5.2d, #63
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
-    shl v22.2d, v0.2d, #2
-    shl v23.2d, v1.2d, #2
-    ushr v24.2d, v2.2d, #62
-    ushr v25.2d, v3.2d, #62
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
-    ushr v22.2d, v0.2d, #2
-    ushr v23.2d, v1.2d, #2
-    shl v24.2d, v4.2d, #62
-    shl v25.2d, v5.2d, #62
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
-    shl v22.2d, v0.2d, #3
-    shl v23.2d, v1.2d, #3
-    ushr v24.2d, v2.2d, #61
-    ushr v25.2d, v3.2d, #61
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
-    ushr v22.2d, v0.2d, #3
-    ushr v23.2d, v1.2d, #3
-    shl v24.2d, v4.2d, #61
-    shl v25.2d, v5.2d, #61
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
+    bl dilate_three
     bic v8.16b, v8.16b, v20.16b
     bic v9.16b, v9.16b, v21.16b
     bic v10.16b, v10.16b, v8.16b
     bic v11.16b, v11.16b, v9.16b
     stp q10, q11, [x2]
-    add x16, x25, #low_grid
-    ldr x0, [x16]
+    ldr x0, [x25, #low_grid]
     add x16, x0, x19
     stp q8, q9, [x16]
     b Lphase_columns_claim
 Lphase_columns_done:
-    ret
+    ret x15
 
 ground_columns:
+    mov x15, x30
     ldr w12, [x25, #supports]
-    cmp w12, #0
-    b.eq Lground_columns_done
+    cbz w12, Lground_columns_done
     ldr w23, [x25, #raster_stride]
-    add x16, x25, #raster_size
-    ldr x22, [x16]
-    add x16, x25, #support_grid
-    ldr x4, [x16]
-    add x16, x25, #model_grid
-    ldr x5, [x16]
+    ldr x22, [x25, #raster_size]
+    ldr x4, [x25, #support_grid]
+    ldr x5, [x25, #model_grid]
     ldr w0, [x25, #gap_steps]
     mul x0, x0, x22
     sub x5, x5, x0
@@ -1356,108 +480,13 @@ Lground_columns_up:
     orr v28.16b, v10.16b, v11.16b
     umaxv b28, v28.16b
     umov w12, v28.b[0]
-    cmp w12, #0
-    b.eq Lground_columns_next
-    ldp q0, q1, [x4]
-    sub x16, x4, #8
-    ldp q2, q3, [x16]
-    add x16, x4, #8
-    ldp q4, q5, [x16]
+    cbz w12, Lground_columns_next
     mov x0, x4
-    mov x1, x4
-    add x0, x0, x23
-    sub x1, x1, x23
-    ldp q28, q29, [x0]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    ldp q28, q29, [x1]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    mov v20.16b, v0.16b
-    mov v21.16b, v1.16b
-    shl v22.2d, v0.2d, #1
-    shl v23.2d, v1.2d, #1
-    ushr v24.2d, v2.2d, #63
-    ushr v25.2d, v3.2d, #63
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
-    ushr v22.2d, v0.2d, #1
-    ushr v23.2d, v1.2d, #1
-    shl v24.2d, v4.2d, #63
-    shl v25.2d, v5.2d, #63
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
+    bl dilate_one
     mov v12.16b, v20.16b
     mov v13.16b, v21.16b
-    ldp q0, q1, [x5]
-    sub x16, x5, #8
-    ldp q2, q3, [x16]
-    add x16, x5, #8
-    ldp q4, q5, [x16]
     mov x0, x5
-    mov x1, x5
-    add x0, x0, x23
-    sub x1, x1, x23
-    ldp q28, q29, [x0]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x0, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    ldp q28, q29, [x1]
-    orr v0.16b, v0.16b, v28.16b
-    orr v1.16b, v1.16b, v29.16b
-    sub x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v2.16b, v2.16b, v28.16b
-    orr v3.16b, v3.16b, v29.16b
-    add x16, x1, #8
-    ldp q28, q29, [x16]
-    orr v4.16b, v4.16b, v28.16b
-    orr v5.16b, v5.16b, v29.16b
-    mov v20.16b, v0.16b
-    mov v21.16b, v1.16b
-    shl v22.2d, v0.2d, #1
-    shl v23.2d, v1.2d, #1
-    ushr v24.2d, v2.2d, #63
-    ushr v25.2d, v3.2d, #63
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
-    ushr v22.2d, v0.2d, #1
-    ushr v23.2d, v1.2d, #1
-    shl v24.2d, v4.2d, #63
-    shl v25.2d, v5.2d, #63
-    orr v20.16b, v20.16b, v22.16b
-    orr v21.16b, v21.16b, v23.16b
-    orr v20.16b, v20.16b, v24.16b
-    orr v21.16b, v21.16b, v25.16b
+    bl dilate_one
     orr v20.16b, v20.16b, v12.16b
     orr v21.16b, v21.16b, v13.16b
     ldr w0, [x25, #gap_steps]
@@ -1478,28 +507,23 @@ Lground_columns_next:
     subs w20, w20, #1
     b.ne Lground_columns_layer
 Lground_columns_done:
-    ret
+    ret x15
 
 support_paths:
     ldr w12, [x25, #supports]
-    cmp w12, #0
-    b.eq Lsupport_paths_done
+    cbz w12, Lsupport_paths_done
     ldr w0, [x28, #TC.layer]
-    add x16, x25, #raster_size
-    ldr x23, [x16]
+    ldr x23, [x25, #raster_size]
     mul x0, x0, x23
-    add x16, x25, #support_grid
-    ldr x13, [x16]
+    ldr x13, [x25, #support_grid]
     add x0, x0, x13
     mov x21, x0
     ldr w22, [x25, #raster_stride]
     str wzr, [x28, #TC.light]
     ldr w12, [x28, #TC.layer]
-    cmp w12, #0
-    b.ne Lsupport_paths_normal
+    cbnz w12, Lsupport_paths_normal
     str x21, [sp, #-16]!
-    add x16, x25, #low_grid
-    ldr x21, [x16]
+    ldr x21, [x25, #low_grid]
     mov w13, #1
     str w13, [x28, #TC.light]
     invoke Lsupport_paths_normal
@@ -1507,15 +531,12 @@ support_paths:
     str wzr, [x28, #TC.light]
 Lsupport_paths_normal:
     mov x0, x21
-    add x16, x25, #support_grid
-    ldr x13, [x16]
+    ldr x13, [x25, #support_grid]
     sub x0, x0, x13
     sub x0, x0, x23
-    add x16, x25, #model_grid
-    ldr x13, [x16]
+    ldr x13, [x25, #model_grid]
     add x0, x0, x13
-    add x16, x28, #TC.map
-    str x0, [x16]
+    str x0, [x28, #TC.map]
     ldr w1, [x25, #raster_rows]
     str w1, [x28, #TC.rows]
     str wzr, [x28, #TC.turned]
@@ -1545,11 +566,9 @@ Lsupport_paths_word:
 Lsupport_paths_regular:
     mov w11, #14
     ldr w12, [x28, #TC.light]
-    cmp w12, #0
-    b.ne Lsupport_paths_scan
+    cbnz w12, Lsupport_paths_scan
     ldr w12, [x28, #TC.turned]
-    cmp w12, #0
-    b.ne Lsupport_paths_body
+    cbnz w12, Lsupport_paths_body
     ldr x1, [x9, x23]
     add x16, x9, x23, lsl #1
     ldr x13, [x16]
@@ -1557,18 +576,15 @@ Lsupport_paths_regular:
     mvn x1, x1
     and x1, x1, x0
     mov w11, #10
-    cmp x1, #0
-    b.ne Lsupport_paths_scan
+    cbnz x1, Lsupport_paths_scan
 Lsupport_paths_body:
     mov w11, #9
     ldr w12, [x28, #TC.layer]
-    cmp w12, #0
-    b.eq Lsupport_paths_scan
+    cbz w12, Lsupport_paths_scan
     mov w13, #3
     tst w20, w13
     b.eq Lsupport_paths_scan
-    mov x1, x22
-    lsl x1, x1, #1
+    lsl x1, x22, #1
     mov x4, x9
     sub x4, x4, x1
     ldr x2, [x4]
@@ -1576,11 +592,9 @@ Lsupport_paths_body:
     and x2, x2, x13
     bic x0, x0, x2
 Lsupport_paths_scan:
-    cmp w10, #0
-    b.ne Lsupport_paths_continue
+    cbnz w10, Lsupport_paths_continue
 Lsupport_paths_find:
-    cmp x0, #0
-    b.eq Lsupport_paths_next
+    cbz x0, Lsupport_paths_next
     rbit x1, x0
     clz x1, x1
     add w10, w19, w1
@@ -1594,8 +608,7 @@ Lsupport_paths_find:
     orr x0, x0, x2
 Lsupport_paths_continue:
     mvn x0, x0
-    cmp x0, #0
-    b.eq Lsupport_paths_next
+    cbz x0, Lsupport_paths_next
     rbit x1, x0
     clz x1, x1
     add w2, w19, w1
@@ -1620,11 +633,9 @@ Lsupport_paths_next:
     cmp x9, x8
     b.lo Lsupport_paths_word
     add x21, x21, x22
-    add x16, x28, #TC.map
-    ldr x0, [x16]
+    ldr x0, [x28, #TC.map]
     add x0, x0, x22
-    add x16, x28, #TC.map
-    str x0, [x16]
+    str x0, [x28, #TC.map]
     add w20, w20, #1
     ldr w13, [x28, #TC.rows]
     cmp w20, w13
@@ -1636,20 +647,16 @@ Lsupport_paths_line:
     cmp w2, #2
     b.lo Lsupport_paths_done
     ldr w12, [x28, #TC.layer]
-    cmp w12, #0
-    b.eq Lsupport_paths_emit
+    cbz w12, Lsupport_paths_emit
     ldr w12, [x28, #TC.turned]
-    cmp w12, #0
-    b.ne Lsupport_paths_across
-    add x16, x28, #TC.map
-    ldr x5, [x16]
+    cbnz w12, Lsupport_paths_across
+    ldr x5, [x28, #TC.map]
     str x2, [sp, #-16]!
     str x10, [sp, #-16]!
     invoke touches_model
     ldr x10, [sp], #16
     ldr x2, [sp], #16
-    cmp w0, #0
-    b.eq Lsupport_paths_emit
+    cbz w0, Lsupport_paths_emit
     mov w13, #13
     str w13, [x28, #TC.save + 152]
 Lsupport_paths_emit:
@@ -1778,8 +785,7 @@ touches_model:
     mov x4, #-1
     lsr x4, x4, x1
 Ltouches_model_check:
-    cmp w2, #0
-    b.ne Ltouches_model_word
+    cbnz w2, Ltouches_model_word
     and x0, x0, x4
 Ltouches_model_word:
     mov x1, x5
@@ -1832,8 +838,7 @@ Lcross_support_check:
     orr v28.16b, v2.16b, v3.16b
     umaxv b28, v28.16b
     umov w12, v28.b[0]
-    cmp w12, #0
-    b.ne Lcross_support_done
+    cbnz w12, Lcross_support_done
     shl v10.2d, v0.2d, #1
     shl v11.2d, v1.2d, #1
     sub x16, x0, #8
@@ -1857,8 +862,7 @@ Lcross_support_check:
     orr v28.16b, v10.16b, v11.16b
     umaxv b28, v28.16b
     umov w12, v28.b[0]
-    cmp w12, #0
-    b.ne Lcross_support_done
+    cbnz w12, Lcross_support_done
     add x16, x0, x22
     ldp q4, q5, [x16]
     sub x0, x0, x22
@@ -1870,8 +874,7 @@ Lcross_support_check:
     orr v28.16b, v4.16b, v5.16b
     umaxv b28, v28.16b
     umov w12, v28.b[0]
-    cmp w12, #0
-    b.ne Lcross_support_done
+    cbnz w12, Lcross_support_done
     orr v6.16b, v6.16b, v0.16b
     orr v7.16b, v7.16b, v1.16b
     add x1, x1, #32
@@ -1880,8 +883,7 @@ Lcross_support_check:
     orr v28.16b, v6.16b, v7.16b
     umaxv b28, v28.16b
     umov w12, v28.b[0]
-    cmp w12, #0
-    b.eq Lcross_support_done
+    cbz w12, Lcross_support_done
     mov w13, #1
     str w13, [x28, #TC.turned]
     lsl w0, w22, #3
@@ -1906,8 +908,7 @@ Lcross_support_row:
     mov w19, #0
 Lcross_support_word:
     ldr x0, [x21, x19]
-    cmp x0, #0
-    b.eq Lcross_support_next
+    cbz x0, Lcross_support_next
 Lcross_support_bits:
     rbit x1, x0
     clz x1, x1
@@ -1923,8 +924,7 @@ Lcross_support_bits:
     lsl w14, w14, w20
     orr w12, w12, w14
     str w12, [x16]
-    cmp x0, #0
-    b.ne Lcross_support_bits
+    cbnz x0, Lcross_support_bits
 Lcross_support_next:
     add w19, w19, #8
     cmp w19, w22

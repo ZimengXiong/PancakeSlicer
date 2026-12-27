@@ -10,10 +10,8 @@ hatch:
     ldr x1, [x25, #line_step_d]
     cmp w0, #2
     b.lo Lhatch_pitch
-    add x16, x25, #axis_inverse
-    ldr d30, [x16]
-    add x16, x25, #axis_step_d
-    ldr x1, [x16]
+    ldr d30, [x25, #axis_inverse]
+    ldr x1, [x25, #axis_step_d]
     cmp w0, #4
     b.lo Lhatch_pitch
     ldr d30, [x24, #cell_inv]
@@ -25,8 +23,7 @@ Lhatch_pitch:
     ldr d30, [x24, #sample_inv]
     ldr x1, [x24, #sample_pitch]
 Lhatch_chosen:
-    add x16, x28, #TC.pitch
-    str x1, [x16]
+    str x1, [x28, #TC.pitch]
     dup v30.2d, v30.d[0]
     mov v31.16b, v30.16b
     add x16, x24, #int_bias
@@ -37,8 +34,7 @@ Lhatch_chosen:
     mov v27.16b, v26.16b
     str wzr, [x28, #TC.ncross]
     str wzr, [x28, #TC.nlines]
-    cmp w21, #0
-    b.ne Lhatch_some
+    cbnz w21, Lhatch_some
     str wzr, [x28, #TC.jbase]
     address x0, x28, LINE_FIRST
     str xzr, [x0]
@@ -126,8 +122,7 @@ Lhatch_diagonal:
     movi v1.2d, #0
 Lhatch_clear:
     stp q0, q1, [x4]
-    add x16, x4, #32
-    stp q0, q1, [x16]
+    stp q0, q1, [x4, #32]
     add x4, x4, #64
     subs w1, w1, #1
     b.pl Lhatch_clear
@@ -141,8 +136,7 @@ Lhatch_scan:
     add x16, x5, x1, lsl #2
     ldp q0, q1, [x16]
     add x16, x5, x1, lsl #2
-    add x16, x16, #32
-    ldp q2, q3, [x16]
+    ldp q2, q3, [x16, #32]
     add x16, x5, x1, lsl #2
     add x16, x16, #4
     ldp q20, q21, [x16]
@@ -181,8 +175,7 @@ Lhatch_scan:
     csel w12, w12, wzr, lo
     bic w0, w0, w12
 Lhatch_full:
-    cmp w0, #0
-    b.eq Lhatch_scan_next
+    cbz w0, Lhatch_scan_next
 Lhatch_edge:
     rbit w4, w0
     clz w4, w4
@@ -203,8 +196,7 @@ Lhatch_edge:
     cmp w12, #2
     b.hs Lhatch_axial
     ldr w12, [x28, #TC.dir]
-    cmp w12, #0
-    b.ne Lhatch_turned
+    cbnz w12, Lhatch_turned
     sub w1, w1, w0
     add w22, w1, w0, lsl #1
     movz w17, #0x5a00, lsl #0
@@ -259,8 +251,7 @@ Lhatch_mapped:
     csel w1, w2, w1, gt
 Lhatch_line_body:
     scvtf d8, w0
-    add x16, x28, #TC.pitch
-    ldr d20, [x16]
+    ldr d20, [x28, #TC.pitch]
     fmul d8, d8, d20
     fsub d8, d8, d2
     fmadd d8, d4, d8, d0
@@ -288,8 +279,7 @@ Lhatch_line_body:
     movz w13, #0x1f, lsl #16
     cmp w20, w13
     b.hi too_complex
-    cmp w0, #0
-    b.ne Lhatch_edge
+    cbnz w0, Lhatch_edge
 Lhatch_scan_next:
     add w1, w1, #16
     cmp w1, w2
@@ -315,8 +305,7 @@ Lhatch_prefix:
     area x9, CROSS_KEY
     area x10, CROSS_SORT
     mov w1, #0
-    cmp w20, #0
-    b.eq Lhatch_sorted
+    cbz w20, Lhatch_sorted
 Lhatch_scatter:
     ldr w0, [x8, x1, lsl #2]
     ldr x2, [x9, x1, lsl #3]
@@ -362,8 +351,7 @@ Lhatch_sorted:
 
 persist_hatch:
     ldr x5, [x28, #TC.persist]
-    add x16, x28, #TC.save + 120
-    str x5, [x16]
+    str x5, [x28, #TC.save + 120]
     ldr w0, [x28, #TC.jbase]
     str w0, [x5]
     ldr w1, [x28, #TC.nlines]
@@ -375,8 +363,7 @@ persist_hatch:
     invoke copy_bytes
     ldr w1, [x28, #TC.ncross]
     area x4, CROSS_SORT
-    cmp w1, #0
-    b.eq Lpersist_hatch_done
+    cbz w1, Lpersist_hatch_done
 Lpersist_hatch_cross:
     ldr w0, [x4, #4]
     str w0, [x5]
@@ -389,6 +376,5 @@ Lpersist_hatch_done:
     mov x13, #-64
     and x5, x5, x13
     str x5, [x28, #TC.persist]
-    add x16, x28, #TC.save + 120
-    ldr x0, [x16]
+    ldr x0, [x28, #TC.save + 120]
     ret
