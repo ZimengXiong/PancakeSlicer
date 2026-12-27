@@ -1,3 +1,6 @@
+%ifdef AVX2
+%include "src-avx2/winding.inc"
+%else
 winding:
     lea r8, [T + RAW_X]
     lea r9, [T + RAW_Y]
@@ -104,6 +107,7 @@ winding:
     add ecx, 16
     cmp ecx, [T + TC.nblocks]
     jb .scan
+%endif
     mov ecx, [r9 + rax * 4 + 4]
     cmp ecx, [r9 + rax * 4]
     jg .left
@@ -126,16 +130,19 @@ add_event:
     mov ecx, [rsi]
     test ecx, ecx
     jz .insert
-    vucomisd xmm30, [rdi + rcx * 8]
+    vucomisd FP_TEMP, [rdi + rcx * 8]
     jb .insert
     lea rsi, [r8 + rcx * 4]
     jmp .walk
 .insert:
     mov [r8 + rdx * 4], ecx
     mov [rsi], edx
-    vmovsd [rdi + rdx * 8], xmm30
+    vmovsd [rdi + rdx * 8], FP_TEMP
     ret
 
+%ifdef AVX2
+%include "src-avx2/crossings.inc"
+%else
 find_crossings:
     lea r8, [T + RAW_X]
     lea r9, [T + RAW_Y]
@@ -401,6 +408,7 @@ test_edges:
     jmp .half
 .done:
     ret
+%endif
 
 loop_turns:
     push rbx
@@ -552,11 +560,19 @@ copy_range:
     cmova edx, ecx
     sub ecx, edx
 .chunk:
+%ifdef AVX2
+    vmovdqu ymm0, [r8 + rax * 4]
+    vmovdqu ymm1, [r9 + rax * 4]
+    vmovdqu [r10 + rdi * 4], ymm0
+    vmovdqu [r11 + rdi * 4], ymm1
+    mov esi, 8
+%else
     vmovdqu32 zmm0, [r8 + rax * 4]
     vmovdqu32 zmm1, [r9 + rax * 4]
     vmovdqu32 [r10 + rdi * 4], zmm0
     vmovdqu32 [r11 + rdi * 4], zmm1
     mov esi, 16
+%endif
     cmp edx, esi
     cmovb esi, edx
     add eax, esi
@@ -577,9 +593,9 @@ resolve:
     add ecx, 15
     shr ecx, 4
     lea rdi, [T + HEAD]
-    vpxord zmm0, zmm0, zmm0
+    ZERO64
 .clear:
-    vmovdqa64 [rdi], zmm0
+    CLEAR64 rdi
     add rdi, 64
     dec ecx
     jnz .clear
@@ -591,7 +607,7 @@ resolve:
     shr ecx, 6
     lea rdi, [T + FLAG]
 .clear_flags:
-    vmovdqa64 [rdi], zmm0
+    CLEAR64 rdi
     add rdi, 64
     dec ecx
     jnz .clear_flags
@@ -624,9 +640,20 @@ resolve:
     xor ebp, ebp
     mov ecx, r13d
 .scan:
+%ifdef AVX2
+    vpxor xmm0, xmm0, xmm0
+    vpcmpeqd ymm1, ymm0, [r8 + rcx * 4]
+    vpcmpeqd ymm2, ymm0, [r8 + rcx * 4 + 32]
+    vmovmskps eax, ymm1
+    vmovmskps edx, ymm2
+    shl edx, 8
+    or eax, edx
+    xor eax, 0xFFFF
+%else
     vmovdqu32 zmm0, [r8 + rcx * 4]
     vptestmd k1, zmm0, zmm0
     kmovw eax, k1
+%endif
     test eax, eax
     jz .scan_next
 .scan_edge:
@@ -823,6 +850,9 @@ resolve:
 tallest_edge:
     lea r9, [T + RAW_Y]
     mov ecx, r13d
+%ifdef AVX2
+%include "src-avx2/tallest.inc"
+%else
     vpternlogd zmm0, zmm0, zmm0, 0xFF
     vpbroadcastd zmm1, ecx
     vmovdqa32 zmm2, zmm1
@@ -857,6 +887,7 @@ tallest_edge:
     vpcmpd k1, zmm5, zmm0, EQ
     vpcompressd zmm2{k1}{z}, zmm2
     vmovd eax, xmm2
+%endif
     ret
 
 middle_winding:
@@ -1030,7 +1061,12 @@ short_edges:
     mov r10, [rsi + SET.cs]
     mov r11, [rsi + SET.cn]
     mov edi, [rsi + SET.nc]
+%ifdef AVX2
+    vcvtsd2ss xmm5, xmm5, [short_limit2]
+    vbroadcastss ymm5, xmm5
+%else
     vbroadcastsd zmm5, [short_limit2]
+%endif
     xor eax, eax
     xor ebx, ebx
 .contour:
@@ -1044,12 +1080,21 @@ short_edges:
     vmovdqu ymm1, [r9 + rcx * 4 + 4]
     vpsubd ymm0, ymm0, [r8 + rcx * 4]
     vpsubd ymm1, ymm1, [r9 + rcx * 4]
+%ifdef AVX2
+    vcvtdq2ps ymm0, ymm0
+    vcvtdq2ps ymm1, ymm1
+    vmulps ymm0, ymm0, ymm0
+    vfmadd231ps ymm0, ymm1, ymm1
+    vcmpps ymm1, ymm0, ymm5, 1
+    vmovmskps esi, ymm1
+%else
     vcvtdq2pd zmm0, ymm0
     vcvtdq2pd zmm1, ymm1
     vmulpd zmm0, zmm0, zmm0
     vfmadd231pd zmm0, zmm1, zmm1
     vcmppd k1, zmm0, zmm5, 1
     kmovb esi, k1
+%endif
     mov r12d, 0xFF
     bzhi r12d, r12d, edx
     test esi, r12d

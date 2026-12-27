@@ -344,10 +344,37 @@ endstruc
 %endif
 
 %macro FAIL 1+
+%ifdef AVX2
+    section .rodata align=64
+%%message: db %1, 10, 0
+    section .text
+    lea rsi, [%%message]
+    jmp die
+%else
     call die
     db %1, 10, 0
+%endif
 %endmacro
 
+%ifdef AVX2
+%define FP_TEMP xmm14
+%define RADIUS xmm14
+%define CONTACT_COS xmm15
+%define FP_SRC xmm15
+%define ZERO64 vpxor xmm0, xmm0, xmm0
+%macro CLEAR64 1
+    vmovdqa [%1], ymm0
+    vmovdqa [%1 + 32], ymm0
+%endmacro
+%else
+%define FP_TEMP xmm30
+%define RADIUS xmm20
+%define CONTACT_COS xmm22
+%define FP_SRC xmm31
+%define ZERO64 vpxord zmm0, zmm0, zmm0
+%macro CLEAR64 1
+    vmovdqa64 [%1], zmm0
+%endmacro
 %macro HMINSD 2
     vextracti64x4 y%2, z%1, 1
     vpminsd y%2, y%2, y%1
@@ -368,6 +395,7 @@ endstruc
     vpshufd x%2, x%1, 0xB1
     vpmaxsd x%1, x%1, x%2
 %endmacro
+%endif
 
 %macro LOADPT 4
     vmovd %1, [%2 + %4 * 4]

@@ -1,3 +1,24 @@
+%macro COPY_LOOP_POINTS 0
+%ifdef AVX2
+    vmovdqu ymm0, [r8 + rax * 4]
+    vmovdqu ymm1, [r9 + rax * 4]
+    vmovdqu ymm2, [r8 + rax * 4 + 32]
+    vmovdqu ymm3, [r9 + rax * 4 + 32]
+    vmovdqu [rdi], ymm0
+    vmovdqu [rbp], ymm1
+    vmovdqu [rdi + 32], ymm2
+    vmovdqu [rbp + 32], ymm3
+%else
+    vmovdqu32 zmm0, [r8 + rax * 4]
+    vmovdqu32 zmm1, [r9 + rax * 4]
+    vmovdqu32 [rdi], zmm0
+    vmovdqu32 [rbp], zmm1
+%endif
+    add rdi, 64
+    add rbp, 64
+    add eax, 16
+%endmacro
+
 add_loops:
     mov [T + TC.save], ecx
     mov r8, [rsi + SET.x]
@@ -32,6 +53,9 @@ add_loops:
     jb .aligned
     jmp .copy
 .rear:
+%ifdef AVX2
+%include "src-avx2/loops.inc"
+%else
     vpbroadcastd zmm0, [int_min]
     mov ecx, r13d
 .high:
@@ -57,6 +81,7 @@ add_loops:
     jnz .found
     add ecx, 16
     jmp .find
+%endif
 .found:
     tzcnt eax, eax
     add ecx, eax
@@ -68,13 +93,7 @@ add_loops:
     lea rbp, [rbp + rsi * 4]
     mov eax, ecx
 .first:
-    vmovdqu32 zmm0, [r8 + rax * 4]
-    vmovdqu32 zmm1, [r9 + rax * 4]
-    vmovdqu32 [rdi], zmm0
-    vmovdqu32 [rbp], zmm1
-    add rdi, 64
-    add rbp, 64
-    add eax, 16
+    COPY_LOOP_POINTS
     cmp eax, r14d
     jb .first
     mov edx, r14d
@@ -84,13 +103,7 @@ add_loops:
     lea rbp, [rbp + rdx * 4]
     mov eax, r13d
 .second:
-    vmovdqu32 zmm0, [r8 + rax * 4]
-    vmovdqu32 zmm1, [r9 + rax * 4]
-    vmovdqu32 [rdi], zmm0
-    vmovdqu32 [rbp], zmm1
-    add rdi, 64
-    add rbp, 64
-    add eax, 16
+    COPY_LOOP_POINTS
     cmp eax, ecx
     jbe .second
     mov edx, r14d
@@ -706,10 +719,10 @@ follow_edge:
     mov eax, [rsi + rbp * 4]
     add eax, [T + TC.jbase]
     imul eax, [line_step]
-    vcvtsi2sd xmm6, xmm31, eax
+    vcvtsi2sd xmm6, FP_SRC, eax
     mov eax, [sparse_step]
     imul eax, [line_step]
-    vcvtsi2sd xmm7, xmm31, eax
+    vcvtsi2sd xmm7, FP_SRC, eax
     vaddsd xmm7, xmm7, xmm6
     vsubsd xmm6, xmm6, [band_slack]
     vaddsd xmm7, xmm7, [band_slack]

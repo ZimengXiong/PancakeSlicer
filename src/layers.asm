@@ -65,8 +65,15 @@ contour_layer:
     shr ecx, 6
     lea rcx, [rcx + 1]
 %%copy:
+%ifdef AVX2
+    vmovdqu ymm0, [rsi]
+    vmovdqu ymm1, [rsi + 32]
+    vmovdqu [rdi], ymm0
+    vmovdqu [rdi + 32], ymm1
+%else
     vmovdqu32 zmm0, [rsi]
     vmovdqu32 [rdi], zmm0
+%endif
     add rsi, 64
     add rdi, 64
     dec ecx

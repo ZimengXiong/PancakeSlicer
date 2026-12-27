@@ -187,6 +187,9 @@ rasterize:
 .done:
     ret
 
+%ifdef AVX2
+%include "src-avx2/support.inc"
+%else
 %macro WIDEN 3
     vpsllq zmm20, %1, %3
     vpsrlq zmm21, %2, 64 - %3
@@ -384,6 +387,7 @@ ground_columns:
     jnz .layer
 .done:
     ret
+%endif
 
 support_paths:
     cmp dword [supports], 0
@@ -630,6 +634,9 @@ cross_support:
     mov rsi, r12
     sub rsi, r14
     xor ecx, ecx
+%ifdef AVX2
+%include "src-avx2/cross-support.inc"
+%else
     vpxord zmm3, zmm3, zmm3
 .check:
     vmovdqu64 zmm0, [r12 + rcx]
@@ -662,6 +669,7 @@ cross_support:
     vptestmq k1, zmm3, zmm3
     kortestb k1, k1
     jz .done
+%endif
     mov dword [T + TC.turned], 1
     lea eax, [r13 * 8]
     mov [T + TC.rows], eax

@@ -1,5 +1,15 @@
 %define OUT rdi
 
+%ifdef AVX2
+%macro TEXT 1
+    vmovdqu ymm0, [%1]
+    vmovdqu [OUT], ymm0
+    vmovdqu ymm0, [%1 + 32]
+    vmovdqu [OUT + 32], ymm0
+    add OUT, %1_len
+%endmacro
+%include "src-avx2/digits.inc"
+%else
 %macro TEXT 1
     vmovdqu8 zmm0, [%1]
     vmovdqu8 [OUT], zmm0
@@ -12,6 +22,7 @@
     vmovdqa64 %1, %3
     vpmadd52huq %1, z%2, zmm29
 %endmacro
+%endif
 
 put_uint:
     lea rsi, [T + SCRATCH + 1024]
@@ -63,6 +74,7 @@ put_fixed:
 .done:
     ret
 
+%ifndef AVX2
 emit_constants:
     mov eax, 0x5555
     kmovw k5, eax
@@ -78,6 +90,7 @@ emit_constants:
     vmovdqu32 ymm24, [leading]
     vmovdqu64 zmm23, [travel_order]
     ret
+%endif
 
 nn_build:
     mov r8d, [T + TC.nn_n]
@@ -100,10 +113,10 @@ nn_build:
     mov esi, [r11 + rcx * 4]
     add esi, edx
     dec esi
-    vcvtsi2ss xmm0, xmm31, dword [rbx + rdx * 4]
-    vcvtsi2ss xmm1, xmm31, dword [rbp + rdx * 4]
-    vcvtsi2ss xmm2, xmm31, dword [rbx + rsi * 4]
-    vcvtsi2ss xmm3, xmm31, dword [rbp + rsi * 4]
+    vcvtsi2ss xmm0, FP_SRC, dword [rbx + rdx * 4]
+    vcvtsi2ss xmm1, FP_SRC, dword [rbp + rdx * 4]
+    vcvtsi2ss xmm2, FP_SRC, dword [rbx + rsi * 4]
+    vcvtsi2ss xmm3, FP_SRC, dword [rbp + rsi * 4]
     lea rdi, [T + NN_X0]
     vmovss [rdi + r8 * 4], xmm0
     lea rdi, [T + NN_Y0]
@@ -139,8 +152,11 @@ nn_find:
     lea r9, [T + NN_Y0]
     lea r10, [T + NN_X1]
     lea r11, [T + NN_Y1]
-    vcvtsi2ss xmm0, xmm31, dword [T + TC.posx]
-    vcvtsi2ss xmm1, xmm31, dword [T + TC.posy]
+    vcvtsi2ss xmm0, FP_SRC, dword [T + TC.posx]
+    vcvtsi2ss xmm1, FP_SRC, dword [T + TC.posy]
+%ifdef AVX2
+%include "src-avx2/paths.inc"
+%else
     vbroadcastss zmm0, xmm0
     vbroadcastss zmm1, xmm1
     vbroadcastss zmm2, [plus_inf]
@@ -178,6 +194,7 @@ nn_find:
     vpcompressd zmm3{k1}{z}, zmm3
     vmovd eax, xmm3
     vmovaps xmm0, xmm6
+%endif
     ret
 
 take_path:
@@ -187,8 +204,8 @@ take_path:
     lea r9, [T + NN_Y0]
     lea r10, [T + NN_X1]
     lea r11, [T + NN_Y1]
-    vcvtsi2ss xmm0, xmm31, dword [T + TC.posx]
-    vcvtsi2ss xmm1, xmm31, dword [T + TC.posy]
+    vcvtsi2ss xmm0, FP_SRC, dword [T + TC.posx]
+    vcvtsi2ss xmm1, FP_SRC, dword [T + TC.posy]
     vsubss xmm2, xmm0, [r8 + rax * 4]
     vsubss xmm3, xmm1, [r9 + rax * 4]
     vmulss xmm2, xmm2, xmm2
@@ -219,6 +236,9 @@ measure:
     mov edx, [r8 + rcx * 4]
     mov esi, [r9 + rcx * 4]
     dec esi
+%ifdef AVX2
+%include "src-avx2/measure.inc"
+%else
     vpxorq zmm8, zmm8, zmm8
 .segment:
     mov eax, 8
@@ -242,6 +262,7 @@ measure:
     jnz .segment
     vextractf64x4 ymm0, zmm8, 1
     vaddpd ymm0, ymm0, ymm8
+%endif
     vextractf128 xmm1, ymm0, 1
     vaddpd xmm0, xmm0, xmm1
     vhaddpd xmm0, xmm0, xmm0
@@ -292,7 +313,9 @@ emit_layer:
     push OUT
     call measure
     pop OUT
+%ifndef AVX2
     call emit_constants
+%endif
     cmp dword [T + TC.layer], 0
     jne .main_header
     mov ecx, [T + TC.npath]
@@ -502,6 +525,9 @@ emit_path:
     mov r13d, [r8 + rcx * 4]
     lea r8, [T + PA_W]
     vmovss xmm12, [r8 + rcx * 4]
+%ifdef AVX2
+%include "src-avx2/flow.inc"
+%else
     vbroadcastsd zmm10, [per_hundred]
     lea r8, [T + PV_X]
     lea r9, [T + PV_Y]
@@ -621,6 +647,10 @@ emit_path:
 .flow:
     lea r8, [T + UME]
     lea ebx, [r12 - 1]
+%endif
+%ifdef AVX2
+%include "src-avx2/lengths.inc"
+%else
     vpxorq zmm16, zmm16, zmm16
     vpxorq zmm9, zmm9, zmm9
     vpxor xmm8, xmm8, xmm8
@@ -665,6 +695,7 @@ emit_path:
     cmp ecx, ebx
     jb .lengths
     vrndscalesd xmm9, xmm9, xmm9, 8
+%endif
     vaddsd xmm0, xmm9, [T + TC.filament]
     vmovsd [T + TC.filament], xmm0
 
@@ -735,8 +766,12 @@ emit_path:
     vmulsd xmm0, xmm0, [sixty]
     vcvtsd2si eax, xmm0
     vcvtsi2sd xmm0, xmm0, eax
+%ifdef AVX2
+    vaddpd ymm1, ymm11, ymm10
+%else
     vextractf64x4 ymm1, zmm16, 1
     vaddpd ymm1, ymm1, ymm16
+%endif
     vextractf128 xmm2, ymm1, 1
     vaddpd xmm1, xmm1, xmm2
     vhaddpd xmm1, xmm1, xmm1
@@ -762,6 +797,9 @@ emit_path:
     cmp dword [T + TC.save + 40], 0
     jne .tag_width
 .tagged:
+%ifdef AVX2
+    MOVE_LINE 1
+%else
     vmovd xmm3, eax
     vpinsrd xmm3, xmm3, edx, 1
     vmovd xmm4, [r14 + r8 * 4]
@@ -784,6 +822,7 @@ emit_path:
     vmovdqu [OUT], ymm0
     popcnt ecx, ecx
     add OUT, rcx
+%endif
 .line_next:
     inc r8d
     cmp r8d, ebp
@@ -861,6 +900,9 @@ travel:
     mov edx, [T + TC.save + 28]
     mov dword [T + TC.save], 1
 .move:
+%ifdef AVX2
+    MOVE_LINE 0
+%else
     vmovd xmm3, eax
     vpinsrd xmm3, xmm3, edx, 1
     vpshufd xmm3, xmm3, 0x50
@@ -879,6 +921,7 @@ travel:
     vmovdqu [OUT], ymm0
     popcnt ecx, ecx
     add OUT, rcx
+%endif
     TEXT text_speed
     mov eax, [travel_f]
     call put_uint
@@ -1181,13 +1224,25 @@ write_footer:
 .printed:
     vmulsd xmm0, xmm0, [per_hundred]
     vmulsd xmm5, xmm0, [grams]
+%ifdef AVX2
+    vcvtsd2si rax, xmm0
+%else
     vcvtsd2usi eax, xmm0
+%endif
     call put_fixed
     TEXT text_grams
+%ifdef AVX2
+    vcvtsd2si rax, xmm5
+%else
     vcvtsd2usi eax, xmm5
+%endif
     call put_fixed
     TEXT text_time
+%ifdef AVX2
+    vcvtsd2si rax, xmm6
+%else
     vcvtsd2usi eax, xmm6
+%endif
     call put_uint
     TEXT text_seconds
 %macro SETTING 1

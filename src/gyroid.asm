@@ -29,6 +29,9 @@ wave_plan:
     mov [T + TC.wave_axis], eax
     ret
 
+%ifdef AVX2
+%include "src-avx2/gyroid.inc"
+%else
 %macro SINE 1
     vmulpd zmm3, %1, [inv_two_pi]{1to8}
     vrndscalepd zmm3, zmm3, 8
@@ -135,6 +138,7 @@ wave_table:
     cmp ecx, [T + TC.nlines]
     jb .block
     ret
+%endif
 
 gyroid:
     mov ecx, [T + TC.nsparse]

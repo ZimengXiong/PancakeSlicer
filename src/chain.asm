@@ -58,9 +58,9 @@ chain_layer:
     mov rdi, r8
     mov ecx, r13d
     shr ecx, 4
-    vpxord zmm0, zmm0, zmm0
+    ZERO64
 .clear_table:
-    vmovdqa64 [rdi], zmm0
+    CLEAR64 rdi
     add rdi, 64
     dec ecx
     jnz .clear_table
@@ -69,7 +69,7 @@ chain_layer:
     lea ecx, [r12 + 63]
     shr ecx, 6
 .clear_pred:
-    vmovdqa64 [rdi], zmm0
+    CLEAR64 rdi
     add rdi, 64
     dec ecx
     jnz .clear_pred

@@ -6,23 +6,26 @@ hatch:
     mov r11, [rsi + SET.cn]
     mov r12d, [rsi + SET.nc]
     lea rdi, [T + LEVEL]
-    vmovsd xmm31, [line_inverse]
+    vmovsd FP_SRC, [line_inverse]
     mov rcx, [line_step_d]
     cmp eax, 2
     jb .pitch
-    vmovsd xmm31, [axis_inverse]
+    vmovsd FP_SRC, [axis_inverse]
     mov rcx, [axis_step_d]
     cmp eax, 4
     jb .pitch
-    vmovsd xmm31, [cell_inv]
+    vmovsd FP_SRC, [cell_inv]
     mov rcx, [cell_units]
 .pitch:
     cmp dword [T + TC.pass], 2
     jne .chosen
-    vmovsd xmm31, [sample_inv]
+    vmovsd FP_SRC, [sample_inv]
     mov rcx, [sample_pitch]
 .chosen:
     mov [T + TC.pitch], rcx
+%ifdef AVX2
+%include "src-avx2/hatch.inc"
+%else
     vbroadcastsd zmm31, xmm31
     vpbroadcastd ymm30, [int_bias]
     neg eax
@@ -92,6 +95,7 @@ hatch:
     vpmaxsd xmm0, xmm0, xmm1
     vpshufd xmm1, xmm0, 0xB1
     vpmaxsd xmm0, xmm0, xmm1
+%endif
     vmovd eax, xmm0
     mov [T + TC.jbase], r14d
     sub eax, r14d
@@ -101,9 +105,9 @@ hatch:
     lea rsi, [T + LINE_COUNT]
     lea ecx, [rax + 16]
     shr ecx, 4
-    vpxord zmm0, zmm0, zmm0
+    ZERO64
 .clear:
-    vmovdqa64 [rsi], zmm0
+    CLEAR64 rsi
     add rsi, 64
     dec ecx
     jns .clear
@@ -115,6 +119,24 @@ hatch:
     mov edx, [r11 + rbx * 4]
     add edx, ecx
 .scan:
+%ifdef AVX2
+    vmovdqu ymm0, [rdi + rcx * 4]
+    vmovdqu ymm1, [rdi + rcx * 4 + 32]
+    vpcmpeqd ymm0, ymm0, [rdi + rcx * 4 + 4]
+    vpcmpeqd ymm1, ymm1, [rdi + rcx * 4 + 36]
+    vmovmskps eax, ymm0
+    vmovmskps esi, ymm1
+    shl esi, 8
+    or eax, esi
+    xor eax, 0xFFFF
+    mov esi, edx
+    sub esi, ecx
+    cmp esi, 16
+    jae .full
+    bzhi eax, eax, esi
+.full:
+    test eax, eax
+%else
     vmovdqu32 zmm0, [rdi + rcx * 4]
     vpcmpd k1, zmm0, [rdi + rcx * 4 + 4], NE
     mov eax, edx
@@ -126,6 +148,7 @@ hatch:
     bzhi esi, esi, eax
     kmovw eax, k1
     and eax, esi
+%endif
     jz .scan_next
 .edge:
     tzcnt esi, eax
@@ -168,10 +191,10 @@ hatch:
     mov r13d, eax
     mov eax, ecx
 .mapped:
-    vcvtsi2sd xmm0, xmm31, r13d
-    vcvtsi2sd xmm1, xmm31, eax
-    vcvtsi2sd xmm2, xmm31, edx
-    vcvtsi2sd xmm3, xmm31, ebx
+    vcvtsi2sd xmm0, FP_SRC, r13d
+    vcvtsi2sd xmm1, FP_SRC, eax
+    vcvtsi2sd xmm2, FP_SRC, edx
+    vcvtsi2sd xmm3, FP_SRC, ebx
     vsubsd xmm2, xmm2, xmm0
     vsubsd xmm3, xmm3, xmm1
     vdivsd xmm2, xmm2, xmm3
@@ -182,7 +205,7 @@ hatch:
     cmovg eax, ecx
     cmovg ecx, edx
 .line_body:
-    vcvtsi2sd xmm4, xmm31, eax
+    vcvtsi2sd xmm4, FP_SRC, eax
     vmulsd xmm4, xmm4, [T + TC.pitch]
     vsubsd xmm4, xmm4, xmm1
     vfmadd213sd xmm4, xmm2, xmm0

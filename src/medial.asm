@@ -37,15 +37,26 @@ medial:
     mov r12d, r13d
 .edge:
     lea r8, [T + FLAG]
+%ifdef AVX2
+    test byte [r8 + r12], 1
+%else
     vmovdqu8 zmm0, [r8 + r12]
     vptestmb k1, zmm0, zmm0
     kmovq rax, k1
     test al, 1
+%endif
     jnz .flagged
     call flush_medial
     mov rax, [plus_inf_d]
     mov [T + TC.md_since], rax
     lea r8, [T + FLAG]
+%ifdef AVX2
+    vpxor xmm0, xmm0, xmm0
+    vpcmpeqb ymm0, ymm0, [r8 + r12]
+    vpmovmskb eax, ymm0
+    not eax
+    tzcnt edx, eax
+%else
     vmovdqu8 zmm0, [r8 + r12]
     vptestmb k1, zmm0, zmm0
     kmovq rax, k1
@@ -53,6 +64,7 @@ medial:
     tzcnt rdx, rax
     test rax, rax
     cmovz edx, ecx
+%endif
     add r12d, edx
     cmp r12d, r14d
     jb .edge
@@ -268,7 +280,7 @@ sample_edge:
 .stretch:
     vmovupd ymm1, [T + TC.cx]
     vsubpd ymm1, ymm1, ymm0
-    vcvtsi2sd xmm2, xmm31, dword [T + TC.sm_left]
+    vcvtsi2sd xmm2, FP_SRC, dword [T + TC.sm_left]
     vbroadcastsd ymm2, xmm2
     vdivpd ymm1, ymm1, ymm2
     vmovupd [T + TC.sm_slope], ymm1
@@ -350,7 +362,7 @@ sample_edge:
     mov dword [T + TC.sm_try], 8
     jmp .chunk
 .at:
-    vcvtsi2sd xmm0, xmm31, eax
+    vcvtsi2sd xmm0, FP_SRC, eax
     vmulsd xmm0, xmm0, [T + TC.sm_step]
     vaddsd xmm0, xmm0, [T + TC.sm_lo]
     vmovsd [T + TC.sm_t], xmm0
@@ -398,8 +410,8 @@ ball:
     lea r11, [T + UY]
     vmovsd xmm1, [r10 + r12 * 8]
     vmovsd xmm2, [r11 + r12 * 8]
-    vcvtsi2sd xmm3, xmm31, dword [r8 + r12 * 4]
-    vcvtsi2sd xmm4, xmm31, dword [r9 + r12 * 4]
+    vcvtsi2sd xmm3, FP_SRC, dword [r8 + r12 * 4]
+    vcvtsi2sd xmm4, FP_SRC, dword [r9 + r12 * 4]
     vfmadd231sd xmm3, xmm0, xmm1
     vfmadd231sd xmm4, xmm0, xmm2
     vxorpd xmm5, xmm2, [sign_both]
@@ -409,6 +421,9 @@ ball:
     vmovsd [T + TC.ny], xmm1
     vcvtsd2si eax, xmm3
     vcvtsd2si ecx, xmm4
+%ifdef AVX2
+%include "src-avx2/ball.inc"
+%else
     vpbroadcastd zmm16, eax
     vpbroadcastd zmm17, ecx
     vcvtsd2ss xmm6, xmm5, xmm5
@@ -526,13 +541,14 @@ ball:
     jb .scan
     xor eax, eax
     vcvtss2sd xmm20, xmm20, xmm20
+%endif
     vmovsd xmm3, [T + TC.md_rmax]
     vsubsd xmm3, xmm3, [one]
-    vucomisd xmm20, xmm3
+    vucomisd RADIUS, xmm3
     jae .no
-    vucomiss xmm22, [minus_half_s]
+    vucomiss CONTACT_COS, [minus_half_s]
     ja .no
-    vaddsd xmm3, xmm20, xmm20
+    vaddsd xmm3, RADIUS, RADIUS
     vsubsd xmm0, xmm3, [T + TC.md_deduct]
     vucomisd xmm0, [T + TC.md_min]
     jb .no
@@ -540,12 +556,12 @@ ball:
     vmovsd [T + TC.span], xmm3
     vmovsd xmm1, [T + TC.px]
     vmovsd xmm2, [T + TC.py]
-    vfmadd231sd xmm1, xmm20, [T + TC.nx]
-    vfmadd231sd xmm2, xmm20, [T + TC.ny]
+    vfmadd231sd xmm1, RADIUS, [T + TC.nx]
+    vfmadd231sd xmm2, RADIUS, [T + TC.ny]
     vmovsd [T + TC.cx], xmm1
     vmovsd [T + TC.cy], xmm2
     inc eax
-    vucomisd xmm20, [T + TC.md_tie]
+    vucomisd RADIUS, [T + TC.md_tie]
     ja near_core
 .no:
     ret
@@ -571,6 +587,9 @@ near_core:
 .ready:
     lea r8, [T + E_X]
     lea r9, [T + E_Y]
+%ifdef AVX2
+%include "src-avx2/near.inc"
+%else
     vbroadcastsd zmm16, [T + TC.cx]
     vbroadcastsd zmm17, [T + TC.cy]
     vcvtsd2si eax, [T + TC.cx]
@@ -634,6 +653,7 @@ near_core:
     jnz .block
 .scan_next:
     add ecx, 16
+%endif
     cmp ecx, [T + TC.nblocks_core]
     jb .scan
     mov eax, 1
@@ -648,6 +668,9 @@ near_scan:
     vmaxsd xmm0, xmm0, [medial_reach]
     vmulsd xmm0, xmm0, xmm0
     vcvtsd2ss xmm0, xmm0, xmm0
+%ifdef AVX2
+%include "src-avx2/samples.inc"
+%else
     vbroadcastss zmm0, xmm0
     vpbroadcastd zmm1, eax
     vpbroadcastd zmm2, ecx
@@ -678,6 +701,7 @@ near_scan:
     vcmpps k2{k1}, zmm3, zmm0, 1
     kortestw k2, k2
     jnz .hit
+%endif
     add edx, 16
     jmp .near
 .clear:
@@ -779,6 +803,9 @@ push_medial:
     ret
 
 nearest_hit:
+%ifdef AVX2
+%include "src-avx2/nearest.inc"
+%else
     vbroadcastss zmm4, [plus_inf]
     vmovaps zmm4{k2}, zmm3
     vextractf64x4 ymm5, zmm4, 1
@@ -792,6 +819,7 @@ nearest_hit:
     vbroadcastss zmm5, xmm5
     vcmpps k1{k2}, zmm4, zmm5, 0
     kmovw eax, k1
+%endif
     tzcnt eax, eax
     add edx, eax
     ret

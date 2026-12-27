@@ -54,7 +54,11 @@ simplify:
     vucomisd xmm4, xmm13
     jbe .next
     vmovapd xmm11, xmm4
+%ifdef AVX2
+%include "src-avx2/invlen.inc"
+%else
     vrsqrt14sd xmm7, xmm7, xmm4
+%endif
     vmulsd xmm7, xmm7, xmm14
     vmovddup xmm7, xmm7
     vshufpd xmm8, xmm3, xmm3, 1
@@ -104,14 +108,21 @@ simplify:
     lea edx, [rdi + rcx]
     mov esi, [r8 + rdi * 4]
     mov [r8 + rdx * 4], esi
+%ifndef AVX2
     vpbroadcastd zmm20, esi
+%endif
     mov esi, [r8 + rdx * 4 - 4]
     mov [r8 + rdi * 4 - 4], esi
     mov esi, [r9 + rdi * 4]
     mov [r9 + rdx * 4], esi
+%ifndef AVX2
     vpbroadcastd zmm21, esi
+%endif
     mov esi, [r9 + rdx * 4 - 4]
     mov [r9 + rdi * 4 - 4], esi
+%ifdef AVX2
+%include "src-avx2/area.inc"
+%else
     vpxord zmm22, zmm22, zmm22
     mov esi, edi
 .area:
@@ -149,6 +160,7 @@ simplify:
     vaddsd xmm16, xmm16, xmm17
     vandpd xmm16, xmm16, [abs_mask]
     vucomisd xmm16, [T + TC.min_area]
+%endif
     jb .contour
     mov [r10 + r13 * 4], edi
     mov [r11 + r13 * 4], ecx
@@ -178,6 +190,9 @@ make_blocks:
     mov ecx, [rsi + SET.ns]
     shr ecx, 4
     mov [T + TC.nblocks], ecx
+%ifdef AVX2
+%include "src-avx2/blocks.inc"
+%else
     vpbroadcastd zmm30, [int_max]
     vpbroadcastd zmm31, [int_min]
     vpxord zmm29, zmm29, zmm29
@@ -236,6 +251,7 @@ make_blocks:
     vmovd [rbx + rdi * 4 + B_X1], xmm3
     vmovd [rbx + rdi * 4 + B_Y0], xmm4
     vmovd [rbx + rdi * 4 + B_Y1], xmm5
+%endif
     add edx, 16
     cmp edx, r13d
     jb .block
@@ -253,15 +269,21 @@ raw_offset:
     xor ebx, ebx
     mov dword [T + TC.setRaw + SET.nc], 0
     mov dword [T + TC.setRaw + SET.ns], 16
+%ifndef AVX2
     vbroadcastsd zmm31, [T + TC.offset]
     vbroadcastsd zmm30, [one]
     vpbroadcastd ymm28, [jitter_mul]
+%endif
     mov eax, [T + TC.tries]
     mov ecx, 1
     cmp eax, ecx
     cmova eax, ecx
     shl eax, 4
     lea rcx, [jitter_table]
+%ifdef AVX2
+    vmovdqu xmm0, [rcx + rax]
+    vmovdqu [T + TC.jitter], xmm0
+%else
     vmovdqu32 xmm21, [rcx + rax]
     vmovdqu32 [T + TC.jitter], xmm21
     vpbroadcastd ymm27, [T + TC.jitter + 8]
@@ -272,6 +294,7 @@ raw_offset:
     vbroadcastsd zmm24, [bevel_cos]
     vbroadcastsd zmm23, [spike_cos]
     vpxord zmm22, zmm22, zmm22
+%endif
 .contour:
     cmp ebx, [T + TC.save]
     jae .done
@@ -280,10 +303,16 @@ raw_offset:
     add r13d, r12d
     inc ebx
     mov ecx, r12d
+%ifdef AVX2
+    vbroadcastsd ymm15, [one]
+%endif
     lea rdi, [T + UX]
     lea rbp, [T + UY]
     lea r14, [T + LEN]
 .direction:
+%ifdef AVX2
+%include "src-avx2/direction.inc"
+%else
     vmovdqu ymm0, [r8 + rcx * 4 + 4]
     vmovdqu ymm1, [r9 + rcx * 4 + 4]
     vpsubd ymm0, ymm0, [r8 + rcx * 4]
@@ -309,6 +338,7 @@ raw_offset:
     lea rax, [T + FL]
     vmovups [rax + rcx * 4], ymm2
     add ecx, 8
+%endif
     cmp ecx, r13d
     jb .direction
     mov rax, [rdi + r13 * 8 - 8]
@@ -322,6 +352,9 @@ raw_offset:
     mov [T + TC.save + 8], esi
     mov ecx, r12d
 .corner:
+%ifdef AVX2
+%include "src-avx2/corners.inc"
+%else
     vmovupd zmm0, [rdi + rcx * 8 - 8]
     vmovupd zmm1, [rbp + rcx * 8 - 8]
     vmovupd zmm2, [rdi + rcx * 8]
@@ -395,6 +428,7 @@ raw_offset:
 .mixed:
     vmovupd [T + SCRATCH], zmm12
     vmovupd [T + SCRATCH + 64], zmm13
+%endif
     mov [T + TC.save + 16], eax
     mov [T + TC.save + 20], edx
     xor edx, edx
@@ -410,8 +444,8 @@ raw_offset:
     vmovsd xmm3, [rbp + rcx * 8 - 8]
     vmovsd xmm4, [rdi + rcx * 8]
     vmovsd xmm5, [rbp + rcx * 8]
-    vcvtsi2sd xmm6, xmm30, dword [r8 + rcx * 4]
-    vcvtsi2sd xmm7, xmm30, dword [r9 + rcx * 4]
+    vcvtsi2sd xmm6, FP_TEMP, dword [r8 + rcx * 4]
+    vcvtsi2sd xmm7, FP_TEMP, dword [r9 + rcx * 4]
     vmovsd xmm8, [T + TC.offset]
     vfnmadd213sd xmm3, xmm8, xmm6
     vfmadd213sd xmm2, xmm8, xmm7

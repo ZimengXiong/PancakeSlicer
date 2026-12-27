@@ -1,3 +1,6 @@
+%ifdef AVX2
+%include "src-avx2/bbox.inc"
+%else
 %macro ROTATE 1
     cmp dword [rot_s], 0
     je %%done
@@ -74,6 +77,7 @@ phase_bbox:
     vmovups [T + TC.bbox_hi], xmm1
     vcmpps k2{k1}, zmm2, zmm2, 3
     kmovw eax, k2
+%endif
     mov [T + TC.bad], eax
     vextractf128 xmm4, ymm3, 1
     vaddsd xmm5, xmm3, xmm4
@@ -317,6 +321,9 @@ plan_beads:
     vmovsd [step_fill], xmm9
     ret
 
+%ifdef AVX2
+%include "src-avx2/levels.inc"
+%else
 %macro TRI_LEVELS 0
     vmovups zmm0{k1}{z}, [rsi]
     ROTATE zmm0
@@ -328,6 +335,7 @@ plan_beads:
     vmaxpd ymm2{k6}{z}, ymm2, [one]{1to4}
     vcvttpd2dq xmm2, ymm2
 %endmacro
+%endif
 
 %macro CHUNK_RANGE 0
     mov ecx, [chunk_size]
@@ -342,11 +350,15 @@ plan_beads:
 %endmacro
 
 phase_count:
+%ifdef AVX2
+    LEVEL_CONST
+%else
     mov eax, 0x1FF
     kmovw k1, eax
     vbroadcastsd zmm31, [levels_per]
     vbroadcastsd zmm30, [level_shift]
     vmovdqu32 zmm27, [pick_z]
+%endif
 .claim:
     mov eax, 1
     lock xadd [count_chunk], eax
@@ -394,14 +406,15 @@ plan_segments:
 .block:
     mov rdi, [counts]
     lea rdi, [rdi + rcx * 4]
-    vpxord zmm0, zmm0, zmm0
+%macro SEGMENT_OFFSETS 6
+    %3 %1, %1, %1
     mov edx, [nchunks]
 .total:
-    vpaddd zmm0, zmm0, [rdi]
+    vpaddd %1, %1, [rdi]
     add rdi, r9
     dec edx
     jnz .total
-    vmovdqu32 [T + SCRATCH], zmm0
+    %4 [T + SCRATCH], %1
     xor edx, edx
 .start:
     lea eax, [rcx + rdx]
@@ -412,21 +425,27 @@ plan_segments:
     mov [T + SCRATCH + rdx * 4], ebx
     add rbx, rsi
     inc edx
-    cmp edx, 16
+    cmp edx, %6
     jb .start
 .started:
-    vmovdqu32 zmm0, [T + SCRATCH]
+    %4 %1, [T + SCRATCH]
     mov rdi, [counts]
     lea rdi, [rdi + rcx * 4]
     mov edx, [nchunks]
 .running:
-    vmovdqa32 zmm1, [rdi]
-    vmovdqa32 [rdi], zmm0
-    vpaddd zmm0, zmm0, zmm1
+    %5 %2, [rdi]
+    %5 [rdi], %1
+    vpaddd %1, %1, %2
     add rdi, r9
     dec edx
     jnz .running
-    add ecx, 16
+    add ecx, %6
+%endmacro
+%ifdef AVX2
+    SEGMENT_OFFSETS ymm0, ymm1, vpxor, vmovdqu, vmovdqa, 8
+%else
+    SEGMENT_OFFSETS zmm0, zmm1, vpxord, vmovdqu32, vmovdqa32, 16
+%endif
     cmp ecx, r10d
     jbe .block
     mov rax, [r8 + r10 * 8]
@@ -444,6 +463,12 @@ plan_segments:
     FAIL "panasm: the mesh has too many triangles for this layer height"
 
 phase_cut:
+%ifdef AVX2
+    LEVEL_CONST
+    vbroadcastsd ymm13, [units_per]
+    vbroadcastf128 ymm12, [shift_xy]
+    vpbroadcastd ymm10, [int_one]
+%else
     mov eax, 0x1FF
     kmovw k1, eax
     vbroadcastsd zmm31, [levels_per]
@@ -451,6 +476,7 @@ phase_cut:
     vbroadcastsd zmm29, [units_per]
     vbroadcastf64x2 zmm28, [shift_xy]
     vmovdqu32 zmm27, [pick_z]
+%endif
     mov rbx, [segments]
 .claim:
     mov eax, 1
@@ -495,6 +521,9 @@ phase_cut:
     shl r8d, 6
     lea r10, [cut_table]
     add r10, r8
+%ifdef AVX2
+%include "src-avx2/cut.inc"
+%else
     vpmovzxbd zmm3, [r10]
     vpmovzxbd zmm4, [r10 + 16]
     vpermps zmm3, zmm3, zmm0
@@ -512,12 +541,28 @@ phase_cut:
     vsubpd zmm5, zmm5, zmm3
     vsubpd zmm6, zmm6, zmm4
     vdivpd zmm5, zmm5, zmm6
+%endif
     mov r11d, [r10 + 32]
     xor r11d, [flip]
     lea r10, [cut_order]
     shl r11d, 5
     add r10, r11
 .plane:
+%ifdef AVX2
+    vcvtsi2sd xmm8, xmm14, r9d
+    test r9d, r9d
+    jnz .normal
+    vmovsd xmm8, [first_plane]
+.normal:
+    vbroadcastsd ymm8, xmm8
+    vsubpd ymm9, ymm8, ymm3
+    vsubpd ymm8, ymm8, ymm6
+    vfmadd213pd ymm9, ymm4, ymm2
+    vfmadd213pd ymm8, ymm7, ymm5
+    vcvtpd2dq xmm9, ymm9
+    vcvtpd2dq xmm8, ymm8
+    vinserti128 ymm9, ymm9, xmm8, 1
+%else
     vcvtsi2sd xmm7, xmm30, r9d
     test r9d, r9d
     jnz .normal
@@ -527,17 +572,26 @@ phase_cut:
     vsubpd zmm7, zmm7, zmm4
     vfmadd213pd zmm7, zmm5, zmm3
     vcvtpd2dq ymm7, zmm7
+%endif
     xor ecx, ecx
     cmp r9d, r12d
     setge cl
     shl ecx, 4
     vmovdqu xmm8, [r10 + rcx]
+%ifdef AVX2
+    vpermd ymm8, ymm8, ymm9
+%else
     vpermd ymm7, ymm8, ymm7
+%endif
     mov ecx, [rdi + r9 * 4]
     lea edx, [rcx + 1]
     mov [rdi + r9 * 4], edx
     shl rcx, 4
+%ifdef AVX2
+    vmovdqu [rbx + rcx], xmm8
+%else
     vmovdqu [rbx + rcx], xmm7
+%endif
     inc r9d
     cmp r9d, eax
     jb .plane

@@ -1,6 +1,10 @@
 section .rodata align=64
 
 iota: dd 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15
+%ifdef AVX2
+lane_bits: dd 1, 2, 4, 8, 16, 32, 64, 128
+pick_z: dd 1, 4, 7, 7, 0, 0, 0, 0
+%else
 bbox_ref: dd 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 0, 0, 0, 0, 0, 0
 bbox_a: dd 0, 1, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 bbox_b1: dd 4, 5, 3, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
@@ -8,6 +12,7 @@ bbox_c1: dd 8, 6, 7, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 bbox_b2: dd 5, 3, 4, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 bbox_c2: dd 7, 8, 6, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 pick_z: dd 2, 5, 8, 8, 2, 5, 8, 8, 2, 5, 8, 8, 2, 5, 8, 8
+%endif
 backwards: dd 7, 6, 5, 4, 3, 2, 1, 0
 
 %macro CUT 4
@@ -38,6 +43,11 @@ cut_order:
     dd 2, 3, 0, 1
     dd 4, 5, 0, 1
 
+%ifdef AVX2
+%include "src-avx2/invlen-table.inc"
+%include "src-avx2/decimal.inc"
+align 16
+%else
 align 64
 reciprocals:
     dq 45035997, 450359963, 4503599628, 45035996274
@@ -57,6 +67,7 @@ e_order:
     times 64 - ($ - e_order) db 0
 leading: dd 100000, 10000, 100000, 10000, 1000000, 0, 0, 0
 ascii_x: db "0G1 X.YE", "0", 10, 0, 0, 0, 0, 0, 0
+%endif
 abs_mask: dq 0x7FFFFFFFFFFFFFFF, 0x7FFFFFFFFFFFFFFF
 sign_both: dq 0x8000000000000000, 0x8000000000000000
 abs_mask_s: dd 0x7FFFFFFF, 0x7FFFFFFF, 0x7FFFFFFF, 0x7FFFFFFF

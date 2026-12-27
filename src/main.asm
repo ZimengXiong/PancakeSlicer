@@ -179,6 +179,9 @@ thread_setup:
     ret
 
 check_cpu:
+%ifdef AVX2
+%include "src-avx2/cpu.inc"
+%else
     mov eax, 7
     xor ecx, ecx
     cpuid
@@ -196,6 +199,7 @@ check_cpu:
     ret
 .missing:
     FAIL "panasm: this CPU lacks AVX-512 F, DQ, BW, VL, IFMA, VBMI or VBMI2"
+%endif
 
 size_team:
     mov rax, [layer_first]
@@ -551,7 +555,9 @@ make_arena:
     ret
 
 die:
+%ifndef AVX2
     pop rsi
+%endif
     xor edx, edx
 .scan:
     inc edx
