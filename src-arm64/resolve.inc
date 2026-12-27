@@ -660,23 +660,105 @@ Lscan_done:
     ldp x27, x29, [sp], #16
     ret
 
-add_event:
+order_events:
     area x5, EV_T
-    area x8, EV_NEXT
-    area x4, HEAD
-    add x4, x4, x0, lsl #2
-Ladd_event_walk:
-    ldr w1, [x4]
-    cbz w1, Ladd_event_insert
-    ldr d29, [x5, x1, lsl #3]
-    fcmp d28, d29
-    b.lt Ladd_event_insert
-    add x4, x8, x1, lsl #2
-    b Ladd_event_walk
-Ladd_event_insert:
-    str w1, [x8, x2, lsl #2]
-    str w2, [x4]
-    str d28, [x5, x2, lsl #3]
+    mov w6, w20
+Lorder_group:
+    mov w7, w20
+    add w20, w20, #1
+Lorder_insert:
+    mov w12, w20
+    ldr d0, [x5, x4, lsl #3]
+Lorder_walk:
+    add x13, x10, x12, lsl #2
+    ldr w14, [x13, #-4]
+    ldr d1, [x5, x14, lsl #3]
+    fcmp d0, d1
+    b.gt Lorder_put
+    str w14, [x13]
+    sub w12, w12, #1
+    cmp w12, w7
+    b.hi Lorder_walk
+Lorder_put:
+    str w4, [x10, x12, lsl #2]
+    ldr w4, [x9, x4, lsl #2]
+    add w20, w20, #1
+    cbz w4, Lorder_size
+    sub w12, w20, w7
+    cmp w12, #8
+    b.lo Lorder_insert
+    str w4, [x10, x20, lsl #2]
+    ldr w4, [x9, x4, lsl #2]
+    cbnz w4, Lorder_group
+    add w20, w20, #1
+Lorder_size:
+    mov w7, #8
+    sub w21, w20, w6
+    cmp w21, #8
+    b.ls Lorder_fill
+    mov x12, x10
+    mov x13, x11
+Lorder_pass:
+    mov w14, w6
+Lorder_part:
+    mov w15, w14
+    add w16, w14, w7
+    add w19, w16, w7
+    cmp w19, w20
+    csel w19, w19, w20, lo
+    mov w17, w16
+    cmp w16, w20
+    b.hs Lorder_copy
+Lorder_merge:
+    ldr w3, [x12, x15, lsl #2]
+    ldr w4, [x12, x16, lsl #2]
+    ldr d0, [x5, x3, lsl #3]
+    ldr d1, [x5, x4, lsl #3]
+    fcmp d0, d1
+    b.lt Lorder_left
+    str w4, [x13, x14, lsl #2]
+    add w14, w14, #1
+    add w16, w16, #1
+    cmp w16, w19
+    b.lo Lorder_merge
+    b Lorder_copy
+Lorder_left:
+    str w3, [x13, x14, lsl #2]
+    add w14, w14, #1
+    add w15, w15, #1
+    cmp w15, w17
+    b.lo Lorder_merge
+    mov w15, w16
+Lorder_copy:
+    ldr w3, [x12, x15, lsl #2]
+    str w3, [x13, x14, lsl #2]
+    add w15, w15, #1
+    add w14, w14, #1
+    cmp w14, w19
+    b.lo Lorder_copy
+    cmp w14, w20
+    b.lo Lorder_part
+    mov x3, x12
+    mov x12, x13
+    mov x13, x3
+    lsl w7, w7, #1
+    cmp w7, w21
+    b.lo Lorder_pass
+    cmp x12, x10
+    b.eq Lorder_fill
+Lorder_move:
+    ldr w3, [x12, x6, lsl #2]
+    str w3, [x10, x6, lsl #2]
+    str w2, [x11, x6, lsl #2]
+    add w6, w6, #1
+    cmp w6, w20
+    b.lo Lorder_move
+    ret
+Lorder_fill:
+    str w2, [x11, x6, lsl #2]
+    add w6, w6, #1
+    cmp w6, w20
+    b.lo Lorder_fill
     ret
 
 find_crossings:
@@ -1149,7 +1231,6 @@ Lcross_blocks_found:
 Lcross_really_found:
     cbz w12, Lcross_overlap
     mov w21, w0
-    stp x4, x30, [sp, #-16]!
     ext v29.16b, v28.16b, v28.16b, #8
     ext v31.16b, v30.16b, v30.16b, #8
     fmov w13, s27
@@ -1167,12 +1248,12 @@ Lcross_really_found:
     fcvtns w12, d24
     fcvtns w1, d25
     ldr w0, [x28, #TC.nev]
-    mov w4, #MAX_NODES
-    sub w4, w4, #2
-    cmp w0, w4
+    mov w10, #MAX_NODES
+    sub w10, w10, #2
+    cmp w0, w10
     b.hs too_complex
-    add w4, w0, #1
-    str w4, [x28, #TC.nev]
+    add w10, w0, #1
+    str w10, [x28, #TC.nev]
     add x16, x28, x0, lsl #2
     area_add x16, x16, NODE_X
     str w12, [x16]
@@ -1186,16 +1267,19 @@ Lcross_really_found:
     add x16, x28, x2, lsl #2
     area_add x16, x16, EV_SIGN
     stp w5, w13, [x16]
-    mov w0, w21
-    fmov d28, d22
-    bl add_event
+    area x15, HEAD
+    area x16, EV_T
+    add x16, x16, x2, lsl #3
+    stp d22, d23, [x16]
+    area x16, EV_NEXT
+    add x16, x16, x2, lsl #2
+    ldr w12, [x15, x21, lsl #2]
+    ldr w13, [x15, x3, lsl #2]
+    stp w12, w13, [x16]
+    str w2, [x15, x21, lsl #2]
     add w2, w2, #1
-    mov w0, w3
-    fmov d28, d23
-    bl add_event
-    area x8, RAW_X
+    str w2, [x15, x3, lsl #2]
     mov w0, w21
-    ldp x4, x30, [sp], #16
     b Lcross_blocks_hit_next
 
 loop_turns:
@@ -1454,49 +1538,37 @@ Lresolve_contour:
     mov w20, #0
     mov w1, w22
 Lresolve_scan:
-    movi v0.2d, #0
-    movi v1.2d, #0
     add x16, x8, x1, lsl #2
-    ldp q28, q29, [x16]
-    cmeq v2.4s, v0.4s, v28.4s
-    cmeq v3.4s, v1.4s, v29.4s
-    add x16, x8, x1, lsl #2
-    ldp q28, q29, [x16, #32]
-    cmeq v4.4s, v0.4s, v28.4s
-    cmeq v5.4s, v1.4s, v29.4s
-    xtn v29.4h, v2.4s
-    xtn2 v29.8h, v3.4s
-    xtn v29.8b, v29.8h
-    fmov x12, d29
-    and x12, x12, #0x0101010101010101
-    mul x12, x12, x26
-    lsr x0, x12, #56
-    xtn v29.4h, v4.4s
-    xtn2 v29.8h, v5.4s
-    xtn v29.8b, v29.8h
-    fmov x12, d29
-    and x12, x12, #0x0101010101010101
-    mul x12, x12, x26
-    lsr x2, x12, #56
-    lsl w2, w2, #8
-    orr w0, w0, w2
-    mov w13, #65535
-    eor w0, w0, w13
-    cbz w0, Lresolve_scan_next
+    ldp q2, q3, [x16]
+    ldp q4, q5, [x16, #32]
+    cmtst v2.4s, v2.4s, v2.4s
+    cmtst v3.4s, v3.4s, v3.4s
+    cmtst v4.4s, v4.4s, v4.4s
+    cmtst v5.4s, v5.4s, v5.4s
+    uzp1 v2.8h, v2.8h, v3.8h
+    uzp1 v4.8h, v4.8h, v5.8h
+    uzp1 v2.16b, v2.16b, v4.16b
+    shrn v2.8b, v2.8h, #4
+    fmov x0, d2
+    ands x0, x0, #0x1111111111111111
+    b.eq Lresolve_scan_next
 Lresolve_scan_edge:
-    rbit w2, w0
-    clz w2, w2
-    sub w12, w0, #1
-    and w0, w0, w12
-    add w2, w2, w1
+    rbit x2, x0
+    clz x2, x2
+    sub x12, x0, #1
+    and x0, x0, x12
+    add w2, w1, w2, lsr #2
     ldr w4, [x8, x2, lsl #2]
-Lresolve_scan_event:
     str w4, [x10, x20, lsl #2]
+    ldr w4, [x9, x4, lsl #2]
+    cbnz w4, Lresolve_order
     str w2, [x11, x20, lsl #2]
     add w20, w20, #1
-    ldr w4, [x9, x4, lsl #2]
-    cbnz w4, Lresolve_scan_event
-    cbnz w0, Lresolve_scan_edge
+    cbnz x0, Lresolve_scan_edge
+    b Lresolve_scan_next
+Lresolve_order:
+    invoke order_events
+    cbnz x0, Lresolve_scan_edge
 Lresolve_scan_next:
     add w1, w1, #16
     cmp w1, w23
