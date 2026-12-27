@@ -1488,6 +1488,8 @@ Lloc378_message:
 Lloc388_message:
     .ascii "panasm: nothing in this model is thick enough to print"
     .byte 10, 0
+Lopposites_error:
+    .asciz "panasm: opposite duplicate faces cancel all material\n"
 Lpcpuname:
     .asciz "hw.perflevel0.physicalcpu"
 Lcpuname:

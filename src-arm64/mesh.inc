@@ -277,11 +277,9 @@ Lopposites_advance:
     cmp w10, w11
     b.lo Lopposites_next
     cbnz w13, Lopposites_done
-    adr x4, Lopposites_error
+    adrp x4, Lopposites_error@PAGE
+    add x4, x4, Lopposites_error@PAGEOFF
     b die
-Lopposites_error:
-    .asciz "panasm: opposite duplicate faces cancel all material\n"
-.p2align 2
 Lopposites_done:
     ret
 
