@@ -319,8 +319,12 @@ Lput_solid_unsupported:
     cmp w11, w13
     b.ge Lput_solid_bridge
     add w2, w2, #2
+    sub w10, w10, w11
+    lsr w10, w10, #1
     ldr w13, [x28, #TC.anchor]
-    add w11, w11, w13
+    cmp w10, w13
+    csel w10, w13, w10, hi
+    add w11, w11, w10
     ldr w13, [sp]
     cmp w11, w13
     ldr w13, [sp]

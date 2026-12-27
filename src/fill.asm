@@ -255,7 +255,11 @@ put_solid:
     cmp r11d, [rsp]
     jge .bridge
     add edx, 2
-    add r11d, [T + TC.anchor]
+    sub r10d, r11d
+    shr r10d, 1
+    cmp r10d, [T + TC.anchor]
+    cmova r10d, [T + TC.anchor]
+    add r11d, r10d
     cmp r11d, [rsp]
     cmovg r11d, [rsp]
 .bridge:
