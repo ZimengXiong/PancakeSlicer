@@ -555,6 +555,7 @@ fill:
     btr [T + TC.axes], eax
     mov rsi, [T + TC.core]
     call .pass
+    call fit_bridge_rows
     call link_solid
     jmp .extra
 .normal:
@@ -1218,18 +1219,175 @@ fill:
     mov [rsi + rbp * 4], eax
     ret
 
+fit_bridge_rows:
+    mov eax, [T + TC.dir]
+    cmp eax, 2
+    jb .done
+    mov esi, [axis_step]
+    mov edi, [T + TC.jbase]
+    imul edi, esi
+    mov [T + TC.save + 108], edi
+    mov [T + TC.save + 112], esi
+    mov r12d, [T + TC.nlines]
+    test r12d, r12d
+    jz .done
+    mov rdi, [T + TC.core]
+    cmp dword [rdi + SET.nc], 1
+    jne .done
+    mov rcx, [rdi + SET.cn]
+    cmp dword [rcx], 4
+    jne .done
+    mov rcx, [rdi + SET.cs]
+    xor eax, 3
+    mov rdi, [rdi + SET.x + rax * 8]
+    mov ecx, [rcx]
+    lea rdi, [rdi + rcx * 4]
+    mov r10d, [rdi]
+    mov r11d, [rdi + 8]
+    cmp r10d, r11d
+    jl .ordered
+    xchg r10d, r11d
+.ordered:
+    mov eax, [rdi + 4]
+    mov edx, [rdi + 12]
+    cmp eax, edx
+    jl .edges
+    xchg eax, edx
+.edges:
+    sub eax, r10d
+    sub edx, r11d
+    add eax, 100
+    add edx, 100
+    cmp eax, 200
+    ja .done
+    cmp edx, 200
+    ja .done
+    mov r8d, [T + LINE_SOLID + 4]
+    mov r9d, [T + TC.nsolid]
+    test r8d, r8d
+    jz .done
+    mov eax, r8d
+    imul rax, r12
+    cmp rax, r9
+    jne .done
+    mov ecx, r8d
+.bridge:
+    dec ecx
+    cmp dword [T + SO_KIND + rcx * 4], ROLE_BRIDGE
+    jne .next
+    cmp dword [T + SO_IB + rcx * 4], 3
+    je .verify
+.next:
+    test ecx, ecx
+    jnz .bridge
+    ret
+.verify:
+    xor ecx, ecx
+    mov edi, r8d
+    cmp edi, r9d
+    je .measure
+.repeat:
+    mov eax, [T + SO_J + rcx * 4]
+    inc eax
+    cmp eax, [T + SO_J + rdi * 4]
+    jne .done
+%macro CHECK_ROW 1
+    mov eax, [T + %1 + rcx * 4]
+    cmp eax, [T + %1 + rdi * 4]
+    jne .done
+%endmacro
+    CHECK_ROW SO_A
+    CHECK_ROW SO_B
+    CHECK_ROW SO_KIND
+    CHECK_ROW SO_IB
+%unmacro CHECK_ROW 1
+    inc ecx
+    inc edi
+    cmp edi, r9d
+    jb .repeat
+.measure:
+    sub r11d, r10d
+    lea eax, [rsi + rsi * 4]
+    shr eax, 2
+    cmp r11d, eax
+    jb .done
+    lea eax, [r11 + rsi - 1]
+    xor edx, edx
+    div esi
+    cmp eax, r12d
+    je .fit
+    dec eax
+    cmp eax, r12d
+    jne .done
+    lea eax, [r9 + r8]
+    cmp eax, SLOTS - 64
+    ja .done
+.append:
+%macro COPY_ROW 1
+    mov eax, [T + %1 + rcx * 4]
+    mov [T + %1 + rdi * 4], eax
+%endmacro
+    COPY_ROW SO_A
+    COPY_ROW SO_B
+    COPY_ROW SO_KIND
+    COPY_ROW SO_IB
+    COPY_ROW SO_IA
+%unmacro COPY_ROW 1
+    mov [T + SO_J + rdi * 4], r12d
+    inc ecx
+    inc edi
+    cmp ecx, r9d
+    jb .append
+    inc r12d
+    mov [T + TC.nlines], r12d
+    mov [T + TC.nsolid], edi
+    mov [T + LINE_SOLID + r12 * 4], edi
+.fit:
+    vmovsd xmm0, [space_inner]
+    vmulsd xmm0, xmm0, [arg_height]
+    vdivsd xmm0, xmm0, [pi]
+    vsqrtsd xmm0, xmm0, xmm0
+    vaddsd xmm0, xmm0, [step_fill]
+    vaddsd xmm0, xmm0, xmm0
+    vmovsd xmm1, [width_inner]
+    cmp dword [opt_walls], 1
+    jne .inner
+    vmovsd xmm1, [width_outer]
+.inner:
+    vsubsd xmm0, xmm0, xmm1
+    vmulsd xmm0, xmm0, [units]
+    vcvtsd2si eax, xmm0
+    add eax, r11d
+    lea ecx, [r12 + 1]
+    mov edx, ecx
+    shr edx, 1
+    add eax, edx
+    xor edx, edx
+    div ecx
+    mov [T + TC.save + 112], eax
+    dec r12d
+    imul r12d, eax
+    sub r11d, r12d
+    sar r11d, 1
+    add r10d, r11d
+    mov [T + TC.save + 108], r10d
+.done:
+    ret
+
 put_point:
-    mov eax, [T + TC.jbase]
-    add eax, ecx
     cmp dword [T + TC.dir], 2
     jb .diagonal
-    imul eax, [axis_step]
+    mov eax, [T + TC.save + 112]
+    imul eax, ecx
+    add eax, [T + TC.save + 108]
     mov ecx, edx
     cmp dword [T + TC.dir], 3
     je .xy
     xchg ecx, eax
     jmp .xy
 .diagonal:
+    mov eax, [T + TC.jbase]
+    add eax, ecx
     imul eax, [line_step]
     cmp dword [T + TC.dir], 0
     jne .turned

@@ -708,6 +708,7 @@ Lfill_extra:
     str w12, [x16]
     ldr x4, [x28, #TC.core]
     invoke Lfill_pass
+    invoke fit_bridge_rows
     invoke link_solid
     b Lfill_extra
 Lfill_normal:
@@ -1280,14 +1281,175 @@ Lfill_lines_done:
     str w0, [x4, x20, lsl #2]
     ret
 
+fit_bridge_rows:
+    ldr w0, [x28, #TC.dir]
+    cmp w0, #2
+    b.lo Lfit_rows_done
+    ldr w4, [x25, #axis_step]
+    ldr w5, [x28, #TC.jbase]
+    mul w5, w5, w4
+    str w5, [x28, #TC.save + 108]
+    str w4, [x28, #TC.save + 112]
+    ldr w12, [x28, #TC.nlines]
+    cbz w12, Lfit_rows_done
+    ldr x5, [x28, #TC.core]
+    ldr w1, [x5, #SET.nc]
+    cmp w1, #1
+    b.ne Lfit_rows_done
+    ldr x1, [x5, #SET.cn]
+    ldr w1, [x1]
+    cmp w1, #4
+    b.ne Lfit_rows_done
+    ldr x1, [x5, #SET.cs]
+    eor w0, w0, #3
+    ldr x5, [x5, x0, lsl #3]
+    ldr w1, [x1]
+    add x5, x5, x1, lsl #2
+    ldp w10, w0, [x5]
+    ldp w11, w2, [x5, #8]
+    cswap w10, w11, w13
+    cswap w0, w2, w13
+    sub w0, w0, w10
+    sub w2, w2, w11
+    add w0, w0, #100
+    add w2, w2, #100
+    cmp w0, #200
+    b.hi Lfit_rows_done
+    cmp w2, #200
+    b.hi Lfit_rows_done
+    address x6, x28, LINE_SOLID
+    ldr w8, [x6, #4]
+    ldr w9, [x28, #TC.nsolid]
+    cbz w8, Lfit_rows_done
+    umull x0, w8, w12
+    cmp x0, x9
+    b.ne Lfit_rows_done
+    area x19, SO_KIND
+    area x20, SO_IB
+    mov w1, w8
+Lfit_rows_bridge:
+    sub w1, w1, #1
+    ldr w0, [x19, x1, lsl #2]
+    cmp w0, #7
+    b.ne Lfit_rows_next
+    ldr w0, [x20, x1, lsl #2]
+    cmp w0, #3
+    b.eq Lfit_rows_verify
+Lfit_rows_next:
+    cbnz w1, Lfit_rows_bridge
+    ret
+Lfit_rows_verify:
+    area x21, SO_J
+    area x22, SO_A
+    area x23, SO_B
+    mov w1, #0
+    mov w5, w8
+    cmp w5, w9
+    b.eq Lfit_rows_measure
+Lfit_rows_repeat:
+    ldr w0, [x21, x1, lsl #2]
+    ldr w2, [x21, x5, lsl #2]
+    add w0, w0, #1
+    cmp w0, w2
+    b.ne Lfit_rows_done
+    ldr w0, [x22, x1, lsl #2]
+    ldr w2, [x22, x5, lsl #2]
+    cmp w0, w2
+    b.ne Lfit_rows_done
+    ldr w0, [x23, x1, lsl #2]
+    ldr w2, [x23, x5, lsl #2]
+    cmp w0, w2
+    b.ne Lfit_rows_done
+    ldr w0, [x19, x1, lsl #2]
+    ldr w2, [x19, x5, lsl #2]
+    cmp w0, w2
+    b.ne Lfit_rows_done
+    ldr w0, [x20, x1, lsl #2]
+    ldr w2, [x20, x5, lsl #2]
+    cmp w0, w2
+    b.ne Lfit_rows_done
+    add w1, w1, #1
+    add w5, w5, #1
+    cmp w5, w9
+    b.lo Lfit_rows_repeat
+Lfit_rows_measure:
+    sub w11, w11, w10
+    add w0, w4, w4, lsl #2
+    cmp w11, w0, lsr #2
+    b.lo Lfit_rows_done
+    add w0, w11, w4
+    sub w0, w0, #1
+    udiv w0, w0, w4
+    cmp w0, w12
+    b.eq Lfit_rows_pitch
+    sub w0, w0, #1
+    cmp w0, w12
+    b.ne Lfit_rows_done
+    add w0, w9, w8
+    mov w2, #131072
+    sub w2, w2, #64
+    cmp w0, w2
+    b.hi Lfit_rows_done
+    area x7, SO_IA
+Lfit_rows_append:
+    ldr w0, [x22, x1, lsl #2]
+    str w0, [x22, x5, lsl #2]
+    ldr w0, [x23, x1, lsl #2]
+    str w0, [x23, x5, lsl #2]
+    ldr w0, [x19, x1, lsl #2]
+    str w0, [x19, x5, lsl #2]
+    ldr w0, [x20, x1, lsl #2]
+    str w0, [x20, x5, lsl #2]
+    ldr w0, [x7, x1, lsl #2]
+    str w0, [x7, x5, lsl #2]
+    str w12, [x21, x5, lsl #2]
+    add w1, w1, #1
+    add w5, w5, #1
+    cmp w1, w9
+    b.lo Lfit_rows_append
+    add w12, w12, #1
+    str w12, [x28, #TC.nlines]
+    str w5, [x28, #TC.nsolid]
+    str w5, [x6, x12, lsl #2]
+Lfit_rows_pitch:
+    ldr d0, [x25, #space_inner]
+    ldr d1, [x25, #arg_height]
+    fmul d0, d0, d1
+    ldr d1, [x24, #pi]
+    fdiv d0, d0, d1
+    fsqrt d0, d0
+    ldr d1, [x25, #step_fill]
+    fadd d0, d0, d1
+    fadd d0, d0, d0
+    ldr d1, [x25, #width_inner]
+    ldr w0, [x25, #opt_walls]
+    cmp w0, #1
+    b.ne Lfit_rows_inner
+    ldr d1, [x25, #width_outer]
+Lfit_rows_inner:
+    fsub d0, d0, d1
+    ldr d1, [x24, #units]
+    fmul d0, d0, d1
+    fcvtns w0, d0
+    add w0, w0, w11
+    add w1, w12, #1
+    add w0, w0, w1, lsr #1
+    udiv w0, w0, w1
+    str w0, [x28, #TC.save + 112]
+    sub w12, w12, #1
+    msub w11, w12, w0, w11
+    add w10, w10, w11, asr #1
+    str w10, [x28, #TC.save + 108]
+Lfit_rows_done:
+    ret
+
 put_point:
-    ldr w0, [x28, #TC.jbase]
-    add w0, w0, w1
     ldr w12, [x28, #TC.dir]
     cmp w12, #2
     b.lo Lput_point_diagonal
-    ldr w13, [x25, #axis_step]
-    mul w0, w0, w13
+    ldr w13, [x28, #TC.save + 112]
+    ldr w0, [x28, #TC.save + 108]
+    madd w0, w1, w13, w0
     mov w1, w2
     ldr w12, [x28, #TC.dir]
     cmp w12, #3
@@ -1297,6 +1459,8 @@ put_point:
     mov w0, w12
     b Lput_point_xy
 Lput_point_diagonal:
+    ldr w0, [x28, #TC.jbase]
+    add w0, w0, w1
     ldr w13, [x25, #line_step]
     mul w0, w0, w13
     ldr w12, [x28, #TC.dir]
