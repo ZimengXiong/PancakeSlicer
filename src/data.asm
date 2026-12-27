@@ -375,6 +375,8 @@ section .data align=64
 next_tri: dd 0
 align 64
 count_chunk: dd 0
+contour_lead: dd 0
+contour_limit: dd MAX_LAYERS
 align 64
 cut_chunk: dd 0
 align 64

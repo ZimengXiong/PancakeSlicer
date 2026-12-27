@@ -1429,6 +1429,10 @@ take_buffer:
 path_task:
     TRACE 4
     call path_layer
+    cmp dword [supports], 0
+    jne .built
+    call settle_layer
+.built:
     TRACE 0
     cmp dword [seam], 2
     jne .emit
@@ -1627,6 +1631,15 @@ map_buffers:
     cmp dword [ncpus], 1
     cmove ecx, eax
     mov [layer_pool], ecx
+    mov ecx, [nthreads]
+    mov edx, [nlayers]
+    mov rax, [layer_first]
+    cmp qword [rax + rdx * 8], 1500000
+    jb .ready
+    mov [contour_limit], ecx
+    shr ecx, 1
+.ready:
+    mov [contour_lead], ecx
     mov rsi, OUT_BYTES * OUT_CHUNKS
     call map_small
     mov [out_buffers], rax

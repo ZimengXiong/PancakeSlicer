@@ -42,7 +42,7 @@ default rel
 %define PATHS (1 << 18)
 %define POINTS (1 << 21)
 %define LINES (1 << 16)
-%define OUT_LAYERS 63
+%define OUT_LAYERS 16
 %define OUT_CHUNKS 1024
 %define OUT_CHUNK (1 << 18)
 %define OUT_PIECES 8

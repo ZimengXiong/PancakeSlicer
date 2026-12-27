@@ -284,7 +284,7 @@ pipeline:
     jae .path
     sub ecx, eax
     sub ecx, [reach_up]
-    cmp ecx, [nthreads]
+    cmp ecx, [contour_lead]
     jle .contour
 .path:
     mov ecx, [reach_up]
@@ -292,14 +292,17 @@ pipeline:
     cmp ecx, ebx
     cmova ecx, ebx
     cmp edx, ecx
-    jb .contour
+    jb .pending
     lea ecx, [rax + 1]
     lock cmpxchg [next_path], ecx
     jne pipeline
     mov [T + TC.layer], eax
     call path_task
-    call settle_layer
     jmp pipeline
+.pending:
+    add ecx, [contour_limit]
+    cmp [next_contour], ecx
+    jae .wait
 .contour:
     cmp [next_contour], ebx
     jae .wait
@@ -464,6 +467,7 @@ size_team:
     cmp rax, rcx
     cmova rax, rcx
     mov [nthreads], eax
+    mov [contour_lead], eax
     ret
 
 count_cpus:
