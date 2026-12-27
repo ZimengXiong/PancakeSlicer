@@ -976,6 +976,7 @@ Lphase_ribs_normal:
     mov w13, #1
     tst w12, w13
     b.eq Lphase_ribs_along
+    mov w12, #0
     invoke cross_support
 Lphase_ribs_along:
     mov w13, #10
@@ -1156,6 +1157,7 @@ Lphase_ribs_recess_empty:
     str w13, [x28, #TC.rib_kind]
     mov x22, x23
     invoke Lphase_ribs_rows
+    mov w12, #1
     invoke cross_support
     b Lphase_ribs_rows
 Lphase_ribs_rows:
@@ -1412,82 +1414,168 @@ Lphase_ribs_path:
     str x12, [x28, #TC.persist]
     ret
 
+.macro support_planes lane
+    ldr d8, [x4, x9]
+    ldr d9, [x4, x10]
+    add x4, x4, x22
+    and v8.8b, v8.8b, v9.8b
+    and v8.8b, v8.8b, \lane\().8b
+    ins \lane\().d[1], v8.d[0]
+.endm
+
+.macro support_tile op, a, b
+    \op v16.4s, \a\().4s, \b\().4s
+    and v16.16b, v16.16b, v22.16b
+    fmov x0, d16
+    cbz x0, 1f
+    bl Lcross_support_tile
+1:
+    add x6, x6, x11, lsl #3
+.endm
+
 cross_support:
+    str x30, [sp, #-16]!
     mov w13, #1
     str w13, [x28, #TC.turned]
     lsl w0, w22, #3
     str w0, [x28, #TC.rows]
-    ldr w11, [x25, #raster_rows]
-    add w11, w11, #63
+    ldr w20, [x25, #raster_rows]
+    add w11, w20, #63
     lsr w11, w11, #6
     lsl w11, w11, #3
-    mul w0, w0, w11
-    mov w23, w0
+    mul w23, w0, w11
     area x5, RAW_X
-    lsl w1, w0, #1
-    address w1, w1, 4096
-    lsr w1, w1, #3
-    mov w0, #0
-1:
-    str x0, [x5], #8
-    subs x1, x1, #1
-    b.ne 1b
+    lsl w1, w23, #1
+    add w1, w1, #4096
+    movi v31.2d, #0
+Lcross_support_clear:
+    stp q31, q31, [x5], #32
+    stp q31, q31, [x5], #32
+    subs x1, x1, #64
+    b.ne Lcross_support_clear
     area x5, RAW_X+2048
-    mov w20, #0
+    ldr x9, [x25, #raster_size]
+    lsl x10, x9, #1
+    movi v24.8h, #0xaa
+    mov w0, #0xcccc
+    dup v25.4s, w0
+    mov w0, #0xf0f0f0f0
+    dup v26.2d, x0
 Lcross_support_row:
-    mov w19, #0
+    mov x0, #-1
+    lsl w1, w20, #3
+    lsl x1, x0, x1
+    cmp w20, #8
+    csinv x0, x0, x1, hs
+    dup v22.2d, x0
+    mov x6, x5
+    mov x19, #0
 Lcross_support_word:
-    ldr x0, [x21, x19]
-    cbz x0, Lcross_support_next
-Lcross_support_bits:
-    rbit x1, x0
-    clz x1, x1
-    mov w9, w1
-    sub x12, x0, #1
-    and x0, x0, x12
-    add x1, x1, x19, lsl #3
-    mul x1, x1, x11
-    add x16, x5, x1
-    asr w13, w20, #5
-    add x16, x16, w13, sxtw #2
-    ldr w12, [x16]
-    mov w14, #1
-    lsl w14, w14, w20
-    orr w12, w12, w14
-    str w12, [x16]
-    ldr x2, [x25, #raster_size]
     add x4, x21, x19
-    ldr x8, [x4, x2]
-    add x16, x4, x2, lsl #1
-    ldr x13, [x16]
-    and x8, x8, x13
-    mov x14, #1
-    lsl x14, x14, x9
-    and x12, x8, x14
-    cbz x12, Lcross_support_bit_done
-    add x1, x1, x23
-    add x16, x5, x1
-    asr w13, w20, #5
-    add x16, x16, w13, sxtw #2
-    ldr w12, [x16]
-    mov w14, #1
-    lsl w14, w14, w20
-    orr w12, w12, w14
-    str w12, [x16]
-Lcross_support_bit_done:
-    cbnz x0, Lcross_support_bits
+    ld1 {v0.1d}, [x4], x22
+    ld1 {v1.1d}, [x4], x22
+    ld1 {v2.1d}, [x4], x22
+    ld1 {v3.1d}, [x4], x22
+    ld1 {v4.1d}, [x4], x22
+    ld1 {v5.1d}, [x4], x22
+    ld1 {v6.1d}, [x4], x22
+    ldr d7, [x4]
+    orr v8.8b, v0.8b, v1.8b
+    orr v9.8b, v2.8b, v3.8b
+    orr v10.8b, v4.8b, v5.8b
+    orr v11.8b, v6.8b, v7.8b
+    orr v8.8b, v8.8b, v9.8b
+    orr v10.8b, v10.8b, v11.8b
+    orr v8.8b, v8.8b, v10.8b
+    fmov x0, d8
+    cbz x0, Lcross_support_empty
+    add x4, x21, x19
+    cbnz w12, Lcross_support_zip
+    support_planes v0
+    support_planes v1
+    support_planes v2
+    support_planes v3
+    support_planes v4
+    support_planes v5
+    support_planes v6
+    support_planes v7
+Lcross_support_zip:
+    trn1 v8.16b, v0.16b, v1.16b
+    trn2 v9.16b, v0.16b, v1.16b
+    trn1 v10.16b, v2.16b, v3.16b
+    trn2 v11.16b, v2.16b, v3.16b
+    trn1 v12.16b, v4.16b, v5.16b
+    trn2 v13.16b, v4.16b, v5.16b
+    trn1 v14.16b, v6.16b, v7.16b
+    trn2 v15.16b, v6.16b, v7.16b
+    trn1 v0.8h, v8.8h, v10.8h
+    trn2 v2.8h, v8.8h, v10.8h
+    trn1 v1.8h, v9.8h, v11.8h
+    trn2 v3.8h, v9.8h, v11.8h
+    trn1 v4.8h, v12.8h, v14.8h
+    trn2 v6.8h, v12.8h, v14.8h
+    trn1 v5.8h, v13.8h, v15.8h
+    trn2 v7.8h, v13.8h, v15.8h
+    support_tile trn1, v0, v4
+    support_tile trn1, v1, v5
+    support_tile trn1, v2, v6
+    support_tile trn1, v3, v7
+    support_tile trn2, v0, v4
+    support_tile trn2, v1, v5
+    support_tile trn2, v2, v6
+    support_tile trn2, v3, v7
+    b Lcross_support_next
+Lcross_support_empty:
+    add x6, x6, x11, lsl #6
 Lcross_support_next:
     add w19, w19, #8
     cmp w19, w22
     b.lo Lcross_support_word
-    add x21, x21, x22
-    add w20, w20, #1
-    ldr w13, [x25, #raster_rows]
-    cmp w20, w13
-    b.lo Lcross_support_row
-    mov x21, x5
+    add x21, x21, x22, lsl #3
+    add x5, x5, #1
+    subs w20, w20, #8
+    b.gt Lcross_support_row
+    area x21, RAW_X+2048
     mov w22, w11
-Lcross_support_done:
+    ldr x30, [sp], #16
+    ret
+Lcross_support_tile:
+    mov x16, x6
+    add x17, x6, x23
+    ushr v17.2d, v16.2d, #7
+    eor v17.16b, v17.16b, v16.16b
+    and v17.16b, v17.16b, v24.16b
+    shl v18.2d, v17.2d, #7
+    eor v16.16b, v16.16b, v17.16b
+    eor v16.16b, v16.16b, v18.16b
+    ushr v17.2d, v16.2d, #14
+    eor v17.16b, v17.16b, v16.16b
+    and v17.16b, v17.16b, v25.16b
+    shl v18.2d, v17.2d, #14
+    eor v16.16b, v16.16b, v17.16b
+    eor v16.16b, v16.16b, v18.16b
+    ushr v17.2d, v16.2d, #28
+    eor v17.16b, v17.16b, v16.16b
+    and v17.16b, v17.16b, v26.16b
+    shl v18.2d, v17.2d, #28
+    eor v16.16b, v16.16b, v17.16b
+    eor v16.16b, v16.16b, v18.16b
+    st1 {v16.b}[0], [x16], x11
+    st1 {v16.b}[8], [x17], x11
+    st1 {v16.b}[1], [x16], x11
+    st1 {v16.b}[9], [x17], x11
+    st1 {v16.b}[2], [x16], x11
+    st1 {v16.b}[10], [x17], x11
+    st1 {v16.b}[3], [x16], x11
+    st1 {v16.b}[11], [x17], x11
+    st1 {v16.b}[4], [x16], x11
+    st1 {v16.b}[12], [x17], x11
+    st1 {v16.b}[5], [x16], x11
+    st1 {v16.b}[13], [x17], x11
+    st1 {v16.b}[6], [x16], x11
+    st1 {v16.b}[14], [x17], x11
+    st1 {v16.b}[7], [x16], x11
+    st1 {v16.b}[15], [x17], x11
     ret
 
 ground_ribs:
