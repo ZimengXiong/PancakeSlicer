@@ -1,6 +1,6 @@
 align 32
 %macro INV_PAIR 2
-    dd ((%1 >> 7) << 10) | %2
+    dd (%1 & -128), %2
 %endmacro
 invlen_table:
     INV_PAIR 47450752, 707
