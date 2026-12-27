@@ -610,6 +610,12 @@ Lscan_nests_done:
     str w30, [x28, #TC.sb_low]
     str w27, [x28, #TC.sb_width]
     cbz w7, Lscan_done
+    address x10, x28, SRC_BLOCKS
+    movi v9.4s, #8, lsl #24
+    ldr w0, [x28, #TC.setRaw + SET.ns]
+    lsr w0, w0, #4
+    cmp w0, #48
+    b.ls Lscan_linear
     sub w0, w29, w30
     orr w0, w0, #1
     clz w0, w0
@@ -617,10 +623,6 @@ Lscan_nests_done:
     subs w14, w1, w0
     csel w14, wzr, w14, lt
     str w14, [x28, #TC.sb_shift]
-    address x10, x28, SRC_BLOCKS
-    movi v9.4s, #8, lsl #24
-    cmp w7, #16
-    b.ls Lscan_short
     address x15, x28, SORT_COUNT
     movi v0.2d, #0
     mov x1, x15
@@ -687,36 +689,16 @@ Lscan_pad:
     orr v0.16b, v0.16b, v1.16b
     str q0, [x16]
     b Lscan_done
-Lscan_short:
-    mov x1, x4
-Lscan_short_next:
-    ldp w6, w0, [x1]
-    sub w0, w0, w30
-    lsr w0, w0, w14
-    orr x0, x6, x0, lsl #32
-    mov x2, x1
-    cmp x2, x4
-    b.eq Lscan_short_put
-Lscan_short_walk:
-    ldr x3, [x2, #-8]
-    cmp x3, x0
-    b.ls Lscan_short_put
-    str x3, [x2]
-    sub x2, x2, #8
-    cmp x2, x4
-    b.hi Lscan_short_walk
-Lscan_short_put:
-    str x0, [x2]
-    add x1, x1, #8
-    cmp x1, x5
-    b.lo Lscan_short_next
+Lscan_linear:
+    mov w14, #28
+    str w14, [x28, #TC.sb_shift]
     mov w2, #0
-Lscan_short_place:
+Lscan_linear_place:
     ldr w6, [x4], #8
     place_block
     add w2, w2, #1
     cmp w2, w7
-    b.lo Lscan_short_place
+    b.lo Lscan_linear_place
     b Lscan_pad
 Lscan_done:
     ldp x30, x19, [sp], #16
