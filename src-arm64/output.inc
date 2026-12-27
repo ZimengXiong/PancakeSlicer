@@ -293,11 +293,8 @@ Lpublish_next:
     b.ne Lpublish_next
     stp x29, x30, [sp, #-16]!
     ldr x0, [x25, tris]
-    and x0, x0, #-16384
-    ldr w1, [x25, ntri]
-    mov w2, #50
-    mov x3, #96
-    umaddl x1, w1, w2, x3
+    sub x0, x0, #96
+    ldr x1, [x25, stat_buf + 96]
     bl _munmap
     ldr x0, [x25, crossed]
     ldr x1, [x25, crossed_bytes]
