@@ -287,6 +287,10 @@ put_solid:
     mov esi, [T + SO_KIND + rcx * 4 - 4]
     cmp edi, esi
     je .combine
+    cmp edi, ROLE_BRIDGE
+    jae .new
+    cmp esi, ROLE_BRIDGE
+    jae .new
     cmp edi, ROLE_SOLID
     je .right_solid
     cmp esi, ROLE_SOLID
@@ -1136,7 +1140,12 @@ fill:
 .sized:
     mov ecx, r11d
     sub ecx, eax
+    cmp dword [T + TC.grounded], 0
+    je .cantilever
     cmp ecx, [T + TC.anchor]
+    jl .sub
+.cantilever:
+    cmp ecx, [solid_least]
     jl .sub
     push r11
     push rdx
@@ -1303,10 +1312,13 @@ put_point:
 %ifidn %2, SO
     cmp r9d, [solid_reach]
     jg .finish
+    cmp dword [T + TC.kind], ROLE_BRIDGE
+    jae .link
     mov eax, [T + SO_IB + rbp * 4]
     or eax, [T + SO_IB + r10 * 4]
     bt eax, r14d
     jc .finish
+.link:
 %else
     cmp dword [pattern], 1
     je .finish

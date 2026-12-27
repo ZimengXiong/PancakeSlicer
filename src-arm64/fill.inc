@@ -364,6 +364,10 @@ Lput_solid_store:
     ldr w13, [x16]
     cmp w5, w13
     b.eq Lput_solid_combine
+    cmp w5, #7
+    b.hs Lput_solid_new
+    cmp w13, #7
+    b.hs Lput_solid_new
     ldr w12, [x28, #TC.anchor]
     cmp w5, #4
     b.eq Lput_solid_right_solid
@@ -1203,7 +1207,13 @@ Lfill_anchor_left:
     add w0, w0, w13
 Lfill_sized:
     sub w1, w11, w0
+    ldr w12, [x28, #TC.grounded]
+    cbz w12, Lfill_cantilever
     ldr w13, [x28, #TC.anchor]
+    cmp w1, w13
+    b.lt Lfill_sub
+Lfill_cantilever:
+    ldr w13, [x24, #solid_least]
     cmp w1, w13
     b.lt Lfill_sub
     str x11, [sp, #-16]!
@@ -1372,12 +1382,16 @@ Llink_solid_picked:
     ldr w13, [x16]
     cmp w9, w13
     b.gt Llink_solid_finish
+    ldr w12, [x28, #TC.kind]
+    cmp w12, #7
+    b.hs Llink_solid_connect
     area x4, SO_IB
     ldr w0, [x4, x20, lsl #2]
     ldr w1, [x4, x10, lsl #2]
     orr w0, w0, w1
     lsr w0, w0, w23
     tbnz w0, #0, Llink_solid_finish
+Llink_solid_connect:
     mov w20, w10
     b Llink_solid_walk
 Llink_solid_finish:
