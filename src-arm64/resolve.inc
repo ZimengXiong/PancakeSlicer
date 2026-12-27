@@ -1513,6 +1513,14 @@ Lresolve_cleared:
     str wzr, [x0, #SET.nc]
     mov w13, #16
     str w13, [x0, #SET.ns]
+    ldr w12, [x28, #TC.normalizing]
+    mov w13, #1
+    cmp w12, #1
+    b.ls Lresolve_forward
+    str w13, [x28, #TC.normalizing]
+Lresolve_forward:
+    str w13, [x28, #TC.save + 36]
+Lresolve_restart:
     mov w13, #1
     str w13, [x28, #TC.nchain]
     str wzr, [x28, #TC.contour]
@@ -1575,6 +1583,8 @@ Lresolve_scan_next:
     b.lo Lresolve_scan
     str w20, [x28, #TC.nseq]
     cbnz w20, Lresolve_cut
+    ldr w12, [x28, #TC.save + 36]
+    cbz w12, Lresolve_contour
     invoke tallest_edge
     invoke middle_winding
     mov w20, w0
@@ -1630,6 +1640,9 @@ Lresolve_copy:
     ldr x20, [sp], #16
     ldr x5, [x28, #TC.dst]
     cbnz w20, Lresolve_close
+    invoke Lresolve_reverse_contour
+    b Lresolve_close
+Lresolve_reverse_contour:
     ldr x8, [x5]
     ldr x9, [x5, #SET.y]
     mov w2, w0
@@ -1647,6 +1660,7 @@ Lresolve_reverse:
     sub w4, w4, #1
     cmp w2, w4
     b.lo Lresolve_reverse
+    ret
 Lresolve_close:
     sub w1, w1, w0
     invoke close_contour
@@ -1689,7 +1703,8 @@ Lresolve_ordered:
     add w0, w2, #1
     cmp w0, w23
     csel w0, w22, w0, eq
-    cmp w19, #1
+    ldr w12, [x28, #TC.save + 36]
+    cmp w19, w12
     b.ne Lresolve_drop
     ldr w1, [x28, #TC.nchain]
     ldr w12, [x28, #TC.nchain]
@@ -1719,6 +1734,20 @@ Lresolve_single:
     str w1, [x8, x4, lsl #2]
     b Lresolve_chain_next
 Lresolve_drop:
+    cbnz w19, Lresolve_skipped
+    ldr w12, [x28, #TC.normalizing]
+    cmp w12, #1
+    b.ne Lresolve_skipped
+    ldr x12, [x28, #TC.offset]
+    cbnz x12, Lresolve_skipped
+    ldr w12, [x28, #TC.setRaw + SET.nc]
+    cmp w12, #2
+    b.lo Lresolve_skipped
+    ldr w12, [x28, #TC.nseq]
+    tbnz w12, #0, Lresolve_skipped
+    mov w12, #2
+    str w12, [x28, #TC.normalizing]
+Lresolve_skipped:
     ldr w12, [x28, #TC.track]
     cbz w12, Lresolve_drop_mark
     mov w0, w4
@@ -1834,11 +1863,31 @@ Lresolve_closed:
     fcmp d0, d1
     b.lt Lresolve_trace_next
 Lresolve_finish:
+    ldr w12, [x28, #TC.save + 36]
+    cbnz w12, Lresolve_finalize
+    add w1, w1, w0
+    invoke Lresolve_reverse_contour
+    sub w1, w1, w0
+Lresolve_finalize:
     invoke close_contour
 Lresolve_trace_next:
     add w19, w19, #1
     b Lresolve_trace_chain
 Lresolve_done:
+    ldr w12, [x28, #TC.normalizing]
+    cmp w12, #2
+    b.ne Lresolve_result
+    mov w12, #3
+    str w12, [x28, #TC.normalizing]
+    str wzr, [x28, #TC.save + 36]
+    ldr w1, [x28, #TC.nev]
+    area x5, NODE_OUT
+Lresolve_clear_out:
+    str wzr, [x5], #4
+    subs w1, w1, #1
+    b.ne Lresolve_clear_out
+    b Lresolve_restart
+Lresolve_result:
     ldr w0, [x28, #TC.errors]
     ret
 

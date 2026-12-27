@@ -159,6 +159,8 @@ contour_layer:
     or eax, [T + TC.dropped]
     jz .keep
     lea rbx, [T + TC.setE]
+    cmp dword [T + TC.normalizing], 3
+    je .keep
     cmp dword [T + TC.nev], 1
     je .keep
     lea rsi, [T + TC.setA]

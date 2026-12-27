@@ -93,6 +93,9 @@ contour_layer:
     orr w0, w0, w13
     cbz w0, Lcontour_layer_keep
     add x19, x28, #TC.setE
+    ldr w12, [x28, #TC.normalizing]
+    cmp w12, #3
+    b.eq Lcontour_layer_keep
     ldr w12, [x28, #TC.nev]
     cmp w12, #1
     b.eq Lcontour_layer_keep

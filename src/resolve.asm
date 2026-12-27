@@ -1214,6 +1214,12 @@ resolve:
     mov rax, [T + TC.dst]
     mov dword [rax + SET.nc], 0
     mov dword [rax + SET.ns], 16
+    cmp dword [T + TC.normalizing], 1
+    jbe .forward
+    mov dword [T + TC.normalizing], 1
+.forward:
+    mov dword [T + TC.save + 36], 1
+.restart:
     mov dword [T + TC.nchain], 1
     mov dword [T + TC.contour], 0
 .contour:
@@ -1289,6 +1295,8 @@ resolve:
     mov [T + TC.nseq], ebp
     test ebp, ebp
     jnz .cut
+    cmp dword [T + TC.save + 36], 0
+    je .contour
 
     call tallest_edge
     call middle_winding
@@ -1342,6 +1350,9 @@ resolve:
     mov rdi, [T + TC.dst]
     test ebp, ebp
     jnz .close
+    call .reverse_contour
+    jmp .close
+.reverse_contour:
     mov r8, [rdi + SET.x]
     mov r9, [rdi + SET.y]
     mov edx, eax
@@ -1359,6 +1370,7 @@ resolve:
     dec esi
     cmp edx, esi
     jb .reverse
+    ret
 .close:
     sub ecx, eax
     call close_contour
@@ -1400,7 +1412,7 @@ resolve:
     lea eax, [rdx + 1]
     cmp eax, r14d
     cmove eax, r13d
-    cmp ebx, 1
+    cmp ebx, [T + TC.save + 36]
     jne .drop
     mov ecx, [T + TC.nchain]
     inc dword [T + TC.nchain]
@@ -1426,6 +1438,18 @@ resolve:
     mov [r8 + rsi * 4], ecx
     jmp .chain_next
 .drop:
+    test ebx, ebx
+    jnz .skipped
+    cmp dword [T + TC.normalizing], 1
+    jne .skipped
+    cmp qword [T + TC.offset], 0
+    jne .skipped
+    cmp dword [T + TC.setRaw + SET.nc], 2
+    jb .skipped
+    test byte [T + TC.nseq], 1
+    jnz .skipped
+    mov dword [T + TC.normalizing], 2
+.skipped:
     cmp dword [T + TC.track], 0
     je .drop_mark
     mov eax, esi
@@ -1531,11 +1555,27 @@ resolve:
     vucomisd xmm1, [wall_area]
     jb .trace_next
 .finish:
+    cmp dword [T + TC.save + 36], 0
+    jne .finalize
+    add ecx, eax
+    call .reverse_contour
+    sub ecx, eax
+.finalize:
     call close_contour
 .trace_next:
     inc ebx
     jmp .trace_chain
 .done:
+    cmp dword [T + TC.normalizing], 2
+    jne .result
+    mov dword [T + TC.normalizing], 3
+    mov dword [T + TC.save + 36], 0
+    mov ecx, [T + TC.nev]
+    lea rdi, [T + NODE_OUT]
+    xor eax, eax
+    rep stosd
+    jmp .restart
+.result:
     mov eax, [T + TC.errors]
     ret
 
