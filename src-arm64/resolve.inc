@@ -373,6 +373,28 @@ Lwinding_right:
     add w23, w23, w13, lsr #2
 .endm
 
+.macro place_block
+    add x17, x19, x6, lsl #5
+    ldr q0, [x17]
+    ldr w21, [x17, #28]
+    add v0.4s, v0.4s, v9.4s
+    ushr v0.4s, v0.4s, #12
+    and w3, w2, #7
+    lsr w0, w2, #3
+    add x16, x10, x0, lsl #7
+    add x17, x16, x3, lsl #1
+    st1 {v0.h}[0], [x17]
+    add x22, x17, #16
+    st1 {v0.h}[2], [x22]
+    add x22, x17, #32
+    st1 {v0.h}[4], [x22]
+    add x22, x17, #48
+    st1 {v0.h}[6], [x22]
+    strh w6, [x17, #64]
+    add x17, x16, x3, lsl #2
+    str w21, [x17, #80]
+.endm
+
 scan_blocks:
     stp x27, x29, [sp, #-16]!
     stp x30, x19, [sp, #-16]!
@@ -558,17 +580,29 @@ Lscan_convex:
     b Lscan_contour
 Lscan_sort:
     address x0, x28, NESTS
-    movi v0.2d, #0xffffffffffffffff
     lsr w1, w4, #11
-    add w2, w1, #16
-Lscan_nest_pad:
+    ands w6, w1, #15
+    b.eq Lscan_nests_done
     lsr w3, w1, #4
-    and w6, w1, #15
     add x3, x0, x3, lsl #7
-    str h0, [x3, x6, lsl #1]
-    add w1, w1, #1
-    cmp w1, w2
-    b.lo Lscan_nest_pad
+    ldp q0, q1, [x24]
+    ldp q2, q3, [x24, #32]
+    uzp1 v0.8h, v0.8h, v1.8h
+    uzp1 v2.8h, v2.8h, v3.8h
+    dup v4.8h, w6
+    cmhs v0.8h, v0.8h, v4.8h
+    cmhs v2.8h, v2.8h, v4.8h
+    ldp q1, q3, [x3]
+    orr v0.16b, v0.16b, v1.16b
+    orr v2.16b, v2.16b, v3.16b
+    stp q0, q2, [x3]
+    cmp w1, #1
+    b.ne Lscan_nests_done
+    ldr w2, [x17, #28]
+    tbz w2, #8, Lscan_nests_done
+    str wzr, [x28, #TC.sb_n]
+    b Lscan_done
+Lscan_nests_done:
     address x4, x28, SORT_LIST
     sub x7, x5, x4
     lsr w7, w7, #3
@@ -583,6 +617,10 @@ Lscan_nest_pad:
     subs w14, w1, w0
     csel w14, wzr, w14, lt
     str w14, [x28, #TC.sb_shift]
+    address x10, x28, SRC_BLOCKS
+    movi v9.4s, #8, lsl #24
+    cmp w7, #16
+    b.ls Lscan_short
     address x15, x28, SORT_COUNT
     movi v0.2d, #0
     mov x1, x15
@@ -603,18 +641,29 @@ Lscan_count:
     str w2, [x15, x0, lsl #2]
     cmp x1, x5
     b.lo Lscan_count
-    mov w0, #0
     mov x1, x15
-    mov w2, #256
+    mov w2, #64
+    movi v1.2d, #0
 Lscan_prefix:
-    ldp w3, w6, [x1]
-    add w3, w3, w0
-    stp w0, w3, [x1], #8
-    add w0, w3, w6
+    ldp q2, q3, [x1]
+    ext v4.16b, v0.16b, v2.16b, #12
+    ext v5.16b, v0.16b, v3.16b, #12
+    add v2.4s, v2.4s, v4.4s
+    add v3.4s, v3.4s, v5.4s
+    ext v4.16b, v0.16b, v2.16b, #8
+    ext v5.16b, v0.16b, v3.16b, #8
+    add v2.4s, v2.4s, v4.4s
+    add v3.4s, v3.4s, v5.4s
+    dup v4.4s, v2.s[3]
+    add v3.4s, v3.4s, v4.4s
+    add v2.4s, v2.4s, v1.4s
+    add v3.4s, v3.4s, v1.4s
+    ext v4.16b, v1.16b, v2.16b, #12
+    ext v5.16b, v2.16b, v3.16b, #12
+    dup v1.4s, v3.s[3]
+    stp q4, q5, [x1], #32
     subs w2, w2, #1
     b.ne Lscan_prefix
-    address x10, x28, SRC_BLOCKS
-    movi v9.4s, #8, lsl #24
     mov x1, x4
 Lscan_place:
     ldp w6, w0, [x1], #8
@@ -623,38 +672,52 @@ Lscan_place:
     ldr w2, [x15, x0, lsl #2]
     add w3, w2, #1
     str w3, [x15, x0, lsl #2]
-    add x17, x19, x6, lsl #5
-    ldr q0, [x17]
-    ldr w21, [x17, #28]
-    add v0.4s, v0.4s, v9.4s
-    ushr v0.4s, v0.4s, #12
-    and w3, w2, #7
-    lsr w0, w2, #3
-    add x16, x10, x0, lsl #7
-    add x17, x16, x3, lsl #1
-    st1 {v0.h}[0], [x17]
-    add x22, x17, #16
-    st1 {v0.h}[2], [x22]
-    add x22, x17, #32
-    st1 {v0.h}[4], [x22]
-    add x22, x17, #48
-    st1 {v0.h}[6], [x22]
-    strh w6, [x17, #64]
-    add x17, x16, x3, lsl #2
-    str w21, [x17, #80]
+    place_block
     cmp x1, x5
     b.lo Lscan_place
-    mov w0, #0xffff
-    mov w1, w7
-    add w2, w7, #16
 Lscan_pad:
-    and w3, w1, #7
-    lsr w6, w1, #3
+    lsr w6, w7, #3
+    and w3, w7, #7
     add x16, x10, x6, lsl #7
-    strh w0, [x16, x3, lsl #1]
-    add w1, w1, #1
-    cmp w1, w2
-    b.lo Lscan_pad
+    ldp q0, q1, [x24]
+    uzp1 v0.8h, v0.8h, v1.8h
+    dup v1.8h, w3
+    cmhs v0.8h, v0.8h, v1.8h
+    ldr q1, [x16]
+    orr v0.16b, v0.16b, v1.16b
+    str q0, [x16]
+    b Lscan_done
+Lscan_short:
+    mov x1, x4
+Lscan_short_next:
+    ldp w6, w0, [x1]
+    sub w0, w0, w30
+    lsr w0, w0, w14
+    orr x0, x6, x0, lsl #32
+    mov x2, x1
+    cmp x2, x4
+    b.eq Lscan_short_put
+Lscan_short_walk:
+    ldr x3, [x2, #-8]
+    cmp x3, x0
+    b.ls Lscan_short_put
+    str x3, [x2]
+    sub x2, x2, #8
+    cmp x2, x4
+    b.hi Lscan_short_walk
+Lscan_short_put:
+    str x0, [x2]
+    add x1, x1, #8
+    cmp x1, x5
+    b.lo Lscan_short_next
+    mov w2, #0
+Lscan_short_place:
+    ldr w6, [x4], #8
+    place_block
+    add w2, w2, #1
+    cmp w2, w7
+    b.lo Lscan_short_place
+    b Lscan_pad
 Lscan_done:
     ldp x30, x19, [sp], #16
     ldp x27, x29, [sp], #16
