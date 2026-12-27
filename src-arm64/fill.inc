@@ -715,6 +715,10 @@ Lfill_normal:
     ldr x4, [x28, #TC.core]
     ldr w0, [x28, #TC.direction]
     invoke Lfill_pass
+    ldr w12, [x28, #TC.npoint]
+    ldr w13, [x28, #TC.npath]
+    str w12, [x28, #TC.save + 176]
+    str w13, [x28, #TC.save + 180]
     invoke link_solid
     ldr x12, [x25, #arg_infill]
     cbz x12, Lfill_done
@@ -737,6 +741,11 @@ Lfill_pattern:
     invoke Lfill_pass
     b link_sparse
 Lfill_gyroid:
+    ldr w12, [x28, #TC.nsparse]
+    ldr w13, [x28, #TC.nsolid]
+    cmp w13, #0
+    cinc w12, w12, eq
+    str w12, [x28, #TC.save + 184]
     invoke link_sparse
     invoke wave_plan
     mov w13, #2
@@ -745,7 +754,29 @@ Lfill_gyroid:
     ldr w0, [x28, #TC.wave_axis]
     invoke Lfill_pass
     str wzr, [x28, #TC.pass]
-    b gyroid
+    ldr w12, [x28, #TC.save + 184]
+    cbnz w12, gyroid
+    ldr w12, [x28, #TC.grounded]
+    cbz w12, gyroid
+    ldr w12, [x28, #TC.nsparse]
+    cbz w12, Lfill_done
+    ldr w12, [x28, #TC.npath]
+    str x12, [sp, #-16]!
+    invoke gyroid
+    ldr x12, [sp], #16
+    ldr w13, [x28, #TC.npath]
+    cmp w12, w13
+    b.ne Lfill_done
+    ldr w12, [x28, #TC.save + 176]
+    ldr w13, [x28, #TC.save + 180]
+    str w12, [x28, #TC.npoint]
+    str w13, [x28, #TC.npath]
+    mov w13, #3
+    str w13, [x28, #TC.pass]
+    ldr x4, [x28, #TC.core]
+    ldr w0, [x28, #TC.direction]
+    invoke Lfill_pass
+    b link_solid
 Lfill_done:
     ret
 Lfill_pass:
@@ -875,6 +906,12 @@ Lfill_below_done:
 Lfill_sparse:
     ldr w13, [x28, #TC.scoring]
     orr w9, w9, w13
+    ldr w13, [x28, #TC.pass]
+    cmp w13, #3
+    b.ne Lfill_classified
+    str wzr, [x28, #TC.pass]
+    mov w9, #1
+Lfill_classified:
     add x16, x24, #shell_anchor
     ldr w13, [x16]
     str w13, [x28, #TC.save + 104]

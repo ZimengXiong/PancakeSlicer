@@ -562,6 +562,8 @@ fill:
     mov rsi, [T + TC.core]
     mov eax, [T + TC.direction]
     call .pass
+    mov rax, [T + TC.npoint]
+    mov [T + TC.save + 176], rax
     call link_solid
     cmp qword [arg_infill], 0
     je .done
@@ -581,6 +583,12 @@ fill:
     call .pass
     jmp link_sparse
 .gyroid:
+    mov ecx, [T + TC.nsparse]
+    cmp dword [T + TC.nsolid], 0
+    sete al
+    movzx eax, al
+    or ecx, eax
+    mov [T + TC.save + 184], ecx
     call link_sparse
     call wave_plan
     mov dword [T + TC.pass], 2
@@ -588,7 +596,25 @@ fill:
     mov eax, [T + TC.wave_axis]
     call .pass
     mov dword [T + TC.pass], 0
-    jmp gyroid
+    cmp dword [T + TC.save + 184], 0
+    jne gyroid
+    cmp dword [T + TC.grounded], 0
+    je gyroid
+    cmp dword [T + TC.nsparse], 0
+    je .done
+    mov eax, [T + TC.npath]
+    push rax
+    call gyroid
+    pop rax
+    cmp eax, [T + TC.npath]
+    jne .done
+    mov rax, [T + TC.save + 176]
+    mov [T + TC.npoint], rax
+    mov dword [T + TC.pass], 3
+    mov rsi, [T + TC.core]
+    mov eax, [T + TC.direction]
+    call .pass
+    jmp link_solid
 .done:
     ret
 .pass:
@@ -719,6 +745,11 @@ fill:
     inc r9d
 .sparse:
     or r9d, [T + TC.scoring]
+    cmp dword [T + TC.pass], 3
+    jne .classified
+    mov dword [T + TC.pass], 0
+    mov r9d, 1
+.classified:
     mov edx, [shell_anchor]
     mov [T + TC.save + 104], edx
     mov dword [T + TC.save + 68], 0
