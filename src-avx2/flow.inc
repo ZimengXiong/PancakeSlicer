@@ -1,21 +1,3 @@
-    vbroadcastsd ymm10, [per_hundred]
-    lea r8, [T + PV_X]
-    lea r9, [T + PV_Y]
-    lea r8, [r8 + rsi * 4]
-    lea r9, [r9 + rsi * 4]
-    lea r10, [T + UMX]
-    lea r11, [T + UMY]
-    xor ecx, ecx
-    test edx, edx
-    jnz .reversed
-    mov eax, r12d
-    dec eax
-    mov eax, [r8 + rax * 4]
-    mov [T + TC.posx], eax
-    mov eax, r12d
-    dec eax
-    mov eax, [r9 + rax * 4]
-    mov [T + TC.posy], eax
 .forward:
     vcvtdq2pd ymm0, [r8 + rcx * 4]
     vcvtdq2pd ymm1, [r9 + rcx * 4]

@@ -526,9 +526,10 @@ emit_path:
     lea r8, [T + PA_W]
     vmovss xmm12, [r8 + rcx * 4]
 %ifdef AVX2
-%include "src-avx2/flow.inc"
+    vbroadcastsd ymm10, [per_hundred]
 %else
     vbroadcastsd zmm10, [per_hundred]
+%endif
     lea r8, [T + PV_X]
     lea r9, [T + PV_Y]
     lea r8, [r8 + rsi * 4]
@@ -550,6 +551,9 @@ emit_path:
     dec eax
     mov eax, [r9 + rax * 4]
     mov [T + TC.posy], eax
+%ifdef AVX2
+%include "src-avx2/flow.inc"
+%else
 .forward:
     vcvtdq2pd zmm0, [r8 + rcx * 4]
     vcvtdq2pd zmm1, [r9 + rcx * 4]
