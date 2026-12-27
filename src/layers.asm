@@ -46,9 +46,7 @@ reserve:
     ret
 
 take_block:
-    mov eax, [T + TC.layer]
-    imul eax, eax, LAYER_BYTES
-    add rax, [layers]
+    mov rax, [T + TC.allocation]
     cmp dword [rax + LAYER.held], HELD_BLOCKS
     jae .none
     lea rdi, [free_blocks]
@@ -90,18 +88,22 @@ take_block:
     ret
 
 hold_block:
+    mov [T + TC.allocation], rax
     mov dword [T + TC.loose], 0
     mov ecx, [T + TC.block]
     test ecx, ecx
     js .done
-    mov eax, [T + TC.layer]
-    imul eax, eax, LAYER_BYTES
-    add rax, [layers]
-    mov dword [rax + LAYER.held], 1
-    mov [rax + LAYER.blocks], cx
+    mov edx, [rax + LAYER.held]
+    cmp edx, HELD_BLOCKS
+    jae .spill
+    mov [rax + LAYER.blocks + rdx * 2], cx
+    inc dword [rax + LAYER.held]
     lea rdx, [block_uses]
     lock inc dword [rdx + rcx * 4]
 .done:
+    ret
+.spill:
+    mov dword [T + TC.loose], 1
     ret
 
 drop_block:
@@ -131,6 +133,8 @@ persist_array:
 
 contour_layer:
     TRACE 1
+    imul eax, [T + TC.layer], LAYER_BYTES
+    add rax, [layers]
     call hold_block
     call chain_layer
     mov dword [T + TC.normalizing], 1

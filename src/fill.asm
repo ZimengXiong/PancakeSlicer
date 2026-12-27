@@ -418,7 +418,6 @@ put_sparse:
     ret
 
 prepare_axes:
-    mov dword [T + TC.loose], 1
     mov r12d, [T + TC.layer]
     mov r13d, r12d
     add r13d, [opt_top]
@@ -447,6 +446,8 @@ prepare_axes:
     or rdx, -1
     lock cmpxchg [r12 + LAYER.h2], rdx
     jne .check
+    mov rax, r12
+    call hold_block
     push r13
     push r12
     mov rsi, r12
