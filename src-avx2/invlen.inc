@@ -18,8 +18,14 @@
     shr eax, 9
     mov edx, eax
     and edx, 127
-    imul esi, [invlen_table + rdx * 8 + 4]
-    mov edx, [invlen_table + rdx * 8]
+    mov edx, [invlen_table + rdx * 4]
+    push rcx
+    mov ecx, edx
+    and ecx, 1023
+    imul esi, ecx
+    pop rcx
+    and edx, -1024
+    shr edx, 3
     sub edx, esi
     shr edx, 9
     shr eax, 6

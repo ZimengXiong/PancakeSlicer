@@ -523,7 +523,7 @@ phase_cut:
     je .next
     sub r12d, r9d
     sub r12d, eax
-    shl r8d, 6
+    imul r8d, 36
     lea r10, [cut_table]
     add r10, r8
 %ifdef AVX2

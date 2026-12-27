@@ -251,17 +251,20 @@ phase_need:
     mov rdx, rsi
     sub rdx, r12
 .fine:
-    BOX rdx, 1
+    mov r11, rdx
+    call box_1
     vporq zmm20, zmm20, [rsi]
     add rdx, 64
     jmp .write
 .pitch:
     cmp dword [height_um], 300
     jb .standard
-    BOX rsi, 2
+    mov r11, rsi
+    call box_2
     jmp .write
 .standard:
-    BOX rsi, 1
+    mov r11, rsi
+    call box_1
 .write:
     vpandnq zmm3, zmm20, [rsi + r13]
     vmovdqu64 [rdi + rbx], zmm3
@@ -301,7 +304,8 @@ phase_columns:
 .down:
     sub rsi, r13
     sub rdx, r13
-    BOX rdi, 5
+    mov r11, rdi
+    call box_5
     vmovdqa64 zmm6, zmm20
     vporq zmm5, zmm5, zmm20
     sub rdi, r13
@@ -316,16 +320,19 @@ phase_columns:
 .gap:
     add r8, r13
     sub r9, r13
-    BOX r8, 2
+    mov r11, r8
+    call box_2
     vpandnq zmm5, zmm20, zmm5
     cmp dword [gap_steps], 1
     jne .fullgap
-    BOX r9, 2
+    mov r11, r9
+    call box_2
     vpandnq zmm20, zmm6, zmm20
     vpandnq zmm5, zmm20, zmm5
     jmp .tight
 .fullgap:
-    BOX r9, 2
+    mov r11, r9
+    call box_2
     vpandnq zmm5, zmm20, zmm5
 .tight:
     dec r10d
@@ -337,7 +344,8 @@ phase_columns:
     mov rdi, [need_grid]
     add rdi, rbx
     add rdi, r13
-    BOX rdi, 2
+    mov r11, rdi
+    call box_2
     vmovdqa64 zmm4, zmm20
     call exclude_model
     vpandnq zmm4, zmm20, zmm4
@@ -369,9 +377,11 @@ ground_columns:
     vptestmq k1, zmm5, zmm5
     kortestb k1, k1
     jz .next
-    BOX rsi, 1
+    mov r11, rsi
+    call box_1
     vmovdqa64 zmm6, zmm20
-    BOX rdi, 1
+    mov r11, rdi
+    call box_1
     vporq zmm20, zmm20, zmm6
     mov eax, [gap_steps]
     imul rax, r13
@@ -389,13 +399,23 @@ ground_columns:
     ret
 %endif
 
-exclude_model:
-    cmp dword [rib_clearance], 3
-    jb .narrow
-    BOX rsi, 5
+box_1:
+    BOX r11, 1
     ret
-.narrow:
-    BOX rsi, 3
+
+box_2:
+    BOX r11, 2
+    ret
+
+exclude_model:
+    mov r11, rsi
+    cmp dword [rib_clearance], 3
+    jae box_5
+    BOX r11, 3
+    ret
+
+box_5:
+    BOX r11, 5
     ret
 
 phase_ribs:

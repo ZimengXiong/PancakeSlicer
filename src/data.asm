@@ -25,7 +25,6 @@ backwards: dd 7, 6, 5, 4, 3, 2, 1, 0
     times 2 db %2 * 3 + 2
     times 4 db %3 * 3 + 2
     dd %4
-    times 28 db 0
 %endmacro
 align 64
 cut_table:
@@ -256,7 +255,8 @@ STRING set_width, 10, "; line_width = "
 STRING set_end, 10, "; use_relative_e_distances = 1", 10, "; gcode_flavor = marlin", 10
 
 %macro OPTION 4
-    dq %1, %2, %3, %4
+    dd %1, %2
+    dq %3, %4
 %endmacro
 name_height: db "--layer-height", 0
 name_walls: db "--walls", 0
@@ -329,20 +329,6 @@ option_table:
     dq 0
 
 section .data align=64
-next_tri: dd 0
-align 64
-count_chunk: dd 0
-align 64
-cut_chunk: dd 0
-align 64
-next_contour: dd 0
-align 64
-next_path: dd 0
-align 64
-bar_cnt: dd 0
-align 64
-bar_gen: dd 0
-align 64
 free_buffers: dq -1
 write_gen: dd 0
 write_lock: dd 0
@@ -384,6 +370,20 @@ pattern: dd 0
 supports: dd 0
 
 section .bss align=64
+next_tri: resd 1
+alignb 64
+count_chunk: resd 1
+alignb 64
+cut_chunk: resd 1
+alignb 64
+next_contour: resd 1
+alignb 64
+next_path: resd 1
+alignb 64
+bar_cnt: resd 1
+alignb 64
+bar_gen: resd 1
+alignb 64
 first_um: resd 1
 hop_um: resd 1
 retract_um: resd 1

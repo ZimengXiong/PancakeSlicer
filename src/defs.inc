@@ -220,11 +220,22 @@ AREA UMC, POINTS * 8
 %define PERSIST_BYTES (1 << 32)
 %define THREAD_BYTES (PERSIST_OFF + PERSIST_BYTES)
 
-struc TC
-.tid resd 1
+%define TC_BIAS 128
+struc TC, -TC_BIAS
+.save resq 24
 .layer resd 1
-.counts resq 1
+.tid resd 1
+.npoint resd 1
+.npath resd 1
+.dir resd 1
+.pass resd 1
+.nlines resd 1
+.nsparse resd 1
+.src resq 1
+.dst resq 1
+.core resq 1
 .persist resq 1
+.counts resq 1
 .buffer resd 1
 .nseg resd 1
 .seg resq 1
@@ -249,8 +260,6 @@ struc TC
 .track resd 1
 .lazy resd 1
 .dropped resd 1
-.src resq 1
-.dst resq 1
 .nblocks resd 1
 .nblocks_core resd 1
 .nev resd 1
@@ -260,16 +269,11 @@ struc TC
 .nseq resd 1
 .lo resd 1
 .hi resd 1
-.npath resd 1
-.npoint resd 1
 .nopen resd 1
 .nopenpt resd 1
-.dir resd 1
 .jbase resd 1
-.nlines resd 1
 .ncross resd 1
 .nsolid resd 1
-.nsparse resd 1
 .nmed resd 1
 .med_start resd 1
 .med_role resd 1
@@ -312,7 +316,6 @@ struc TC
 .sm_slope resq 4
 .sm_best resq 4
 .sm_last resq 4
-.save resq 24
 .posx resd 1
 .posy resd 1
 .last_role resd 1
@@ -328,13 +331,11 @@ struc TC
 .loss resq 1
 .direction resd 1
 .pitch resq 1
-.core resq 1
 .brims resd 1
 .full_z resd 1
 .light resd 1
 .height resd 1
 .map resq 1
-.pass resd 1
 .wave_axis resd 1
 .rows resd 1
 .wave_hi resd 1

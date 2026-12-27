@@ -183,7 +183,7 @@ wake_all:
     ret
 
 thread_setup:
-    mov rax, PERSIST_OFF
+    mov rax, PERSIST_OFF - TC_BIAS
     add rax, T
     mov [T + TC.persist], rax
 %macro BIND_SET 2
@@ -287,7 +287,7 @@ parse_args:
     add rbx, 8
     lea r8, [option_table]
 .match:
-    mov rdx, [r8]
+    mov edx, [r8]
     test rdx, rdx
     jz .usage
     mov rcx, rsi
@@ -299,7 +299,7 @@ parse_args:
     inc rdx
     test al, al
     jnz .char
-    mov rdx, [r8 + 8]
+    mov edx, [r8 + 4]
     lea rax, [supports]
     cmp rdx, rax
     jne .value
@@ -320,11 +320,11 @@ parse_args:
     je .enum
     call parse_number
     jc .usage
-    vucomisd xmm0, [r8 + 16]
+    vucomisd xmm0, [r8 + 8]
     jb .range
-    vucomisd xmm0, [r8 + 24]
+    vucomisd xmm0, [r8 + 16]
     ja .range
-    mov rdx, [r8 + 8]
+    mov edx, [r8 + 4]
     vmovsd [rdx], xmm0
     lea rax, [arg_bed]
     cmp rdx, rax
@@ -355,7 +355,7 @@ parse_args:
     jb .try
     jmp .usage
 .next:
-    add r8, 32
+    add r8, 24
     jmp .match
 .check:
 %macro INTEGER 2
@@ -593,6 +593,7 @@ make_arena:
     syscall
     lea rax, [r13 + (1 << 21) - 1]
     and rax, -(1 << 21)
+    add rax, TC_BIAS
     mov [arena], rax
     ret
 
