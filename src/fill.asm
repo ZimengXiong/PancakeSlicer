@@ -16,6 +16,22 @@ add_loops:
     mov r14d, [r11 + rbx * 4]
     add r14d, r13d
     inc ebx
+    cmp dword [seam], 0
+    jne .rear
+    mov edi, r13d
+    mov esi, 0x80000000
+.aligned:
+    mov eax, [r9 + rdi * 4]
+    lea eax, [rax * 2]
+    sub eax, [r8 + rdi * 4]
+    cmp eax, esi
+    cmovg ecx, edi
+    cmovg esi, eax
+    inc edi
+    cmp edi, r14d
+    jb .aligned
+    jmp .copy
+.rear:
     vpbroadcastd zmm0, [int_min]
     mov ecx, r13d
 .high:
@@ -44,6 +60,7 @@ add_loops:
 .found:
     tzcnt eax, eax
     add ecx, eax
+.copy:
     mov esi, [T + TC.npoint]
     lea rdi, [T + PV_X]
     lea rdi, [rdi + rsi * 4]
@@ -175,9 +192,14 @@ put_solid:
     ret
 
 put_sparse:
+    cmp dword [T + TC.pass], 2
+    je .keep
     cmp dword [T + TC.save + 28], 0
     jne .done
+.keep:
     mov ecx, [T + TC.nsparse]
+    cmp ecx, SLOTS - 64
+    ja too_complex
     lea rsi, [T + SP_A]
     mov [rsi + rcx * 4], eax
     lea rsi, [T + SP_B]
@@ -200,15 +222,55 @@ fill:
     jne .some
     ret
 .some:
-    mov [T + TC.src], rsi
+    mov dword [T + TC.pass], 0
+    mov eax, [T + TC.direction]
+    call .pass
+    call link_solid
+    cmp qword [arg_infill], 0
+    je .done
+    cmp dword [pattern], 0
+    jne .pattern
     mov eax, [T + TC.layer]
     and eax, 1
+    cmp eax, [T + TC.direction]
+    je link_sparse
+    mov rsi, [T + TC.core]
+    call .pass
+    jmp link_sparse
+.pattern:
+    cmp dword [T + TC.save + 60], 0
+    jne .done
+    cmp dword [pattern], 2
+    je .gyroid
+    call link_sparse
+    mov dword [T + TC.pass], 1
+    mov rsi, [T + TC.core]
+    mov eax, [T + TC.direction]
+    xor eax, 1
+    call .pass
+    jmp link_sparse
+.gyroid:
+    call wave_plan
+    mov dword [T + TC.pass], 2
+    mov rsi, [T + TC.core]
+    mov eax, [T + TC.wave_axis]
+    call .pass
+    mov dword [T + TC.pass], 0
+    jmp gyroid
+.done:
+    ret
+.pass:
+    mov [T + TC.src], rsi
     call hatch
     mov dword [T + TC.nsolid], 0
     mov dword [T + TC.nsparse], 0
     mov eax, [T + TC.layer]
     mov rsi, [layers]
     mov ecx, [T + TC.dir]
+    cmp dword [T + TC.pass], 2
+    jne .index
+    add ecx, 2
+.index:
     imul edx, eax, LAYER_BYTES
     lea rsi, [rsi + rdx]
     lea rsi, [rsi + rcx * 8 + LAYER.h0]
@@ -262,6 +324,11 @@ fill:
     ja .below_done
     inc r9d
 .below_done:
+    vmovsd xmm0, [arg_infill]
+    vucomisd xmm0, [hundred]
+    jb .sparse
+    inc r9d
+.sparse:
     mov [T + TC.save + 56], r8d
     mov [T + TC.save + 60], r9d
     xor ebp, ebp
@@ -454,12 +521,20 @@ fill:
     mov eax, [T + TC.nsparse]
     lea rsi, [T + LINE_SPARSE]
     mov [rsi + rbp * 4], eax
-    call link_solid
-    jmp link_sparse
+    ret
 
 put_point:
     mov eax, [T + TC.jbase]
     add eax, ecx
+    cmp dword [T + TC.dir], 2
+    jb .diagonal
+    imul eax, [axis_step]
+    mov ecx, edx
+    cmp dword [T + TC.dir], 3
+    je .xy
+    xchg ecx, eax
+    jmp .xy
+.diagonal:
     imul eax, [line_step]
     cmp dword [T + TC.dir], 0
     jne .turned
@@ -474,6 +549,7 @@ put_point:
 .store:
     sar eax, 1
     sar ecx, 1
+.xy:
     mov edx, [T + TC.save + 4]
     lea rsi, [T + PV_X]
     mov [rsi + rdx * 4], eax
@@ -558,6 +634,10 @@ put_point:
     cmp r9d, [solid_reach]
     jg .finish
 %else
+    cmp dword [pattern], 1
+    je .finish
+    cmp dword [T + TC.dir], 2
+    jae .finish
     cmp r9d, [sparse_reach]
     jg .finish
     lea rsi, [T + SP_IB]

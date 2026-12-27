@@ -90,6 +90,17 @@ worker:
 .together:
     MARK_MAIN 5
     call phase_contours
+    xor eax, eax
+    call barrier
+    call phase_need
+    cmp dword [supports], 0
+    je .ready
+    xor eax, eax
+    call barrier
+    call phase_columns
+    lea rax, [ground_columns]
+    call barrier
+.ready:
     lea rax, [open_output]
     call barrier
     MARK_MAIN 6
@@ -244,10 +255,7 @@ parse_args:
     mov rsi, [rbx]
     test rsi, rsi
     jz .check
-    mov rdi, [rbx + 8]
-    test rdi, rdi
-    jz .usage
-    add rbx, 16
+    add rbx, 8
     lea r8, [option_table]
 .match:
     mov rdx, [r8]
@@ -262,6 +270,25 @@ parse_args:
     inc rdx
     test al, al
     jnz .char
+    mov rdx, [r8 + 8]
+    lea rax, [supports]
+    cmp rdx, rax
+    jne .value
+    mov dword [supports], 1
+    jmp .option
+.value:
+    mov rdi, [rbx]
+    test rdi, rdi
+    jz .usage
+    add rbx, 8
+    lea r10, [pattern_names]
+    lea rax, [pattern]
+    cmp rdx, rax
+    je .enum
+    lea r10, [seam_names]
+    lea rax, [seam]
+    cmp rdx, rax
+    je .enum
     call parse_number
     jc .usage
     vucomisd xmm0, [r8 + 16]
@@ -270,26 +297,143 @@ parse_args:
     ja .range
     mov rdx, [r8 + 8]
     vmovsd [rdx], xmm0
+    lea rax, [arg_bed]
+    cmp rdx, rax
+    jne .option
+    vmovsd [bed_x], xmm0
+    vmovsd [bed_y], xmm0
     jmp .option
+.enum:
+    xor ecx, ecx
+.try:
+    mov rsi, rdi
+.test:
+    mov al, [r10]
+    cmp al, [rsi]
+    jne .skip
+    inc rsi
+    inc r10
+    test al, al
+    jnz .test
+    mov [rdx], ecx
+    jmp .option
+.skip:
+    cmp byte [r10], 0
+    lea r10, [r10 + 1]
+    jne .skip
+    inc ecx
+    cmp ecx, 3
+    jb .try
+    jmp .usage
 .next:
     add r8, 32
     jmp .match
 .check:
-    vcvtsd2si eax, [arg_walls]
-    mov [opt_walls], eax
-    vcvtsd2si eax, [arg_top]
-    mov [opt_top], eax
-    vcvtsd2si eax, [arg_bottom]
-    mov [opt_bottom], eax
-    vcvtsd2si eax, [arg_threads]
-    mov [opt_threads], eax
+%macro INTEGER 2
+    vcvtsd2si eax, [%1]
+    vcvtsi2sd xmm0, xmm0, eax
+    vucomisd xmm0, [%1]
+    jne .range
+    mov [%2], eax
+%endmacro
+    INTEGER arg_walls, opt_walls
+    INTEGER arg_top, opt_top
+    INTEGER arg_bottom, opt_bottom
+    INTEGER arg_threads, opt_threads
+    INTEGER skirts, skirt_count
+    mov eax, [opt_top]
+    or eax, [opt_bottom]
+    jnz .width
+    cmp qword [arg_infill], 0
+    sete [shell_only]
+.width:
+    cmp qword [arg_width], 0
+    je .height
+    mov rax, [arg_width]
+    mov [width_inner], rax
+    mov [width_outer], rax
+.height:
+    vmovsd xmm0, [width_inner]
+    vmulsd xmm0, xmm0, [units]
+    vmulsd xmm0, xmm0, [half]
+    vcvtsd2si eax, xmm0
+    add eax, 500
+    mov [support_margin], eax
+    cmp qword [arg_first], 0
+    jne .ready
+    mov rax, [arg_height]
+    mov [arg_first], rax
+.ready:
+%macro SCALE_INT 3
+    vmovsd xmm0, [%1]
+    vmulsd xmm0, xmm0, [%2]
+    vcvtsd2si eax, xmm0
+    mov [%3], eax
+%endmacro
+%macro QUANTIZE 3
+    SCALE_INT %1, %2, %3
+    vcvtsi2sd xmm0, xmm0, eax
+    vdivsd xmm0, xmm0, [%2]
+    vmovsd [%1], xmm0
+%endmacro
+    QUANTIZE arg_height, thousand, height_um
+    QUANTIZE arg_first, thousand, first_um
+    QUANTIZE hop, thousand, hop_um
+    QUANTIZE retract, thousand, retract_um
+    QUANTIZE retract_speed, sixty, retract_f
+    QUANTIZE travel_speed, sixty, travel_f
+    SCALE_INT fan, pwm, fan_pwm
+    SCALE_INT bed_x, units, bed_limit
+    SCALE_INT bed_y, units, bed_limit + 4
+    vmovsd xmm0, [arg_first]
+    vmulsd xmm1, xmm0, [round_loss]
+    vmovsd [first_loss], xmm1
+    vmulsd xmm0, xmm0, [per_filament]
+    vmovsd [first_flow], xmm0
+    vmovsd xmm0, [per_hundred]
+    vmulsd xmm0, xmm0, [per_hundred]
+    vmulsd xmm0, xmm0, [ten_d]
+    vdivsd xmm0, xmm0, [travel_speed]
+    vmovsd [cost_travel], xmm0
+    vmovsd xmm0, [retract]
+    vdivsd xmm0, xmm0, [retract_speed]
+    vmovsd xmm1, [hop]
+    vdivsd xmm1, xmm1, [twelve]
+    vaddsd xmm0, xmm0, xmm1
+    vaddsd xmm0, xmm0, xmm0
+    vmovsd [cost_retract], xmm0
+    vmovsd xmm0, [speed]
+    vmovsd xmm1, [outer_speed]
+    vmovsd [role_speed], xmm1
+    vmovsd [role_speed + ROLE_INNER * 8], xmm0
+    vmovsd [role_speed + ROLE_SOLID * 8], xmm0
+    vmovsd [role_speed + ROLE_SPARSE * 8], xmm0
+    mov ecx, ROLES - 1
+    lea rsi, [role_speed]
+.cap:
+    vminsd xmm1, xmm0, [rsi + rcx * 8]
+    vmovsd [rsi + rcx * 8], xmm1
+    dec ecx
+    jnz .cap
+    vminsd xmm0, xmm0, [outer_speed]
+    vminsd xmm0, xmm0, [role_speed + ROLE_OVERHANG * 8]
+    vmovsd [role_speed + ROLE_OVERHANG * 8], xmm0
+    fld qword [angle]
+    fmul qword [radians]
+    fsincos
+    fstp dword [rot_c]
+    fstp dword [rot_s]
     ret
 .range:
     FAIL "panasm: option value out of range"
 .usage:
-    FAIL "usage: panasm in.stl out.gcode [--layer-height 0.2] [--walls 2] [--infill 15] [--top 4] [--bottom 4] [--scale 1] [--bed 350] [--threads 0]"
+    FAIL "usage: panasm in.stl out.gcode [--layer-height mm] [--first-layer-height mm] [--line-width mm] [--walls n] [--top-layers n] [--bottom-layers n] [--infill 0..100] [--infill-pattern rectilinear|grid|gyroid] [--scale n] [--rotate-z degrees] [--bed-x mm] [--bed-y mm] [--threads 0..24] [--nozzle-temp C] [--bed-temp C] [--speed mm/s] [--outer-wall-speed mm/s] [--first-layer-speed mm/s] [--travel-speed mm/s] [--retract mm] [--retract-speed mm/s] [--z-hop mm] [--fan-speed 0..100] [--brim-width mm] [--skirt-loops n] [--supports] [--seam aligned|rear|nearest]"
 
 parse_number:
+    xor r11d, r11d
+    cmp byte [rdi], '-'
+    sete r11b
+    add rdi, r11
     vxorpd xmm0, xmm0, xmm0
     vmovsd xmm1, [one]
     vmovsd xmm3, [ten_d]
@@ -321,6 +465,10 @@ parse_number:
     test r9d, r9d
     jz .bad
     vdivsd xmm0, xmm0, xmm1
+    test r11d, r11d
+    jz .positive
+    vxorpd xmm0, xmm0, [sign_both]
+.positive:
     clc
     ret
 .bad:

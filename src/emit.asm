@@ -258,49 +258,155 @@ measure:
     vmovsd [T + TC.speed_scale], xmm9
     ret
 
+put_nl:
+    mov byte [OUT], 10
+    inc OUT
+    ret
+
+do_retract:
+    cmp dword [retract_um], 0
+    je retract_done
+    TEXT text_retract
+    jmp retract_amount
+do_prime:
+    cmp dword [retract_um], 0
+    je retract_done
+    TEXT text_prime
+retract_amount:
+    mov eax, [retract_um]
+    call put_fixed
+    TEXT text_speed
+    mov eax, [retract_f]
+    call put_uint
+    jmp put_nl
+retract_done:
+    ret
+
+lift:
+    TEXT text_lift
+    call put_fixed
+    TEXT text_lift_speed
+    ret
+
 emit_layer:
     push OUT
     call measure
     pop OUT
     call emit_constants
+    cmp dword [T + TC.layer], 0
+    jne .main_header
+    mov ecx, [T + TC.npath]
+    lea rsi, [T + PA_R]
+.search:
+    dec ecx
+    js .main_header
+    cmp dword [rsi + rcx * 4], ROLE_LOW
+    jne .search
+    mov dword [low_layer], 1
+    TEXT text_layer
+    mov eax, [first_um]
+    shr eax, 1
+    call put_fixed
+    TEXT text_height
+    mov eax, [first_um]
+    shr eax, 1
+    call put_fixed
+    call put_nl
+    jmp .layer_setup
+.main_header:
     TEXT text_layer
     mov eax, [T + TC.layer]
-    inc eax
     imul eax, [height_um]
-    push rax
+    add eax, [first_um]
     call put_fixed
     TEXT text_height
     mov eax, [height_um]
+    cmp dword [T + TC.layer], 0
+    cmove eax, [first_um]
     call put_fixed
-    mov byte [OUT], 10
-    inc OUT
-    pop rax
+    call put_nl
+.layer_setup:
+    mov eax, [T + TC.layer]
+    imul eax, [height_um]
+    add eax, [first_um]
+    mov [T + TC.layer_z], eax
+    mov [T + TC.full_z], eax
+    mov eax, [height_um]
+    mov rcx, [flow_per_width]
+    mov rdx, [cap_loss]
+    cmp dword [T + TC.layer], 0
+    jne .normal
+    mov eax, [first_um]
+    mov rcx, [first_flow]
+    mov rdx, [first_loss]
+.normal:
+    mov [T + TC.height], eax
+    mov [T + TC.flow], rcx
+    mov [T + TC.loss], rdx
+    mov ecx, [T + TC.layer]
+    test ecx, ecx
+    jz .no_fan
+    cmp ecx, 3
+    ja .no_fan
+    TEXT text_fan
+    mov eax, [fan_pwm]
+    imul eax, ecx
+    inc eax
+    xor edx, edx
+    mov ecx, 3
+    div ecx
+    call put_uint
+    call put_nl
+.no_fan:
     cmp dword [T + TC.npath], 0
     jne .some
     ret
 .some:
-    push rax
-    TEXT text_retract
-    TEXT text_lift
-    pop rax
-    call put_fixed
-    TEXT text_lift_speed
-    cmp dword [T + TC.layer], 1
-    jne .no_fan
-    TEXT text_fan
-.no_fan:
+    cmp dword [T + TC.layer], 0
+    jne .begin
+    cmp dword [low_layer], 0
+    je .begin
+    shr dword [T + TC.layer_z], 1
+.begin:
+    call do_retract
+    mov eax, [T + TC.layer_z]
+    add eax, [hop_um]
+    call lift
+    mov rax, [cost_retract]
+    mov [T + TC.seconds], rax
     mov dword [T + TC.last_role], -1
     mov dword [T + TC.last_width], -1
     mov dword [T + TC.save], 1
     vxorpd xmm0, xmm0, xmm0
     vmovsd [T + TC.filament], xmm0
-    vmovsd xmm0, [arg_bed]
-    vmulsd xmm0, xmm0, [units]
-    vcvtsd2si eax, xmm0
+    mov eax, [bed_limit + 4]
     mov [T + TC.posy], eax
+    mov eax, [bed_limit]
     shr eax, 1
     mov [T + TC.posx], eax
 
+    mov eax, [T + TC.layer_z]
+    cmp eax, [T + TC.full_z]
+    je .adhesion
+    mov eax, 1 << ROLE_LOW
+    call emit_group
+    TEXT text_layer
+    mov eax, [first_um]
+    call put_fixed
+    TEXT text_height
+    mov eax, [first_um]
+    call put_fixed
+    call put_nl
+    mov eax, [T + TC.full_z]
+    mov [T + TC.layer_z], eax
+    call lift
+.adhesion:
+    mov eax, 1 << ROLE_SKIRT
+    call emit_group
+    mov eax, 1 << ROLE_BRIM
+    call emit_group
+    mov eax, 1 << ROLE_SUPPORT | 1 << ROLE_INTERFACE | 1 << ROLE_FOOT
+    call emit_group
     push OUT
     mov dword [T + TC.nn_n], 0
     mov eax, 1 << ROLE_INNER
@@ -308,7 +414,7 @@ emit_layer:
     mov [T + TC.save + 8], eax
     mov eax, [T + TC.nn_n]
     mov [T + TC.save + 16], eax
-    mov eax, 1 << ROLE_OUTER
+    mov eax, 1 << ROLE_OUTER | 1 << ROLE_OVERHANG
     call nn_build
     mov [T + TC.save + 12], eax
     mov eax, [T + TC.nn_first]
@@ -351,9 +457,25 @@ emit_layer:
     call take_path
     jmp .wall
 .walls_done:
+    mov eax, 1 << ROLE_GAP | 1 << ROLE_BOTTOM | 1 << ROLE_SOLID | 1 << ROLE_SPARSE | 1 << ROLE_TOP | 1 << ROLE_BRIDGE
+    call emit_group
+    mov eax, [T + TC.layer]
+    mov rcx, [layer_filament]
+    vmovsd xmm0, [T + TC.filament]
+    vmovsd [rcx + rax * 8], xmm0
+    imul eax, eax, LAYER_BYTES
+    add rax, [layers]
+    mov rcx, [T + TC.seconds]
+    mov [rax + LAYER.time], rcx
+    mov rcx, [T + TC.first_xy]
+    mov [rax + LAYER.start], rcx
+    mov rcx, [T + TC.save + 32]
+    mov [rax + LAYER.end], rcx
+    ret
+
+emit_group:
     push OUT
     mov dword [T + TC.nn_n], 0
-    mov eax, 1 << ROLE_GAP | 1 << ROLE_BOTTOM | 1 << ROLE_SOLID | 1 << ROLE_SPARSE | 1 << ROLE_TOP
     call nn_build
     mov [T + TC.save + 8], eax
     pop OUT
@@ -367,10 +489,6 @@ emit_layer:
     call take_path
     jmp .rest
 .finished:
-    mov eax, [T + TC.layer]
-    mov rcx, [layer_filament]
-    vmovsd xmm0, [T + TC.filament]
-    vmovsd [rcx + rax * 8], xmm0
     ret
 
 emit_path:
@@ -389,6 +507,10 @@ emit_path:
     lea r9, [T + PV_Y]
     lea r8, [r8 + rsi * 4]
     lea r9, [r9 + rsi * 4]
+    cmp dword [seam], 2
+    jne .selected
+    call nearest_vertex
+.selected:
     lea r10, [T + UMX]
     lea r11, [T + UMY]
     xor ecx, ecx
@@ -439,8 +561,13 @@ emit_path:
     cmp ecx, r12d
     jb .backward
 .converted:
-    vbroadcastsd zmm13, [flow_per_width]
-    vbroadcastsd zmm14, [cap_loss]
+    vbroadcastsd zmm13, [T + TC.flow]
+    vbroadcastsd zmm14, [T + TC.loss]
+    cmp r13d, ROLE_FOOT
+    jb .bead
+    vmulpd zmm13, zmm13, [half]{1to8}
+    vmulpd zmm14, zmm14, [half]{1to8}
+.bead:
     lea rbp, [T + UMC]
     mov dword [T + TC.save + 40], 0
     vxorps xmm0, xmm0, xmm0
@@ -494,6 +621,7 @@ emit_path:
 .flow:
     lea r8, [T + UME]
     lea ebx, [r12 - 1]
+    vpxorq zmm16, zmm16, zmm16
     vpxorq zmm9, zmm9, zmm9
     vpxor xmm8, xmm8, xmm8
     vpxorq zmm7, zmm7, zmm7
@@ -508,7 +636,6 @@ emit_path:
     vmulpd zmm0, zmm0, zmm0
     vfmadd231pd zmm0, zmm1, zmm1
     vsqrtpd zmm0, zmm0
-    vmulpd zmm0, zmm0, [rbp + rcx * 8]
     mov eax, ebx
     sub eax, ecx
     mov edx, 8
@@ -517,7 +644,8 @@ emit_path:
     mov edx, 0xFF
     bzhi edx, edx, eax
     kmovb k1, edx
-    vmovapd zmm0{k1}{z}, zmm0
+    vaddpd zmm16{k1}, zmm16, zmm0
+    vmulpd zmm0{k1}{z}, zmm0, [rbp + rcx * 8]
     valignq zmm1, zmm0, zmm7, 7
     vaddpd zmm0, zmm0, zmm1
     valignq zmm1, zmm0, zmm7, 6
@@ -536,6 +664,7 @@ emit_path:
     add ecx, 8
     cmp ecx, ebx
     jb .lengths
+    vrndscalesd xmm9, xmm9, xmm9, 8
     vaddsd xmm0, xmm9, [T + TC.filament]
     vmovsd [T + TC.filament], xmm0
 
@@ -549,7 +678,25 @@ emit_path:
 
     cmp r13d, [T + TC.last_role]
     je .same_role
+    mov eax, [T + TC.last_role]
     mov [T + TC.last_role], r13d
+    cmp r13d, ROLE_FOOT
+    jae .half_height
+    cmp eax, ROLE_FOOT
+    jl .role
+    mov eax, [T + TC.height]
+    jmp .change_height
+.half_height:
+    mov eax, [T + TC.height]
+    shr eax, 1
+.change_height:
+    push rsi
+    dec OUT
+    TEXT text_height
+    call put_fixed
+    call put_nl
+    pop rsi
+.role:
     lea r8, [role_text]
     mov eax, r13d
     shl eax, 5
@@ -580,12 +727,24 @@ emit_path:
     vmovsd xmm0, [r8 + r13 * 8]
     vmulsd xmm0, xmm0, [T + TC.speed_scale]
     vmaxsd xmm0, xmm0, [slowest]
+    vminsd xmm0, xmm0, [r8 + r13 * 8]
     cmp dword [T + TC.layer], 0
     jne .fast
     vminsd xmm0, xmm0, [first_speed]
 .fast:
     vmulsd xmm0, xmm0, [sixty]
     vcvtsd2si eax, xmm0
+    vcvtsi2sd xmm0, xmm0, eax
+    vextractf64x4 ymm1, zmm16, 1
+    vaddpd ymm1, ymm1, ymm16
+    vextractf128 xmm2, ymm1, 1
+    vaddpd xmm1, xmm1, xmm2
+    vhaddpd xmm1, xmm1, xmm1
+    vmulsd xmm1, xmm1, [sixty]
+    vdivsd xmm1, xmm1, [thousand]
+    vdivsd xmm1, xmm1, xmm0
+    vaddsd xmm1, xmm1, [T + TC.seconds]
+    vmovsd [T + TC.seconds], xmm1
     push rsi
     call put_uint
     pop rsi
@@ -667,7 +826,11 @@ travel:
     mov [T + TC.save + 24], eax
     mov [T + TC.save + 28], edx
     cmp dword [T + TC.save], 0
-    jne .move
+    je .again
+    mov rcx, [T + TC.save + 24]
+    mov [T + TC.first_xy], rcx
+    jmp .move
+.again:
     mov ecx, eax
     sub ecx, [T + TC.save + 32]
     movsxd rcx, ecx
@@ -678,9 +841,24 @@ travel:
     imul r8, r8
     add rcx, r8
     jz .stay
+    vcvtsi2sd xmm0, xmm0, rcx
+    vsqrtsd xmm0, xmm0, xmm0
+    vmovsd xmm1, [cost_travel]
+    vfmadd213sd xmm0, xmm1, [T + TC.seconds]
+    vmovsd [T + TC.seconds], xmm0
     cmp rcx, [retract_least2]
     jb .move
-    TEXT text_retract
+    vaddsd xmm0, xmm0, [cost_retract]
+    vmovsd [T + TC.seconds], xmm0
+    call do_retract
+    cmp dword [hop_um], 0
+    je .no_hop
+    mov eax, [T + TC.layer_z]
+    add eax, [hop_um]
+    call lift
+.no_hop:
+    mov eax, [T + TC.save + 24]
+    mov edx, [T + TC.save + 28]
     mov dword [T + TC.save], 1
 .move:
     vmovd xmm3, eax
@@ -701,11 +879,19 @@ travel:
     vmovdqu [OUT], ymm0
     popcnt ecx, ecx
     add OUT, rcx
-    TEXT text_travel_speed
+    TEXT text_speed
+    mov eax, [travel_f]
+    call put_uint
+    call put_nl
     cmp dword [T + TC.save], 0
     je .stay
     mov dword [T + TC.save], 0
-    TEXT text_prime
+    cmp dword [hop_um], 0
+    je .prime
+    mov eax, [T + TC.layer_z]
+    call lift
+.prime:
+    call do_prime
 .stay:
     pop r11
     pop rsi
@@ -801,6 +987,10 @@ drain:
 .gathered:
     test r13d, r13d
     jz .unlock
+    cmp dword [write_next], 0
+    jne .header_sent
+    call write_header
+.header_sent:
     mov edi, [out_fd]
     lea rsi, [T + SCRATCH]
     mov edx, r13d
@@ -877,21 +1067,35 @@ open_output:
     mov edx, MADV_NOHUGEPAGE
     mov eax, SYS_madvise
     syscall
-    mov rdi, [out_buffers]
+    ret
+.failed:
+    FAIL "panasm: cannot open the output file"
+
+write_header:
+    lea rdi, [header]
     lea rsi, [text_head]
     mov ecx, text_head_len
     rep movsb
     mov eax, [nlayers]
+    add eax, [low_layer]
     call put_uint
-    lea rsi, [text_start]
-    mov ecx, text_start_len
-    rep movsb
-    mov rsi, [out_buffers]
+    TEXT text_start
+    vcvtsd2si eax, [bed_temp]
+    call put_uint
+    TEXT text_nozzle
+    vcvtsd2si eax, [hotend]
+    call put_uint
+    TEXT text_home
+    vcvtsd2si eax, [bed_temp]
+    call put_uint
+    TEXT text_wait
+    vcvtsd2si eax, [hotend]
+    call put_uint
+    TEXT text_mode
+    lea rsi, [header]
     mov rdx, rdi
     sub rdx, rsi
     jmp write_out
-.failed:
-    FAIL "panasm: cannot open the output file"
 
 %ifdef STATS
 print_stats:
@@ -929,14 +1133,45 @@ print_stats:
 
 write_footer:
     mov rdi, [out_buffers]
-    lea rsi, [text_end]
-    mov ecx, text_end_len
-    rep movsb
+    TEXT text_stop
+    call do_retract
+    mov eax, [nlayers]
+    dec eax
+    imul eax, [height_um]
+    add eax, [first_um]
+    add eax, 5000
+    mov edx, 400000
+    cmp eax, edx
+    cmova eax, edx
+    vcvtsi2sd xmm6, xmm6, eax
+    vdivsd xmm6, xmm6, [thousand]
+    vdivsd xmm6, xmm6, [twelve]
+    vmovsd xmm0, [retract]
+    vdivsd xmm0, xmm0, [retract_speed]
+    vaddsd xmm6, xmm6, xmm0
+    call lift
+    TEXT text_end
     vxorpd xmm0, xmm0, xmm0
+    vpxor xmm5, xmm5, xmm5
     mov ecx, [nlayers]
     mov rsi, [layer_filament]
+    mov rbx, [layers]
 .sum:
-    vaddsd xmm0, xmm0, [rsi + rcx * 8 - 8]
+    vaddsd xmm0, xmm0, [rsi]
+    cmp qword [rbx + LAYER.time], 0
+    je .next
+    vmovq xmm2, [rbx + LAYER.start]
+    vpsubd xmm2, xmm2, xmm5
+    vcvtdq2pd xmm2, xmm2
+    vmulpd xmm2, xmm2, xmm2
+    vhaddpd xmm2, xmm2, xmm2
+    vsqrtsd xmm2, xmm2, xmm2
+    vfmadd231sd xmm6, xmm2, [cost_travel]
+    vaddsd xmm6, xmm6, [rbx + LAYER.time]
+    vmovq xmm5, [rbx + LAYER.end]
+.next:
+    add rbx, LAYER_BYTES
+    add rsi, 8
     dec ecx
     jnz .sum
     vxorpd xmm1, xmm1, xmm1
@@ -945,8 +1180,16 @@ write_footer:
     FAIL "panasm: nothing in this model is thick enough to print"
 .printed:
     vmulsd xmm0, xmm0, [per_hundred]
+    vmulsd xmm5, xmm0, [grams]
     vcvtsd2usi eax, xmm0
     call put_fixed
+    TEXT text_grams
+    vcvtsd2usi eax, xmm5
+    call put_fixed
+    TEXT text_time
+    vcvtsd2usi eax, xmm6
+    call put_uint
+    TEXT text_seconds
 %macro SETTING 1
     lea rsi, [%1]
     mov ecx, %1_len
@@ -960,31 +1203,55 @@ write_footer:
     call put_fixed
 %endmacro
     VALUE set_height, arg_height
-    VALUE set_first, arg_height
+    VALUE set_first, arg_first
     VALUE set_walls, arg_walls
     VALUE set_top, arg_top
     VALUE set_bottom, arg_bottom
+    SETTING set_pattern
+    lea rsi, [pattern_names]
+    mov ecx, [pattern]
+.pattern:
+    test ecx, ecx
+    jz .name
+.skip:
+    lodsb
+    test al, al
+    jnz .skip
+    dec ecx
+    jmp .pattern
+.name:
+    lodsb
+    test al, al
+    jz .named
+    stosb
+    jmp .name
+.named:
     VALUE set_infill, arg_infill
     SETTING set_area
-    vmovsd xmm0, [arg_bed]
-    vcvtsd2si r12d, xmm0
-    mov dword [rdi], '0x0,'
-    add rdi, 4
-    mov eax, r12d
-    call put_uint
+%macro DIM 1
+    vmovsd xmm0, [%1]
+    vmulsd xmm0, xmm0, [thousand]
+    vcvtsd2si eax, xmm0
+    call put_fixed
+%endmacro
+    DIM bed_x
     mov dword [rdi], 'x0,'
     add rdi, 3
-    mov eax, r12d
-    call put_uint
+    DIM bed_x
     mov byte [rdi], 'x'
     inc rdi
-    mov eax, r12d
-    call put_uint
+    DIM bed_y
     mov dword [rdi], ',0x'
     add rdi, 3
-    mov eax, r12d
-    call put_uint
+    DIM bed_y
     SETTING set_rest
+    VALUE set_hotend, hotend
+    VALUE set_bed, bed_temp
+    VALUE set_retract, retract
+    VALUE set_retract_speed, retract_speed
+    VALUE set_hop, hop
+    VALUE set_width, width_inner
+    SETTING set_end
     mov rsi, [out_buffers]
     mov rdx, rdi
     sub rdx, rsi

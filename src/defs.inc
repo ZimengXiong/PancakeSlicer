@@ -20,7 +20,7 @@ default rel
 
 %define UNITS 100000
 %define BIAS 40000000
-%define MAX_THREADS 64
+%define MAX_THREADS 24
 %define MAX_LAYERS 16384
 %define TRI_CHUNK 2048
 %define SLOTS (1 << 21)
@@ -43,7 +43,15 @@ default rel
 %define ROLE_SOLID 4
 %define ROLE_TOP 5
 %define ROLE_SPARSE 6
-%define ROLES 7
+%define ROLE_BRIDGE 7
+%define ROLE_OVERHANG 8
+%define ROLE_SUPPORT 9
+%define ROLE_INTERFACE 10
+%define ROLE_SKIRT 11
+%define ROLE_BRIM 12
+%define ROLE_FOOT 13
+%define ROLE_LOW 14
+%define ROLES 15
 
 %define EQ 0
 %define LT 1
@@ -70,9 +78,16 @@ struc LAYER
 .ns resd 1
 .h0 resq 1
 .h1 resq 1
+.h2 resq 1
+.h3 resq 1
+.wave2 resq 1
+.wave3 resq 1
 .grow resq 1
+.time resq 1
+.start resq 1
+.end resq 1
 endstruc
-%define LAYER_BYTES 64
+%define LAYER_BYTES LAYER_size
 
 %assign tc_next 0
 %assign tc_index 0
@@ -96,6 +111,8 @@ AREA HEAD_FIELDS, 4096
 AREA STACK, 65536
 STACK_TOP equ STACK + 65536
 AREA SCRATCH, 8192
+AREA WAVE_A, LINES * 4
+AREA WAVE_B, LINES * 4
 AREA LINE_COUNT, LINES * 4
 AREA LINE_FIRST, LINES * 4
 AREA LINE_SOLID, LINES * 4
@@ -299,6 +316,28 @@ struc TC
 .nn_first resd 1
 .speed_scale resq 1
 .filament resq 1
+.seconds resq 1
+.layer_z resd 1
+.first_xy resq 1
+.flow resq 1
+.loss resq 1
+.direction resd 1
+.pitch resq 1
+.core resq 1
+.brims resd 1
+.full_z resd 1
+.light resd 1
+.height resd 1
+.map resq 1
+.pass resd 1
+.wave_axis resd 1
+.rows resd 1
+.wave_hi resd 1
+.wave_pitch resd 1
+.wave_s resq 1
+.wave_c resq 1
+.turned resd 1
+.grounded resd 1
 endstruc
 %if TC_size > 4096
 %error thread header too large

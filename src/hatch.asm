@@ -6,7 +6,24 @@ hatch:
     mov r11, [rsi + SET.cn]
     mov r12d, [rsi + SET.nc]
     lea rdi, [T + LEVEL]
-    vbroadcastsd zmm31, [line_inverse]
+    vmovsd xmm31, [line_inverse]
+    mov rcx, [line_step_d]
+    cmp eax, 2
+    jb .pitch
+    vmovsd xmm31, [axis_inverse]
+    mov rcx, [axis_step_d]
+    cmp eax, 4
+    jb .pitch
+    vmovsd xmm31, [cell_inv]
+    mov rcx, [cell_units]
+.pitch:
+    cmp dword [T + TC.pass], 2
+    jne .chosen
+    vmovsd xmm31, [sample_inv]
+    mov rcx, [sample_pitch]
+.chosen:
+    mov [T + TC.pitch], rcx
+    vbroadcastsd zmm31, xmm31
     vpbroadcastd ymm30, [int_bias]
     neg eax
     vpbroadcastd ymm29, eax
@@ -34,6 +51,13 @@ hatch:
     vpaddd ymm2, ymm2, ymm30
     vpmovd2m k1, ymm29
     vmovdqa32 ymm2{k1}, ymm3
+    cmp dword [T + TC.dir], 2
+    jb .diagonal
+    vmovdqa ymm2, ymm1
+    cmp dword [T + TC.dir], 3
+    jne .diagonal
+    vmovdqa ymm2, ymm0
+.diagonal:
     vcvtdq2pd zmm2, ymm2
     vmulpd zmm2, zmm2, zmm31
     vrndscalepd zmm2, zmm2, 10
@@ -115,6 +139,8 @@ hatch:
     mov ecx, [r9 + rsi * 4]
     mov edx, [r8 + rsi * 4 + 4]
     mov ebx, [r9 + rsi * 4 + 4]
+    cmp dword [T + TC.dir], 2
+    jae .axial
     cmp dword [T + TC.dir], 0
     jne .turned
     sub ecx, eax
@@ -132,6 +158,15 @@ hatch:
     sub ecx, edx
     add ebx, edx
     mov edx, ecx
+    jmp .mapped
+.axial:
+    cmp dword [T + TC.dir], 3
+    jne .horizontal
+    xchg eax, ecx
+    xchg edx, ebx
+.horizontal:
+    mov r13d, eax
+    mov eax, ecx
 .mapped:
     vcvtsi2sd xmm0, xmm31, r13d
     vcvtsi2sd xmm1, xmm31, eax
@@ -148,7 +183,7 @@ hatch:
     cmovg ecx, edx
 .line_body:
     vcvtsi2sd xmm4, xmm31, eax
-    vmulsd xmm4, xmm4, [line_step_d]
+    vmulsd xmm4, xmm4, [T + TC.pitch]
     vsubsd xmm4, xmm4, xmm1
     vfmadd213sd xmm4, xmm2, xmm0
     vcvtsd2si edx, xmm4

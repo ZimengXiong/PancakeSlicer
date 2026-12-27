@@ -1,3 +1,17 @@
+%macro ROTATE 1
+    cmp dword [rot_s], 0
+    je %%done
+    vmovdqu32 zmm21, [rotate_idx]
+    vpermps zmm21, zmm21, %1
+    vxorps zmm21, zmm21, [rotate_flip]
+    vmulps zmm21, zmm21, [rot_s]{1to16}
+    vfmadd231ps zmm21, %1, [rot_c]{1to16}
+    mov eax, 0xdb
+    kmovw k7, eax
+    vmovaps %1{k7}, zmm21
+%%done:
+%endmacro
+
 phase_bbox:
     mov eax, 0x1FF
     kmovw k1, eax
@@ -13,6 +27,7 @@ phase_bbox:
     vmovdqu32 zmm30, [bbox_c2]
     mov rax, [tris]
     vmovups xmm4, [rax]
+    ROTATE zmm4
     vmovups zmm5, [bbox_ref]
     vpermps zmm25, zmm5, zmm4
 .claim:
@@ -28,6 +43,7 @@ phase_bbox:
     add rsi, [tris]
 .triangle:
     vmovups zmm4{k1}{z}, [rsi]
+    ROTATE zmm4
     vminps zmm0, zmm4, zmm0
     vmaxps zmm1, zmm4, zmm1
     vfmadd231ps zmm2, zmm4, zmm31
@@ -97,16 +113,19 @@ plan_layers:
     vmulpd ymm3, ymm0, ymm2
     vmulpd ymm4, ymm1, ymm2
     vsubpd ymm5, ymm4, ymm3
-    vmovsd xmm6, [arg_bed]
+    vmovupd [model_size], xmm5
+    vmovsd xmm6, [bed_x]
     vaddsd xmm6, xmm6, [tolerance]
     vucomisd xmm5, xmm6
     ja .large
     vunpckhpd xmm7, xmm5, xmm5
+    vmovsd xmm6, [bed_y]
+    vaddsd xmm6, xmm6, [tolerance]
     vucomisd xmm7, xmm6
     ja .large
     vaddpd xmm6, xmm3, xmm4
     vmulpd xmm6, xmm6, [half]
-    vmovddup xmm7, [arg_bed]
+    vmovupd xmm7, [bed_x]
     vmulpd xmm7, xmm7, [half]
     vsubpd xmm7, xmm7, xmm6
     vmulpd xmm7, xmm7, [units]
@@ -119,10 +138,19 @@ plan_layers:
     vextractf128 xmm9, ymm0, 1
     vextractf128 xmm10, ymm1, 1
     vmulsd xmm9, xmm9, xmm8
-    vmovsd xmm11, [minus_half]
+    vmovsd xmm11, [arg_first]
+    vdivsd xmm11, xmm11, [arg_height]
+    vmovsd xmm12, [one]
+    vsubsd xmm11, xmm12, xmm11
+    vmulsd xmm12, xmm11, [half]
+    vmovsd [first_plane], xmm12
+    vsubsd xmm11, xmm11, [half]
     vsubsd xmm9, xmm11, xmm9
     vmovsd [level_shift], xmm9
     vfmadd213sd xmm10, xmm8, xmm9
+    vucomisd xmm10, [first_plane]
+    jbe .flat
+    vmaxsd xmm10, xmm10, [one]
     vroundsd xmm10, xmm10, xmm10, 10
     vcvttsd2si eax, xmm10
     cmp eax, 1
@@ -130,6 +158,13 @@ plan_layers:
     cmp eax, MAX_LAYERS
     ja .tall
     mov [nlayers], eax
+    mov ecx, eax
+    dec ecx
+    imul ecx, [height_um]
+    add ecx, [first_um]
+    add ecx, [hop_um]
+    cmp ecx, 400000
+    ja .tall
 
     mov ecx, eax
     lea ecx, [rcx * 4 + 64 + 127]
@@ -176,7 +211,7 @@ plan_layers:
     add rax, rbp
     mov [layer_filament], rax
     call plan_beads
-    ret
+    jmp plan_raster
 .large:
     FAIL "panasm: the model is larger than the bed, use --scale or --bed"
 .flat:
@@ -202,19 +237,37 @@ plan_beads:
     vmovsd xmm5, [arg_infill]
     vucomisd xmm5, [tolerance]
     jbe .no_sparse
+    vucomisd xmm5, [hundred]
+    jae .no_sparse
     vdivsd xmm4, xmm4, xmm5
+    cmp dword [pattern], 1
+    jne .single
+    vaddsd xmm4, xmm4, xmm4
+.single:
+    vminsd xmm4, xmm4, [bias_d]
     vroundsd xmm6, xmm4, xmm4, 8
     vmaxsd xmm6, xmm6, [one]
     vcvttsd2si eax, xmm6
     mov [sparse_step], eax
+    cmp dword [pattern], 2
+    je .wave
     vdivsd xmm7, xmm4, xmm6
     vmulsd xmm7, xmm7, xmm3
     jmp .spacing
 .no_sparse:
     mov dword [sparse_step], 1 << 24
+.wave:
     vmovapd xmm7, xmm3
 .spacing:
     vmovsd [space_fill], xmm7
+    vmulsd xmm9, xmm7, [units]
+    vcvtsd2si eax, xmm9
+    mov [axis_step], eax
+    vcvtsi2sd xmm9, xmm9, eax
+    vmovsd [axis_step_d], xmm9
+    vmovsd xmm10, [one]
+    vdivsd xmm10, xmm10, xmm9
+    vmovsd [axis_inverse], xmm10
     vaddsd xmm8, xmm7, xmm1
     vmulsd xmm9, xmm7, [root2]
     vmulsd xmm9, xmm9, [units]
@@ -236,6 +289,17 @@ plan_beads:
     vmovsd [rdi + ROLE_SOLID * 8], xmm8
     vmovsd [rdi + ROLE_TOP * 8], xmm8
     vmovsd [rdi + ROLE_SPARSE * 8], xmm9
+    vmovsd [rdi + ROLE_BRIDGE * 8], xmm8
+    vmovsd [rdi + ROLE_OVERHANG * 8], xmm9
+    vmovsd [rdi + ROLE_BRIM * 8], xmm9
+    vmovsd [rdi + ROLE_SKIRT * 8], xmm9
+    vmovsd [rdi + ROLE_SUPPORT * 8], xmm9
+    vmovsd [rdi + ROLE_INTERFACE * 8], xmm9
+    vmovsd xmm10, [brim]
+    vsubsd xmm11, xmm9, [first_loss]
+    vdivsd xmm10, xmm10, xmm11
+    vcvtsd2si eax, xmm10
+    mov [brim_count], eax
     vmulsd xmm9, xmm0, [per_filament]
     vmovsd [flow_per_width], xmm9
 
@@ -255,10 +319,13 @@ plan_beads:
 
 %macro TRI_LEVELS 0
     vmovups zmm0{k1}{z}, [rsi]
+    ROTATE zmm0
     vpermps zmm1, zmm27, zmm0
     vcvtps2pd ymm1, xmm1
     vfmadd213pd ymm1, ymm31, ymm30
     vrndscalepd ymm2, ymm1, 10
+    vcmppd k6, ymm1, [first_plane]{1to4}, GT
+    vmaxpd ymm2{k6}{z}, ymm2, [one]{1to4}
     vcvttpd2dq xmm2, ymm2
 %endmacro
 
@@ -452,6 +519,10 @@ phase_cut:
     add r10, r11
 .plane:
     vcvtsi2sd xmm7, xmm30, r9d
+    test r9d, r9d
+    jnz .normal
+    vmovsd xmm7, [first_plane]
+.normal:
     vbroadcastsd zmm7, xmm7
     vsubpd zmm7, zmm7, zmm4
     vfmadd213pd zmm7, zmm5, zmm3

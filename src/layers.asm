@@ -93,9 +93,42 @@ contour_layer:
     call persist_hatch
     pop r12
     mov [r12 + LAYER.h1], rax
-    ret
+%assign orientation 2
+%rep 2
+    push r12
+    mov rsi, r12
+    mov eax, orientation
+    call hatch
+    call persist_hatch
+    pop r12
+    mov [r12 + LAYER.h0 + orientation * 8], rax
+%assign orientation orientation + 1
+%endrep
+    cmp dword [pattern], 2
+    jne .prepared
+    mov dword [T + TC.pass], 2
+%assign orientation 2
+%rep 2
+    push r12
+    mov rsi, r12
+    mov eax, orientation
+    call hatch
+    call persist_hatch
+    pop r12
+    mov [r12 + LAYER.wave2 + (orientation - 2) * 8], rax
+%assign orientation orientation + 1
+%endrep
+    mov dword [T + TC.pass], 0
+.prepared:
+    mov rax, [T + TC.persist]
+    sub rax, T
+    mov rcx, THREAD_BYTES - 67108864
+    cmp rax, rcx
+    ja too_complex
+    call outer_layer
+    jmp rasterize
 
-path_layer:
+outer_layer:
     mov dword [T + TC.npath], 0
     mov dword [T + TC.npoint], 0
     mov eax, [T + TC.layer]
@@ -132,6 +165,9 @@ path_layer:
     push r12
     call add_loops
     pop r12
+    ret
+
+inner_walls:
     PARAM md_min, gap_least
     mov dword [T + TC.med_role], ROLE_GAP
     vmovsd xmm2, [space_outer]
@@ -140,7 +176,7 @@ path_layer:
 .wall:
     mov eax, [T + TC.save + 144]
     cmp eax, [opt_walls]
-    jae .interior
+    jae .done
     inc dword [T + TC.save + 144]
     vmulsd xmm1, xmm1, [units]
     vmovsd [T + TC.save + 128], xmm1
@@ -158,7 +194,17 @@ path_layer:
     vmovsd xmm1, [space_inner]
     vmovapd xmm2, xmm1
     jmp .wall
-.interior:
+.done:
+    ret
+
+path_layer:
+    call outer_layer
+    call inner_walls
+    cmp dword [shell_only], 0
+    je .core
+    call bridge_axis
+    jmp .finish
+.core:
     vmulsd xmm2, xmm2, [units]
     vmovsd [T + TC.md_deduct], xmm2
     vmovsd xmm1, [step_fill]
@@ -168,8 +214,14 @@ path_layer:
     mov rbx, r12
     call other_set
     call shrink
-    mov rsi, r12
-    jmp fill
+    mov [T + TC.core], r12
+    call bridge_axis
+    mov rsi, [T + TC.core]
+    call fill
+.finish:
+    call mark_overhangs
+    call adhesion
+    jmp support_paths
 
 other_set:
     lea rax, [T + TC.setN0]
