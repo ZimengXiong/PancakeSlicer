@@ -187,7 +187,7 @@ medial_least: dq 25000.0
 dot_area: dq 200000000.0
 dot_size: dq 100000.0
 dot_width: dq 30000.0
-dot_length: dq 20000.0
+dot_length: dq 10000.0
 follow_limit: dq 1200000.0
 layer_seconds: dq 6.0
 full_speed_time: dq 600000.0

@@ -338,7 +338,7 @@ Ldot_width:
     .double 30000.0
 .set dot_length, 2664
 Ldot_length:
-    .double 20000.0
+    .double 10000.0
 .set follow_limit, 2672
 Lfollow_limit:
     .double 1200000.0

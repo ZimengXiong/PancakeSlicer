@@ -120,8 +120,18 @@ medial:
     add r14d, r13d
     mov [T + TC.lo], r13d
     mov [T + TC.hi], r14d
-    mov eax, [T + TC.npath]
-    mov [T + TC.save + 40], eax
+    cmp dword [T + TC.med_role], ROLE_OUTER
+    jne .sample
+    mov ecx, r13d
+.check_dot:
+    cmp byte [T + FLAG + rcx], 0
+    je .sample
+    inc ecx
+    cmp ecx, r14d
+    jb .check_dot
+    call emit_dot
+    jc .contour
+.sample:
     mov rax, [plus_inf_d]
     mov [T + TC.md_since], rax
     mov r12d, r13d
@@ -166,19 +176,6 @@ medial:
     jb .edge
 .contour_end:
     call flush_medial
-    mov eax, [T + TC.npath]
-    cmp eax, [T + TC.save + 40]
-    jne .contour
-    cmp dword [T + TC.med_role], ROLE_OUTER
-    jne .contour
-    mov ecx, r13d
-.check_dot:
-    cmp byte [T + FLAG + rcx], 0
-    je .contour
-    inc ecx
-    cmp ecx, r14d
-    jb .check_dot
-    call emit_dot
     jmp .contour
 .done:
     ret
@@ -219,7 +216,14 @@ emit_dot:
     vucomisd xmm6, [dot_size]
     ja .done
     vmaxsd xmm7, xmm7, [dot_width]
-    vdivsd xmm8, xmm5, xmm7
+    vmovsd xmm8, [cap_loss]
+    cmp dword [T + TC.layer], 0
+    jne .density
+    vmovsd xmm8, [first_loss]
+.density:
+    vmulsd xmm8, xmm8, [units]
+    vsubsd xmm8, xmm7, xmm8
+    vdivsd xmm8, xmm5, xmm8
     vmaxsd xmm8, xmm8, [dot_length]
     vmulsd xmm8, xmm8, [half]
     vcvtsd2si edx, xmm8
@@ -257,7 +261,10 @@ emit_dot:
     mov ecx, ROLE_OUTER
     vxorps xmm0, xmm0, xmm0
     call add_path
+    stc
+    ret
 .done:
+    clc
     ret
 
 add_path:

@@ -142,8 +142,19 @@ Lmedial_contour:
     add w23, w23, w22
     str w22, [x28, #TC.lo]
     str w23, [x28, #TC.hi]
-    ldr w0, [x28, #TC.npath]
-    str w0, [x28, #TC.save + 40]
+    ldr w12, [x28, #TC.med_role]
+    cbnz w12, Lmedial_sample
+    mov w1, w22
+    area x8, FLAG
+Lmedial_check_dot:
+    ldrb w12, [x8, x1]
+    cbz w12, Lmedial_sample
+    add w1, w1, #1
+    cmp w1, w23
+    b.lo Lmedial_check_dot
+    invoke emit_dot
+    cbnz w0, Lmedial_contour
+Lmedial_sample:
     ldr x0, [x24, #plus_inf_d]
     str x0, [x28, #TC.md_since]
     mov w21, w22
@@ -184,22 +195,6 @@ Lmedial_flagged:
     b.lo Lmedial_edge
 Lmedial_contour_end:
     invoke flush_medial
-    ldr w0, [x28, #TC.npath]
-    ldr w13, [x28, #TC.save + 40]
-    cmp w0, w13
-    b.ne Lmedial_contour
-    ldr w12, [x28, #TC.med_role]
-    cbnz w12, Lmedial_contour
-    mov w1, w22
-Lmedial_check_dot:
-    add x16, x28, x1
-    area_add x16, x16, FLAG
-    ldrb w12, [x16]
-    cbz w12, Lmedial_contour
-    add w1, w1, #1
-    cmp w1, w23
-    b.lo Lmedial_check_dot
-    invoke emit_dot
     b Lmedial_contour
 Lmedial_done:
     ret
@@ -263,7 +258,15 @@ Lemit_dot_point:
     b.gt Lemit_dot_done
     ldr d29, [x24, #dot_width]
     fmaxnm d14, d14, d29
-    fdiv d16, d10, d14
+    ldr d16, [x25, #cap_loss]
+    ldr w12, [x28, #TC.layer]
+    cbnz w12, Lemit_dot_density
+    ldr d16, [x25, #first_loss]
+Lemit_dot_density:
+    ldr d29, [x24, #units]
+    fmul d16, d16, d29
+    fsub d16, d14, d16
+    fdiv d16, d10, d16
     ldr d29, [x24, #dot_length]
     fmaxnm d16, d16, d29
     ldr d29, [x24, #half]
@@ -308,7 +311,10 @@ Lemit_dot_point:
     movi v0.2d, #0
     movi v1.2d, #0
     invoke add_path
+    mov w0, #1
+    ret
 Lemit_dot_done:
+    mov w0, #0
     ret
 
 add_path:
