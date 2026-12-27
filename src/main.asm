@@ -34,6 +34,14 @@ _start:
     mov eax, SYS_write
     syscall
 .footer:
+    cmp dword [floating], 0
+    je .finish
+    mov edi, 2
+    lea rsi, [float_msg]
+    mov edx, float_msg_len
+    mov eax, SYS_write
+    syscall
+.finish:
     call write_footer
     MARK 8
 %ifdef STATS
@@ -406,6 +414,23 @@ parse_args:
     SCALE_INT fan, pwm, fan_pwm
     SCALE_INT bed_x, units, bed_limit
     SCALE_INT bed_y, units, bed_limit + 4
+    cmp qword [bed_z], 0
+    jne .limit
+    mov eax, 400
+    cmp dword [bed_limit], 35000000
+    jne .generic
+    cmp dword [bed_limit + 4], 32000000
+    jne .generic
+    mov eax, 325
+.generic:
+    vcvtsi2sd xmm0, xmm0, eax
+    vmovsd [bed_z], xmm0
+.limit:
+    QUANTIZE bed_z, thousand, z_limit
+    vmovsd xmm0, [max_flow]
+    vmulsd xmm0, xmm0, [per_filament]
+    vmulsd xmm0, xmm0, [sixty]
+    vmovsd [flow_limit], xmm0
     vmovsd xmm0, [arg_first]
     vmulsd xmm1, xmm0, [round_loss]
     vmovsd [first_loss], xmm1
@@ -448,7 +473,7 @@ parse_args:
 .range:
     FAIL "panasm: option value out of range"
 .usage:
-    FAIL "usage: panasm in.stl out.gcode [--layer-height mm] [--first-layer-height mm] [--line-width mm] [--walls n] [--top-layers n] [--bottom-layers n] [--infill 0..100] [--infill-pattern rectilinear|grid|gyroid] [--scale n] [--rotate-z degrees] [--bed-x mm] [--bed-y mm] [--threads 0..24] [--nozzle-temp C] [--bed-temp C] [--speed mm/s] [--outer-wall-speed mm/s] [--first-layer-speed mm/s] [--travel-speed mm/s] [--retract mm] [--retract-speed mm/s] [--z-hop mm] [--fan-speed 0..100] [--brim-width mm] [--skirt-loops n] [--supports] [--seam aligned|rear|nearest]"
+    FAIL "usage: panasm in.stl out.gcode [--layer-height mm] [--first-layer-height mm] [--line-width mm] [--walls n] [--top-layers n] [--bottom-layers n] [--infill 0..100] [--infill-pattern rectilinear|grid|gyroid] [--scale n] [--rotate-z degrees] [--bed-x mm] [--bed-y mm] [--bed-z mm] [--max-volumetric-speed mm3/s] [--threads 0..24] [--nozzle-temp C] [--bed-temp C] [--speed mm/s] [--outer-wall-speed mm/s] [--first-layer-speed mm/s] [--travel-speed mm/s] [--retract mm] [--retract-speed mm/s] [--z-hop mm] [--fan-speed 0..100] [--brim-width mm] [--skirt-loops n] [--supports] [--seam aligned|rear|nearest]"
 
 parse_number:
     xor r11d, r11d

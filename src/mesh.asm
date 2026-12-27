@@ -168,8 +168,7 @@ plan_layers:
     dec ecx
     imul ecx, [height_um]
     add ecx, [first_um]
-    add ecx, [hop_um]
-    cmp ecx, 400000
+    cmp ecx, [z_limit]
     ja .tall
 
     mov ecx, eax
@@ -252,6 +251,8 @@ plan_beads:
     div ecx
     mov [rib_clearance], eax
     vmovsd [cap_loss], xmm1
+    vsubsd xmm9, xmm1, [first_loss]
+    vmovsd [first_spacing], xmm9
 
     vmovsd xmm4, [hundred]
     vmovsd xmm5, [arg_infill]

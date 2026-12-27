@@ -804,7 +804,14 @@ put_point:
     mov ecx, ROLE_SPARSE
 %endif
     lea rax, [role_width]
-    vcvtsd2ss xmm0, xmm0, [rax + rcx * 8]
+    vmovsd xmm0, [rax + rcx * 8]
+%ifidn %2, SO
+    cmp dword [T + TC.layer], 0
+    jne .width
+    vsubsd xmm0, xmm0, [first_spacing]
+.width:
+%endif
+    vcvtsd2ss xmm0, xmm0, xmm0
     call add_path
 .start_next:
     inc ebx

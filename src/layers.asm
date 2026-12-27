@@ -181,6 +181,11 @@ inner_walls:
     mov dword [T + TC.med_role], ROLE_GAP
     vmovsd xmm2, [space_outer]
     vmovsd xmm1, [step_second]
+    cmp dword [T + TC.layer], 0
+    jne .regular
+    vaddsd xmm2, xmm2, [first_spacing]
+    vaddsd xmm1, xmm1, [first_spacing]
+.regular:
     mov dword [T + TC.save + 144], 1
 .wall:
     mov eax, [T + TC.save + 144]
@@ -203,6 +208,10 @@ inner_walls:
     call add_loops
     pop r12
     vmovsd xmm1, [space_inner]
+    cmp dword [T + TC.layer], 0
+    jne .inner
+    vaddsd xmm1, xmm1, [first_spacing]
+.inner:
     vmovapd xmm2, xmm1
     jmp .wall
 .done:
@@ -219,6 +228,12 @@ path_layer:
     vmulsd xmm2, xmm2, [units]
     vmovsd [T + TC.md_deduct], xmm2
     vmovsd xmm1, [step_fill]
+    cmp dword [T + TC.layer], 0
+    jne .regular
+    vmovsd xmm0, [first_spacing]
+    vmulsd xmm0, xmm0, [half]
+    vaddsd xmm1, xmm1, xmm0
+.regular:
     vmulsd xmm1, xmm1, [units]
     vmovsd [T + TC.save + 128], xmm1
     PARAM save + 136, margin_fill

@@ -164,6 +164,7 @@ mark_overhangs:
     mov ebp, [T + PA_C + rbx * 4 - 4]
     add ebp, esi
     mov rdi, [T + TC.save + 160]
+    mov dword [T + TC.save + 168], 0
     xor r10d, r10d
     xor r11d, r11d
     LOADPT xmm0, r8, r9, rsi
@@ -209,6 +210,8 @@ mark_overhangs:
     mov eax, edx
 .backed:
     or r11d, eax
+    cmp eax, 1
+    adc dword [T + TC.save + 168], 0
     mov [T + RAW_SRC + r10 * 4], eax
     mov [T + RAW_X + r10 * 4], esi
     vaddpd xmm0, xmm0, xmm2
@@ -222,6 +225,14 @@ mark_overhangs:
     mov rdi, [T + TC.map]
     test r11d, r11d
     jz .path
+    cmp dword [T + TC.save + 168], 0
+    jne .supported
+    cmp dword [supports], 0
+    jne .supported
+    cmp dword [T + PA_R + rbx * 4 - 4], ROLE_OUTER
+    jne .supported
+    mov dword [floating], 1
+.supported:
     lea r13, [T + FLAG + 16]
     push rdi
     lea rdi, [r13 - 16]

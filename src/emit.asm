@@ -324,6 +324,8 @@ retract_done:
     ret
 
 lift:
+    cmp eax, [z_limit]
+    cmova eax, [z_limit]
     TEXT text_lift
     call put_fixed
     TEXT text_lift_speed
@@ -427,7 +429,11 @@ emit_layer:
     mov eax, [bed_limit]
     shr eax, 1
     mov [T + TC.posx], eax
-
+    cmp dword [seam], 2
+    jne .positioned
+    mov rax, [last_xy]
+    mov [T + TC.posx], rax
+.positioned:
     mov eax, [T + TC.layer_z]
     cmp eax, [T + TC.full_z]
     je .adhesion
@@ -845,6 +851,20 @@ emit_span:
     vminsd xmm0, xmm0, [first_speed]
 .fast:
     vmulsd xmm0, xmm0, [sixty]
+    lea r8, [T + UMC]
+    vmovsd xmm1, [r8]
+    cmp dword [T + TC.save + 40], 0
+    je .limit
+    mov ecx, ebp
+.widest:
+    dec ecx
+    vmaxsd xmm1, xmm1, [r8 + rcx * 8]
+    jnz .widest
+.limit:
+    vmovsd xmm2, [flow_limit]
+    vdivsd xmm2, xmm2, xmm1
+    vroundsd xmm2, xmm2, xmm2, 9
+    vminsd xmm0, xmm0, xmm2
     vcvtsd2si eax, xmm0
     vcvtsi2sd xmm0, xmm0, eax
 %ifdef AVX2
@@ -1039,11 +1059,34 @@ phase_paths:
     jae .done
     mov [T + TC.layer], eax
     call path_layer
+    cmp dword [seam], 2
+    jne .emit
+.wait:
+    mov esi, [emit_next]
+    cmp esi, [T + TC.layer]
+    je .emit
+    lea rdi, [emit_next]
+    call futex_wait
+    jmp .wait
+.emit:
     mov edi, [T + TC.buffer]
     imul rdi, rdi, OUT_BYTES
     add rdi, [out_buffers]
     push rdi
     call emit_layer
+    cmp dword [seam], 2
+    jne .emitted
+    cmp dword [T + TC.npath], 0
+    je .advance
+    mov rax, [T + TC.posx]
+    mov [last_xy], rax
+.advance:
+    push rdi
+    lock inc dword [emit_next]
+    lea rdi, [emit_next]
+    call wake_all
+    pop rdi
+.emitted:
     pop rsi
     sub rdi, rsi
     mov eax, [T + TC.layer]
@@ -1264,7 +1307,7 @@ write_footer:
     imul eax, [height_um]
     add eax, [first_um]
     add eax, 5000
-    mov edx, 400000
+    mov edx, [z_limit]
     cmp eax, edx
     cmova eax, edx
     vcvtsi2sd xmm6, xmm6, eax
@@ -1380,6 +1423,7 @@ write_footer:
     mov dword [rdi], ',0x'
     add rdi, 3
     DIM bed_y
+    VALUE set_z, bed_z
     SETTING set_rest
     VALUE set_hotend, hotend
     VALUE set_bed, bed_temp
