@@ -1543,10 +1543,12 @@ put_point:
 %ifidn %2, SO
     cmp r9d, [solid_reach]
     jg .finish
-    cmp dword [T + TC.grounded], 0
-    jne .avoid
     mov ecx, [T + TC.save + 4]
     mov byte [T + PV_ROLE + rcx - 1], 0
+    mov [T + SO_IA + rbp * 4], ecx
+    mov ecx, [T + TC.npath]
+    not ecx
+    mov [T + SO_KIND + rbp * 4], ecx
     lea edx, [r14 * 2 - 1]
     lea eax, [rbp + rdx]
     cmp eax, [T + TC.nsolid]
@@ -1569,17 +1571,21 @@ put_point:
     mov eax, [rdi + r10 * 4]
     cmp eax, [rsi + rdx * 4]
     jne .link
+    cmp dword [T + TC.kind], ROLE_ROOF
+    jne .later
+    lea eax, [rbp + r14 * 2 - 1]
+    mov ecx, [T + SO_KIND + rax * 4]
+    not ecx
+    cmp dword [T + PA_R + rcx * 4], ROLE_ROOF
+    je .later
+    mov byte [T + PA_SPLIT + rcx], 4
+    mov ecx, [T + SO_IA + rax * 4]
+    mov byte [T + PV_ROLE + rcx - 1], 1
+    jmp .link
+.later:
     mov ecx, [T + TC.save + 4]
     mov byte [T + PV_ROLE + rcx - 1], 1
     mov byte [T + TC.save + 168], 4
-    jmp .link
-.avoid:
-    cmp dword [T + TC.kind], ROLE_BRIDGE
-    jae .link
-    mov eax, [T + SO_IB + rbp * 4]
-    or eax, [T + SO_IB + r10 * 4]
-    bt eax, r14d
-    jc .finish
 .link:
 %else
     cmp dword [pattern], 1

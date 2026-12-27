@@ -1616,11 +1616,15 @@ Llink_solid_picked:
     ldr w13, [x16]
     cmp w9, w13
     b.gt Llink_solid_finish
-    ldr w12, [x28, #TC.grounded]
-    cbnz w12, Llink_solid_avoid
     ldr w1, [x28, #TC.save + 4]
     area x6, PV_ROLE-1
     strb wzr, [x6, x1]
+    area x4, SO_IA
+    str w1, [x4, x20, lsl #2]
+    area x4, SO_KIND
+    ldr w13, [x28, #TC.npath]
+    mvn w13, w13
+    str w13, [x4, x20, lsl #2]
     lsl w2, w23, #1
     sub w2, w2, #1
     add w0, w20, w2
@@ -1649,21 +1653,29 @@ Llink_solid_other:
     ldr w13, [x4, x2, lsl #2]
     cmp w12, w13
     b.ne Llink_solid_connect
+    ldr w12, [x28, #TC.kind]
+    cmp w12, #15
+    b.ne Llink_solid_later
+    area x4, SO_KIND
+    ldr w13, [x4, x0, lsl #2]
+    mvn w13, w13
+    area x4, PA_R
+    ldr w12, [x4, x13, lsl #2]
+    cmp w12, #15
+    b.eq Llink_solid_later
+    area x4, PA_SPLIT
+    mov w12, #4
+    strb w12, [x4, x13]
+    area x4, SO_IA
+    ldr w13, [x4, x0, lsl #2]
+    mov w12, #1
+    strb w12, [x6, x13]
+    b Llink_solid_connect
+Llink_solid_later:
     mov w12, #1
     strb w12, [x6, x1]
     mov w12, #4
     strb w12, [x28, #TC.save + 168]
-    b Llink_solid_connect
-Llink_solid_avoid:
-    ldr w12, [x28, #TC.kind]
-    cmp w12, #7
-    b.hs Llink_solid_connect
-    area x4, SO_IB
-    ldr w0, [x4, x20, lsl #2]
-    ldr w1, [x4, x10, lsl #2]
-    orr w0, w0, w1
-    lsr w0, w0, w23
-    tbnz w0, #0, Llink_solid_finish
 Llink_solid_connect:
     mov w20, w10
     b Llink_solid_walk
