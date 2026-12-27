@@ -663,6 +663,8 @@ emit_path:
     pop rax
     test eax, eax
     jz emit_span
+    cmp eax, 4
+    je .links
     cmp eax, 1
     je .roles
     mov ecx, [r8 + rdx * 4]
@@ -678,6 +680,62 @@ emit_path:
 .orient:
     lea edx, [rax - 2]
     jmp emit_span
+.links:
+    lea r10, [T + PV_ROLE + rsi]
+    test edx, edx
+    jnz .back
+.front:
+    mov ecx, 2
+.next_front:
+    cmp ecx, r12d
+    jae emit_span
+    cmp byte [r10 + rcx - 1], 0
+    jne .forward_piece
+    add ecx, 2
+    jmp .next_front
+.forward_piece:
+    sub r12d, ecx
+    push r12
+    lea rax, [r8 + rcx * 4]
+    push rax
+    lea rax, [r9 + rcx * 4]
+    push rax
+    add r10, rcx
+    mov r12d, ecx
+    jmp .part
+.back:
+    mov ecx, r12d
+.next_back:
+    sub ecx, 2
+    jz emit_span
+    cmp byte [r10 + rcx - 1], 0
+    je .next_back
+    push rcx
+    push r8
+    push r9
+    lea r8, [r8 + rcx * 4]
+    lea r9, [r9 + rcx * 4]
+    sub r12d, ecx
+.part:
+    push r10
+    push rdx
+    push rsi
+    push r13
+    vmovd eax, xmm12
+    push rax
+    call emit_span
+    pop rax
+    vmovd xmm12, eax
+    pop r13
+    pop rsi
+    pop rdx
+    pop r10
+    pop r9
+    pop r8
+    pop r12
+    test edx, edx
+    jnz .back
+    jmp .front
 .roles:
     lea r10, [T + PV_ROLE + rsi]
     lea rax, [T + E_X]

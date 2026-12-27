@@ -1426,6 +1426,9 @@ put_point:
     mov eax, [rsi + rbx * 4]
     mov [T + TC.kind], eax
     mov ebp, ebx
+%ifidn %2, SO
+    mov byte [T + TC.save + 168], 0
+%endif
     xor r14d, r14d
 .walk:
     lea rsi, [T + %2_KIND]
@@ -1510,7 +1513,36 @@ put_point:
     cmp r9d, [solid_reach]
     jg .finish
     cmp dword [T + TC.grounded], 0
-    je .link
+    jne .avoid
+    mov ecx, [T + TC.save + 4]
+    mov byte [T + PV_ROLE + rcx - 1], 0
+    lea edx, [r14 * 2 - 1]
+    lea eax, [rbp + rdx]
+    cmp eax, [T + TC.nsolid]
+    jae .link
+    add edx, r10d
+    lea ecx, [r10 * 2 + r14]
+    not ecx
+    mov [T + SO_IB + rbp * 4], ecx
+    lea ecx, [rdx * 2 + r14]
+    xor ecx, -2
+    cmp ecx, [T + SO_IB + rax * 4]
+    jne .link
+    lea rsi, [T + SO_A]
+    test r14d, r14d
+    jnz .other
+    lea rsi, [T + SO_B]
+.other:
+    cmp r13d, [rsi + rax * 4]
+    jne .link
+    mov eax, [rdi + r10 * 4]
+    cmp eax, [rsi + rdx * 4]
+    jne .link
+    mov ecx, [T + TC.save + 4]
+    mov byte [T + PV_ROLE + rcx - 1], 1
+    mov byte [T + TC.save + 168], 4
+    jmp .link
+.avoid:
     cmp dword [T + TC.kind], ROLE_BRIDGE
     jae .link
     mov eax, [T + SO_IB + rbp * 4]
@@ -1580,6 +1612,10 @@ put_point:
 %endif
     vcvtsd2ss xmm0, xmm0, xmm0
     call add_path
+%ifidn %2, SO
+    mov dl, [T + TC.save + 168]
+    mov [T + PA_SPLIT + rax - 1], dl
+%endif
 .start_next:
     inc ebx
     jmp .start

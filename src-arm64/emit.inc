@@ -907,6 +907,8 @@ Lemit_path_selected:
     ldr x19, [sp], #16
     ldr x0, [sp], #16
     cbz w0, emit_span
+    cmp w0, #4
+    b.eq Lemit_path_links
     cmp w0, #1
     b.eq Lemit_path_roles
     ldr w12, [x8, x2, lsl #2]
@@ -924,6 +926,52 @@ Lemit_path_selected:
 Lemit_path_orient:
     sub w2, w0, #2
     b emit_span
+Lemit_path_links:
+    area x10, PV_ROLE-1
+    add x10, x10, x4
+    cbnz w2, Lemit_path_back
+Lemit_path_front:
+    mov w1, #2
+Lemit_path_next_front:
+    cmp w1, w21
+    b.hs emit_span
+    ldrb w12, [x10, x1]
+    cbnz w12, Lemit_path_forward_piece
+    add w1, w1, #2
+    b Lemit_path_next_front
+Lemit_path_forward_piece:
+    sub w21, w21, w1
+    add x12, x8, x1, lsl #2
+    add x13, x9, x1, lsl #2
+    add x10, x10, x1
+    stp x12, x13, [sp, #-16]!
+    stp x21, x10, [sp, #-16]!
+    mov w21, w1
+    b Lemit_path_part
+Lemit_path_back:
+    mov w1, w21
+Lemit_path_next_back:
+    subs w1, w1, #2
+    b.eq emit_span
+    ldrb w12, [x10, x1]
+    cbz w12, Lemit_path_next_back
+    stp x8, x9, [sp, #-16]!
+    stp x1, x10, [sp, #-16]!
+    add x8, x8, x1, lsl #2
+    add x9, x9, x1, lsl #2
+    sub w21, w21, w1
+Lemit_path_part:
+    stp x2, x4, [sp, #-16]!
+    fmov w0, s24
+    stp x0, x22, [sp, #-16]!
+    invoke emit_span
+    ldp x0, x22, [sp], #16
+    fmov s24, w0
+    ldp x2, x4, [sp], #16
+    ldp x21, x10, [sp], #16
+    ldp x8, x9, [sp], #16
+    cbnz w2, Lemit_path_back
+    b Lemit_path_front
 Lemit_path_roles:
     add x10, x28, x4
     area_add x10, x10, PV_ROLE
