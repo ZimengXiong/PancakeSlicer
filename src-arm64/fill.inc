@@ -411,6 +411,25 @@ put_sparse:
     ldr w12, [x28, #TC.pass]
     cmp w12, #2
     b.eq Lput_sparse_clip
+    ldr w12, [x28, #TC.grounded]
+    ldr w13, [x25, #supports]
+    orr w12, w12, w13
+    cbnz w12, Lput_sparse_transition
+    ldr w12, [x25, #sparse_rate]
+    mov w13, #0x10000000
+    cmp w12, w13
+    b.hs Lput_sparse_base
+    ldr w12, [x25, #pattern]
+    cmp w12, #1
+    mov w13, #3
+    csinc w13, w13, wzr, ne
+    ldrb w12, [x28, #TC.save + 24]
+    tst w12, w13
+    cset w12, ne
+    strb w12, [x28, #TC.save + 29]
+    b.eq Lput_sparse_clip
+    b Lput_sparse_skip
+Lput_sparse_transition:
     ldr w12, [x25, #sparse_rate]
     mov w13, #0x20000000
     cmp w12, w13
@@ -420,6 +439,7 @@ put_sparse:
     cset w12, eq
     strb w12, [x28, #TC.save + 29]
     b.ne Lput_sparse_clip
+Lput_sparse_skip:
     ldrb w12, [x28, #TC.save + 28]
     cbnz w12, Lput_sparse_done
     ldr w12, [x25, #pattern]
