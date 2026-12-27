@@ -25,10 +25,16 @@ close_contour:
     mov w13, #-16
     and w0, w0, w13
     str w0, [x5, #SET.ns]
-    movz w13, #0x1, lsl #16
-    movk w13, #0xff00, lsl #0
+    mov w13, #0x1ff00
+    cmp w0, w13
+    b.ls Lclose_contour_done
+    add x13, x28, #TC.setA
+    cmp x5, x13
+    b.ne too_complex
+    mov w13, #0x3ff00
     cmp w0, w13
     b.hi too_complex
+Lclose_contour_done:
     ret
 
 too_complex:
@@ -51,8 +57,7 @@ chain_layer:
     cbnz w1, Lchain_layer_some
     ret
 Lchain_layer_some:
-    movz w13, #0x1, lsl #16
-    movk w13, #0xf000, lsl #0
+    mov w13, #SEG_LIMIT
     cmp w1, w13
     b.hi too_complex
     mov w21, w1
@@ -168,8 +173,7 @@ Lchain_layer_loop:
     b.le Lchain_layer_loop_next
     ldr w20, [x28, #TC.setA + SET.ns]
     add w1, w20, w21
-    movz w13, #0x1, lsl #16
-    movk w13, #0xff00, lsl #0
+    mov w13, #0x7ff00
     cmp w1, w13
     b.hi too_complex
     mov w1, w20
@@ -213,7 +217,7 @@ Lchain_layer_fast_loop:
     b.le Lchain_layer_fast_next
     ldr w20, [x28, #TC.setA + SET.ns]
     add w1, w20, w21
-    mov w13, #0x1ff00
+    mov w13, #0x7ff00
     cmp w1, w13
     b.hi too_complex
     mov w1, w20
@@ -360,8 +364,7 @@ Ljoin_open_chain:
     ldr w20, [x28, #TC.setA + SET.ns]
     ldr w0, [x28, #TC.nopenpt]
     add w0, w0, w20
-    movz w13, #0x1, lsl #16
-    movk w13, #0xff00, lsl #0
+    mov w13, #0x7ff00
     cmp w0, w13
     b.hi too_complex
     mov w5, w20

@@ -71,6 +71,9 @@ contour_layer:
     str x0, [x28, #TC.min_area]
     add x4, x28, #TC.setA
     invoke simplify
+    mov w13, #0x1ff00
+    cmp w1, w13
+    b.hi too_complex
     str w0, [x28, #TC.setA + SET.nc]
     str w1, [x28, #TC.setA + SET.ns]
     str xzr, [x28, #TC.grow]
