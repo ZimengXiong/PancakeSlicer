@@ -259,6 +259,19 @@ put_solid:
     mov ecx, [T + TC.nsolid]
     cmp ecx, SLOTS - 65536
     ja too_complex
+    cmp edi, ROLE_ROOF
+    jne .new
+    cmp eax, [rsp + 24]
+    je .new
+    test ecx, ecx
+    jz .new
+    cmp eax, [T + SO_B + rcx * 4 - 4]
+    jne .new
+    cmp edi, [T + SO_KIND + rcx * 4 - 4]
+    jne .new
+    mov [T + SO_B + rcx * 4 - 4], r11d
+    jmp .advance
+.new:
     mov [T + SO_A + rcx * 4], eax
     mov [T + SO_B + rcx * 4], r11d
     mov [T + SO_KIND + rcx * 4], edi
@@ -280,22 +293,23 @@ put_solid:
     ret
 
 put_sparse:
-    cmp dword [pattern], 2
-    jne .straight
-    cmp dword [opt_top], 0
-    je .wave
-    cmp dword [T + TC.pass], 2
-    je .clip
     cmp dword [T + TC.scoring], 0
     jne .done
+    cmp dword [pattern], 1
+    je .straight
+    cmp dword [opt_top], 0
+    je .base
+    cmp dword [T + TC.pass], 2
+    je .clip
     cmp dword [sparse_rate], 1 << 28
-    jae .rate
+    jae .base
     test byte [T + TC.save + 24], 3
-    jnz .done
-    jmp .clip
-.rate:
+    setnz [T + TC.save + 29]
+    jz .clip
     cmp byte [T + TC.save + 28], 0
     jne .done
+    cmp dword [pattern], 2
+    je .done
 .clip:
     push rax
     push r8
@@ -308,15 +322,32 @@ put_sparse:
     mov rsi, [T + TC.next_top]
     mov r11d, [rsp + 16]
     call coverage
+    cmp dword [pattern], 2
+    je .wave_piece
+    test edx, edx
+    jnz .normal_piece
+    cmp byte [T + TC.save + 29], 0
+    jne .next
+    jmp .selected
+.normal_piece:
+    cmp byte [T + TC.save + 28], 0
+    jne .next
+    jmp .selected
+.wave_piece:
     add edx, edx
     cmp edx, [T + TC.pass]
     jne .next
+.selected:
     mov ecx, r11d
     sub ecx, eax
     cmp ecx, [solid_least]
     jl .next
     mov edx, -1
     mov r10d, edx
+    cmp eax, [rsp + 48]
+    cmove r10d, [rsp + 24]
+    cmp r11d, [rsp + 16]
+    cmove edx, [rsp]
     call .keep
 .next:
     mov eax, r11d
@@ -330,9 +361,17 @@ put_sparse:
     pop r8
     pop rax
     ret
-.wave:
+.base:
+    cmp dword [pattern], 2
+    jne .straight
+    cmp dword [opt_top], 0
+    jne .rate
     cmp dword [T + TC.pass], 2
     je .keep
+    ret
+.rate:
+    cmp byte [T + TC.save + 28], 0
+    je .clip
     ret
 .straight:
     cmp byte [T + TC.save + 28], 0
