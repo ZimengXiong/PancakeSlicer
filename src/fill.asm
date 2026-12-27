@@ -404,14 +404,13 @@ put_sparse:
     mov [rsi + rcx * 4], eax
     lea rsi, [T + SP_B]
     mov [rsi + rcx * 4], r11d
-    lea rsi, [T + SP_IA]
-    mov [rsi + rcx * 4], r10d
-    lea rsi, [T + SP_IB]
-    mov [rsi + rcx * 4], edx
-    lea rsi, [T + SP_J]
-    mov [rsi + rcx * 4], ebp
-    lea rsi, [T + SP_KIND]
-    mov dword [rsi + rcx * 4], 0
+    mov [T + SP_J + rcx * 4], ebp
+    cmp dword [T + TC.pass], 2
+    je .stored
+    mov [T + SP_IA + rcx * 4], r10d
+    mov [T + SP_IB + rcx * 4], edx
+    mov dword [T + SP_KIND + rcx * 4], 0
+.stored:
     inc ecx
     mov [T + TC.nsparse], ecx
 .done:
@@ -707,6 +706,11 @@ fill:
     xor ebx, ebx
     cmp dword [T + TC.save + 60], 0
     jne .inner_done
+    cmp dword [T + TC.pass], 1
+    jne .load_inner
+    cmp byte [T + TC.save + 28], 0
+    jne .inner_done
+.load_inner:
     mov ebx, r13d
 .load:
 %ifdef AVX2
@@ -751,18 +755,32 @@ fill:
     lea edx, [rbx * 2]
     cmp eax, edx
     jne .no_fast
+    cmp eax, 2
+    jne .multiple
+    mov esi, [r8]
+    mov edx, [r8 + 4]
+    cmp esi, edx
+    jge .no_fast
+    sub esi, [r11]
+    mov r9d, [r11 + 4]
+    sub r9d, edx
+    or esi, r9d
+    jns .neighbour
+    jmp .no_fast
+.multiple:
     xor ecx, ecx
 %ifdef AVX2
 .fast_chk:
     vmovdqu ymm0, [r8 + rcx * 4]
     vmovdqu ymm1, [r11 + rcx * 4]
-    vpcmpgtd ymm2, ymm1, ymm0
-    vpcmpgtd ymm3, ymm0, ymm1
+    vpblendd ymm2, ymm0, ymm1, 0xAA
+    vpblendd ymm3, ymm1, ymm0, 0xAA
+    vpsubd ymm2, ymm2, ymm3
     vpsrlq ymm4, ymm0, 32
     vpcmpgtd ymm4, ymm4, ymm0
     vpandn ymm4, ymm4, ymm6
+    vpsllq ymm4, ymm4, 32
     vpor ymm2, ymm2, ymm4
-    vpblendd ymm2, ymm2, ymm3, 0xAA
     vmovmskps esi, ymm2
     mov r9d, edx
     sub r9d, ecx
