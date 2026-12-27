@@ -813,6 +813,41 @@ Lphase_need_next:
     b.mi Lphase_need_clean
     ldr x5, [x25, #support_grid]
     madd x5, x0, x22, x5
+    ldr w0, [x1, #LAYER.nc]
+    ldur w12, [x1, #(LAYER.nc - LAYER_size)]
+    cmp w0, w12
+    b.hs Lphase_need_open
+    mov x3, x6
+    sub x4, x6, x22
+    mov x19, #0
+Lphase_need_border:
+    add x11, x7, x19
+    bl box_1
+    add x16, x3, x19
+    ldp q6, q7, [x16]
+    bic v6.16b, v20.16b, v6.16b
+    bic v7.16b, v21.16b, v7.16b
+    orr v28.16b, v6.16b, v7.16b
+    umaxp v28.4s, v28.4s, v28.4s
+    fmov x12, d28
+    cbz x12, Lphase_need_next_border
+    add x11, x4, x19
+    mov w13, #3
+    bl Ldilate
+    bic v6.16b, v6.16b, v20.16b
+    bic v7.16b, v7.16b, v21.16b
+    orr v28.16b, v6.16b, v7.16b
+    umaxp v28.4s, v28.4s, v28.4s
+    fmov x12, d28
+    cbnz x12, Lphase_need_open
+Lphase_need_next_border:
+    add x19, x19, #32
+    cmp x19, x22
+    b.lo Lphase_need_border
+    b Lphase_need_expand
+Lphase_need_open:
+    mov x3, #0
+Lphase_need_expand:
     add w6, w23, w23, lsl #2
     add w6, w6, #39
     and w6, w6, #-32
@@ -836,6 +871,14 @@ Lphase_need_seed:
     umaxp v28.4s, v28.4s, v28.4s
     fmov x12, d28
     cbz x12, Lphase_need_empty
+    cbz x3, Lphase_need_store
+    mov v6.16b, v20.16b
+    mov v7.16b, v21.16b
+    add x11, x3, x19
+    bl box_2
+    and v20.16b, v20.16b, v6.16b
+    and v21.16b, v21.16b, v7.16b
+Lphase_need_store:
     add x16, x5, x19
     stp q20, q21, [x16]
 Lphase_need_empty:

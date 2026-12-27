@@ -493,6 +493,47 @@ seed_columns:
     add rax, [support_grid]
     mov rdi, rax
     mov rsi, [T + TC.map]
+    imul eax, [T + TC.layer], LAYER_BYTES
+    add rax, [layers]
+    mov ecx, [rax + LAYER.nc]
+    cmp ecx, [rax + LAYER.nc - LAYER_BYTES]
+    jae .open
+    mov rdx, [rax + LAYER.raster]
+    mov r10, [rax + LAYER.raster - LAYER_BYTES]
+    xor ebx, ebx
+.border:
+    lea r11, [rsi + rbx]
+    call box_1
+%ifdef AVX2
+    vmovdqu ymm5, [rdx + rbx]
+    vpandn ymm5, ymm5, ymm10
+    vptest ymm5, ymm5
+    jz .next_border
+    lea r11, [r10 + rbx]
+    call box_3
+    vpandn ymm5, ymm10, ymm5
+    vptest ymm5, ymm5
+%else
+    vmovdqu64 zmm5, [rdx + rbx]
+    vpandnq zmm5, zmm5, zmm20
+    vptestmq k1, zmm5, zmm5
+    kortestb k1, k1
+    jz .next_border
+    lea r11, [r10 + rbx]
+    call box_3
+    vpandnq zmm5, zmm20, zmm5
+    vptestmq k1, zmm5, zmm5
+    kortestb k1, k1
+%endif
+    jnz .open
+.next_border:
+    add ebx, NEED_BLOCK
+    cmp ebx, r13d
+    jb .border
+    jmp .expand
+.open:
+    xor edx, edx
+.expand:
     lea r12d, [r14 + r14 * 4 + 8 + NEED_BLOCK - 1]
     and r12d, -NEED_BLOCK
     xor ebx, ebx
@@ -515,11 +556,25 @@ seed_columns:
 %ifdef AVX2
     vptest ymm10, ymm10
     jz .empty
+    test rdx, rdx
+    jz .store
+    vmovdqa ymm5, ymm10
+    lea r11, [rdx + rbx]
+    call box_2
+    vpand ymm10, ymm10, ymm5
+.store:
     vmovdqu [rdi + rbx], ymm10
 %else
     vptestmq k1, zmm20, zmm20
     kortestb k1, k1
     jz .empty
+    test rdx, rdx
+    jz .store
+    vmovdqa64 zmm5, zmm20
+    lea r11, [rdx + rbx]
+    call box_2
+    vpandq zmm20, zmm20, zmm5
+.store:
     vmovdqu64 [rdi + rbx], zmm20
 %endif
 .empty:
@@ -551,6 +606,7 @@ exclude_model:
     ja box_5
     cmp dword [cell_step], 18000
     jae box_5
+box_3:
     BOX r11, 3
     ret
 
