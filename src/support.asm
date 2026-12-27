@@ -539,7 +539,81 @@ phase_ribs:
     pop rbx
     mov rax, [T + TC.overflow]
     mov [rbx + LAYER.limit], rax
-    jmp phase_ribs
+    cmp dword [gap_steps], 1
+    jne phase_ribs
+    mov ebp, [T + TC.layer]
+    test ebp, ebp
+    jz phase_ribs
+    mov r12, rbx
+    mov rbx, [r12 + LAYER.ribs]
+.test:
+    cmp rbx, [r12 + LAYER.limit]
+    jae phase_ribs
+    mov r10d, [rbx + 8]
+    lea eax, [rbp - 1]
+    call project_rib
+    mov r8d, [raster_stride]
+    shl r8d, 3
+    sub eax, 2
+    sub eax, r8d
+    sub eax, r8d
+    cmp esi, 1
+    je .wide
+    add ecx, r8d
+    add ecx, r8d
+    sub ecx, 2
+    mov r11d, eax
+    and r11d, 7
+.column:
+    mov edx, eax
+    shr edx, 3
+    movzx edx, word [rdi + rdx]
+    shrx edx, edx, r11d
+    test edx, 31
+    jnz .foot
+    add eax, r8d
+    cmp eax, ecx
+    jle .column
+    jmp .advance
+.wide:
+    sub ecx, r8d
+    sub ecx, r8d
+    add ecx, 2
+    mov r11, -1
+    shlx r11, r11, rax
+    and eax, -64
+    mov esi, [raster_stride]
+    mov r9d, eax
+    shr r9d, 3
+    add rdi, r9
+    sub ecx, eax
+    lea r8, [rdi + rsi * 2]
+.chunk:
+    mov rax, [rdi]
+    or rax, [rdi + rsi]
+    or rax, [r8]
+    or rax, [r8 + rsi]
+    or rax, [r8 + rsi * 2]
+    and rax, r11
+    cmp ecx, 64
+    jb .tail
+    test rax, rax
+    jnz .foot
+    add rdi, 8
+    add r8, 8
+    sub ecx, 64
+    mov r11, -1
+    jmp .chunk
+.tail:
+    inc ecx
+    bzhi rax, rax, rcx
+    test rax, rax
+    jz .advance
+.foot:
+    mov dword [rbx + 12], ROLE_FOOT
+.advance:
+    add rbx, 16
+    jmp .test
 .rows:
     mov dword [T + TC.rib_row], 0
     mov dword [T + TC.light], 0
@@ -770,93 +844,7 @@ cross_support:
 .done:
     ret
 
-ground_ribs:
-    mov r12, [layers]
-    mov ebp, 1
-    mov r13d, [rib_reach]
-.layer:
-    cmp ebp, [nlayers]
-    jae .done
-    add r12, LAYER_BYTES
-    mov r14, [r12 + LAYER.ribs]
-    mov rbx, r14
-.rib:
-    cmp rbx, [r12 + LAYER.limit]
-    jae .next
-    cmp dword [gap_steps], 1
-    jne .ground
-    mov r10d, [rbx + 8]
-    mov eax, ebp
-    dec eax
-    call .project
-    mov r8d, [raster_stride]
-    shl r8d, 3
-.near:
-    lea edx, [rax - 2]
-    sub edx, r8d
-    sub edx, r8d
-    mov r9d, 5
-.row:
-    mov r10d, edx
-    shr r10d, 3
-    mov r11d, edx
-    and r11d, 7
-    movzx r10d, word [rdi + r10]
-    shrx r10d, r10d, r11d
-    test r10d, 31
-    jnz .foot
-    add edx, r8d
-    dec r9d
-    jnz .row
-    add eax, esi
-    cmp eax, ecx
-    jle .near
-    jmp .ground
-.foot:
-    mov dword [rbx + 12], ROLE_FOOT
-    jmp .keep
-.ground:
-    mov r8d, [rbx]
-    mov r9d, [rbx + 4]
-    mov r10d, [rbx + 8]
-    sub r8d, r13d
-    add r9d, r13d
-    mov rsi, [r12 + LAYER.ribs - LAYER_BYTES]
-.scan:
-    cmp rsi, [r12 + LAYER.limit - LAYER_BYTES]
-    jae .model
-    mov eax, [rsi + 8]
-    cmp eax, r8d
-    jl .skip
-    cmp eax, r9d
-    jg .skip
-    mov eax, [rsi]
-    sub eax, r13d
-    cmp r10d, eax
-    jl .skip
-    mov eax, [rsi + 4]
-    add eax, r13d
-    cmp r10d, eax
-    jg .skip
-    cmp dword [rsi + 12], ROLE_LOW
-    jne .keep
-.skip:
-    add rsi, 16
-    jmp .scan
-.model:
-    mov eax, ebp
-    sub eax, [gap_steps]
-    dec eax
-    js .drop
-    call .project
-.point:
-    bt [rdi], eax
-    jc .keep
-    add eax, esi
-    cmp eax, ecx
-    jle .point
-    jmp .drop
-.project:
+project_rib:
     imul rax, [raster_size]
     add rax, [model_grid]
     mov rdi, rax
@@ -890,6 +878,99 @@ ground_ribs:
     add eax, edx
     add ecx, edx
     ret
+
+ground_ribs:
+    mov r12, [layers]
+    mov ebp, 1
+    mov r13d, [rib_reach]
+.layer:
+    cmp ebp, [nlayers]
+    jae .done
+    add r12, LAYER_BYTES
+    mov r14, [r12 + LAYER.ribs]
+    mov rbx, r14
+    cmp rbx, [r12 + LAYER.limit]
+    jae .next
+    lea rdi, [T + LINE_FIRST]
+    mov ecx, 512
+    xor eax, eax
+    rep stosq
+    mov rsi, [r12 + LAYER.ribs - LAYER_BYTES]
+    mov edx, 1
+.index:
+    cmp rsi, [r12 + LAYER.limit - LAYER_BYTES]
+    jae .rib
+    cmp dword [rsi + 12], ROLE_LOW
+    je .skip
+    mov eax, [rsi + 8]
+    shr eax, 16
+    mov ecx, [T + LINE_FIRST + rax * 4]
+    mov [T + LINE_FIRST + rax * 4], edx
+    mov [T + RAW_X + rdx * 4], ecx
+.skip:
+    add rsi, 16
+    inc edx
+    jmp .index
+.rib:
+    cmp rbx, [r12 + LAYER.limit]
+    jae .next
+    cmp dword [rbx + 12], ROLE_FOOT
+    je .keep
+    mov r8d, [rbx]
+    mov r9d, [rbx + 4]
+    mov r10d, [rbx + 8]
+    sub r8d, r13d
+    add r9d, r13d
+    mov r11d, r8d
+    xor eax, eax
+    sar r11d, 16
+    cmovs r11d, eax
+    mov edi, r9d
+    shr edi, 16
+    mov rsi, [r12 + LAYER.ribs - LAYER_BYTES]
+    sub rsi, 16
+.bucket:
+    mov edx, [T + LINE_FIRST + r11 * 4]
+    test edx, edx
+    jz .more
+.scan:
+    mov eax, edx
+    shl rax, 4
+    add rax, rsi
+    mov ecx, [rax + 8]
+    cmp ecx, r8d
+    jl .miss
+    cmp ecx, r9d
+    jg .miss
+    mov ecx, [rax]
+    sub ecx, r13d
+    cmp r10d, ecx
+    jl .miss
+    mov ecx, [rax + 4]
+    add ecx, r13d
+    cmp r10d, ecx
+    jle .keep
+.miss:
+    mov edx, [T + RAW_X + rdx * 4]
+    test edx, edx
+    jnz .scan
+.more:
+    inc r11d
+    cmp r11d, edi
+    jbe .bucket
+.model:
+    mov eax, ebp
+    sub eax, [gap_steps]
+    dec eax
+    js .drop
+    call project_rib
+.point:
+    bt [rdi], eax
+    jc .keep
+    add eax, esi
+    cmp eax, ecx
+    jle .point
+    jmp .drop
 .drop:
     add rbx, 16
     jmp .rib
