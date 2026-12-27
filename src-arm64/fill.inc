@@ -874,6 +874,39 @@ Lfill_below_done:
 Lfill_sparse:
     ldr w13, [x28, #TC.scoring]
     orr w9, w9, w13
+    add x16, x24, #shell_anchor
+    ldr w13, [x16]
+    str w13, [x28, #TC.save + 104]
+    cbnz w9, Lfill_footprint_done
+    ldr w12, [x25, #opt_top]
+    cbz w12, Lfill_footprint_done
+    ldr w15, [x25, #opt_walls]
+    ldr w12, [x28, #TC.pass]
+    cmp w12, #2
+    b.ne Lfill_footprint
+    ldr w13, [x28, #TC.anchor]
+    mov w12, #10000
+    add w13, w13, w12
+    str w13, [x28, #TC.save + 104]
+    ldr w13, [x25, #axis_step]
+    mov w12, #5000
+    madd w15, w15, w13, w12
+    mov w12, #10000
+    udiv w15, w15, w12
+Lfill_footprint:
+    ldr x10, [x28, #TC.save + 40]
+    ldp w12, w13, [x10]
+    add x16, x5, x8, lsl #5
+    add x14, x10, x13, lsl #2
+    add x14, x14, #12
+    add w11, w12, w15
+    sub w12, w12, w15
+    stp w11, w13, [x16]
+    stp x10, x14, [x16, #8]
+    stp w12, w13, [x16, #32]
+    stp x10, x14, [x16, #40]
+    add w8, w8, #2
+Lfill_footprint_done:
     str w8, [x28, #TC.save + 56]
     str w9, [x28, #TC.save + 60]
     str wzr, [x28, #TC.save + 84]
@@ -1183,8 +1216,7 @@ Lfill_last_inner:
     ldr w2, [x28, #TC.save + 96]
     b Lfill_left
 Lfill_not_last:
-    add x16, x24, #shell_anchor
-    ldr w13, [x16]
+    ldr w13, [x28, #TC.save + 104]
     sub w11, w11, w13
     mov w2, #-1
 Lfill_left:
@@ -1202,8 +1234,7 @@ Lfill_left:
     mov w10, w9
     b Lfill_sized
 Lfill_anchor_left:
-    add x16, x24, #shell_anchor
-    ldr w13, [x16]
+    ldr w13, [x28, #TC.save + 104]
     add w0, w0, w13
 Lfill_sized:
     sub w1, w11, w0

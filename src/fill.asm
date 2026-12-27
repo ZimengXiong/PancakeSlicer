@@ -718,6 +718,29 @@ fill:
     inc r9d
 .sparse:
     or r9d, [T + TC.scoring]
+    mov edx, [shell_anchor]
+    mov [T + TC.save + 104], edx
+    mov dword [T + TC.save + 68], 0
+    test r9d, r9d
+    jnz .footprint_done
+    cmp dword [opt_top], 0
+    je .footprint_done
+    mov edx, [opt_walls]
+    cmp dword [T + TC.pass], 2
+    jne .footprint_store
+    mov eax, [T + TC.anchor]
+    add eax, 10000
+    mov [T + TC.save + 104], eax
+    mov eax, edx
+    imul eax, [axis_step]
+    add eax, 5000
+    xor edx, edx
+    mov ecx, 10000
+    div ecx
+    mov edx, eax
+.footprint_store:
+    mov [T + TC.save + 68], edx
+.footprint_done:
     mov [T + TC.save + 56], r8d
     mov [T + TC.save + 60], r9d
 %ifdef AVX2
@@ -788,10 +811,11 @@ fill:
 .neighbour:
     mov ecx, [T + TC.save + 64]
     cmp ecx, [T + TC.save + 56]
-    jae .inner_pop
+    jae .flanks
     inc dword [T + TC.save + 64]
     mov rsi, [T + SCRATCH + rcx * 8]
     mov ecx, [T + TC.save + 24]
+.project:
     sub ecx, [rsi]
     cmp ecx, [rsi + 4]
     jae .empty_pop
@@ -1057,6 +1081,21 @@ fill:
     jnz .neighbour
 .empty_pop:
     xor ebx, ebx
+    jmp .inner_pop
+.flanks:
+    sub ecx, [T + TC.save + 56]
+    cmp ecx, 2
+    jae .inner_pop
+    mov edx, [T + TC.save + 68]
+    test edx, edx
+    jz .inner_pop
+    mov rsi, [T + TC.save + 40]
+    inc dword [T + TC.save + 64]
+    dec ecx
+    or ecx, 1
+    imul ecx, edx
+    add ecx, [T + TC.save + 24]
+    jmp .project
 .inner_pop:
     pop r12
 .inner_done:
@@ -1122,7 +1161,7 @@ fill:
     mov edx, [T + TC.save + 96]
     jmp .left
 .not_last:
-    sub r11d, [shell_anchor]
+    sub r11d, [T + TC.save + 104]
     mov edx, -1
 .left:
     mov r10d, -1
@@ -1136,7 +1175,7 @@ fill:
     mov r10d, r9d
     jmp .sized
 .anchor_left:
-    add eax, [shell_anchor]
+    add eax, [T + TC.save + 104]
 .sized:
     mov ecx, r11d
     sub ecx, eax
