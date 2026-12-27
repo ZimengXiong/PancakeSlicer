@@ -496,7 +496,6 @@ need_grid: resq 1
 support_grid: resq 1
 low_grid: resq 1
 gap_steps: resd 1
-next_need: resd 1
 next_column: resd 1
 reach_up: resd 1
 reach_down: resd 1

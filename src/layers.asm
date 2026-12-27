@@ -7,6 +7,7 @@ phase_contours:
     mov eax, [rcx + rax * 4]
     mov [T + TC.layer], eax
     call contour_layer
+    call finish_contour
     jmp phase_contours
 .done:
     ret
@@ -452,10 +453,12 @@ load_bridge:
     ret
 
 need_map:
-    mov edi, eax
-    cmp dword [supports], 0
-    jne .shared
     mov edi, [T + TC.tid]
+    cmp dword [supports], 0
+    je .shared
+    lea edi, [rdi * 2 + 4]
+    cmp eax, 1
+    cmove edi, eax
 .shared:
     imul rdi, [raster_size]
     add rdi, [need_grid]
@@ -476,16 +479,12 @@ need_map:
 need_task:
     TRACE 2
     call need_layer
+    cmp dword [supports], 0
+    jne seed_columns
     mov ecx, [T + TC.needs]
     test ecx, ecx
     jz .backed
-    mov rsi, [T + TC.map]
-    ZERO64
-.clean:
-    mov eax, [T + NEED_LIST + rcx * 4 - 4]
-    CLEAR_NEED [rsi + rax]
-    dec ecx
-    jnz .clean
+    call clear_needs
     jmp .released
 .backed:
     mov eax, [T + TC.layer]
@@ -501,6 +500,16 @@ need_task:
     sub eax, ecx
     jns release_raster
 .done:
+    ret
+
+clear_needs:
+    mov rsi, [T + TC.map]
+    ZERO64
+.clean:
+    mov eax, [T + NEED_LIST + rcx * 4 - 4]
+    CLEAR_NEED [rsi + rax]
+    dec ecx
+    jnz .clean
     ret
 
 arrive:

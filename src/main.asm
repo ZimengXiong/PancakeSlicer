@@ -125,9 +125,7 @@ worker:
     call phase_contours
     xor eax, eax
     call barrier
-    call phase_need
-    xor eax, eax
-    call barrier
+    call release_done
     call phase_columns
     lea rax, [ground_columns]
     call barrier
@@ -174,8 +172,6 @@ worker:
     ret
 
 release_done:
-    cmp dword [supports], 0
-    jne .done
 .claim:
     mov edx, 1
     lock xadd [next_release], edx

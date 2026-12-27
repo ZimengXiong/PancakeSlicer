@@ -29,19 +29,6 @@
 %endrep
 %endmacro
 
-phase_need:
-    mov eax, 1
-    lock xadd [next_need], eax
-    inc eax
-    cmp eax, [nlayers]
-    jae .done
-    mov [T + TC.layer], eax
-    imul ecx, eax, LAYER_BYTES
-    call need_layer
-    jmp phase_need
-.done:
-    ret
-
 need_layer:
     mov r14d, [raster_stride]
     mov r13, [raster_size]
@@ -126,8 +113,6 @@ need_layer:
 phase_columns:
     mov r14d, [raster_stride]
     mov r13, [raster_size]
-    mov r12d, [gap_steps]
-    imul r12, r13
 .claim:
     mov eax, 32
     lock xadd [next_column], eax
@@ -140,20 +125,14 @@ phase_columns:
     add rax, rbx
     mov rsi, [model_grid]
     add rsi, rax
-    mov rdi, [need_grid]
-    add rdi, rax
-    add rdi, r12
     mov rdx, [support_grid]
     add rdx, rax
     vpxor ymm5, ymm5, ymm5
 .down:
     sub rsi, r13
     sub rdx, r13
-    mov r11, rdi
-    call box_5
-    vmovdqa ymm6, ymm10
-    vpor ymm5, ymm5, ymm10
-    sub rdi, r13
+    vmovdqu ymm6, [rdx]
+    vpor ymm5, ymm5, ymm6
     vptest ymm5, ymm5
     jz .next
     call exclude_model

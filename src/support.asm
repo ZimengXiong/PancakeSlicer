@@ -42,7 +42,8 @@ plan_raster:
     lea rsi, [rcx * 2]
     cmp dword [supports], 0
     je .alloc
-    add rsi, rcx
+    imul rdx, rax, MAX_THREADS * 2 + 8
+    add rsi, rdx
     add rsi, rax
     add rsi, 8192
 .alloc:
@@ -53,7 +54,8 @@ plan_raster:
     mov [model_grid], rax
     add rax, rbx
     mov [need_grid], rax
-    add rax, rbx
+    imul rcx, rdx, MAX_THREADS * 2 + 8
+    add rax, rcx
     mov [support_grid], rax
     lea rax, [rax + rbx + 4096]
     mov rcx, [raster_size]
@@ -249,19 +251,6 @@ rasterize:
 %endrep
 %endmacro
 
-phase_need:
-    mov eax, 1
-    lock xadd [next_need], eax
-    inc eax
-    cmp eax, [nlayers]
-    jae .done
-    mov [T + TC.layer], eax
-    imul ecx, eax, LAYER_BYTES
-    call need_layer
-    jmp phase_need
-.done:
-    ret
-
 need_layer:
     mov r14d, [raster_stride]
     mov r13, [raster_size]
@@ -352,8 +341,6 @@ need_layer:
 phase_columns:
     mov r14d, [raster_stride]
     mov r13, [raster_size]
-    mov r12d, [gap_steps]
-    imul r12, r13
 .claim:
     mov eax, 64
     lock xadd [next_column], eax
@@ -366,20 +353,14 @@ phase_columns:
     add rax, rbx
     mov rsi, [model_grid]
     add rsi, rax
-    mov rdi, [need_grid]
-    add rdi, rax
-    add rdi, r12
     mov rdx, [support_grid]
     add rdx, rax
     vpxorq zmm5, zmm5, zmm5
 .down:
     sub rsi, r13
     sub rdx, r13
-    mov r11, rdi
-    call box_5
-    vmovdqa64 zmm6, zmm20
-    vporq zmm5, zmm5, zmm20
-    sub rdi, r13
+    vmovdqu64 zmm6, [rdx]
+    vporq zmm5, zmm5, zmm6
     vptestmq k1, zmm5, zmm5
     kortestb k1, k1
     jz .next
@@ -469,6 +450,63 @@ ground_columns:
 .done:
     ret
 %endif
+
+seed_columns:
+    mov r13, [raster_size]
+    mov ebp, [T + TC.needs]
+    test ebp, ebp
+    jz .done
+    mov eax, [T + TC.layer]
+    dec eax
+    jz .done
+    sub eax, [gap_steps]
+    js .clean
+    imul rax, [raster_size]
+    add rax, [support_grid]
+    mov rdi, rax
+    mov rsi, [T + TC.map]
+    lea r12d, [r14 + r14 * 4 + 8 + NEED_BLOCK - 1]
+    and r12d, -NEED_BLOCK
+    xor ebx, ebx
+    xor r8d, r8d
+.interval:
+    mov r9d, [T + NEED_LIST + r8 * 4]
+    mov eax, r9d
+    sub eax, r12d
+    cmp eax, ebx
+    cmovg ebx, eax
+    add r9d, r12d
+    add r9d, NEED_BLOCK
+    cmp r9d, r13d
+    cmova r9d, r13d
+    cmp ebx, r9d
+    jae .next
+.block:
+    lea r11, [rsi + rbx]
+    call box_5
+%ifdef AVX2
+    vptest ymm10, ymm10
+    jz .empty
+    vmovdqu [rdi + rbx], ymm10
+%else
+    vptestmq k1, zmm20, zmm20
+    kortestb k1, k1
+    jz .empty
+    vmovdqu64 [rdi + rbx], zmm20
+%endif
+.empty:
+    add ebx, NEED_BLOCK
+    cmp ebx, r9d
+    jb .block
+.next:
+    inc r8d
+    cmp r8d, ebp
+    jb .interval
+.clean:
+    mov ecx, ebp
+    jmp clear_needs
+.done:
+    ret
 
 box_1:
     BOX r11, 1
