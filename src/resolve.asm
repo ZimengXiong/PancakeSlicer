@@ -934,7 +934,11 @@ test_edges:
     vmovmskpd edx, ymm0
     mov edi, 0x0660
     bt edi, edx
-    jnc .ret
+    jc .hit
+    vpsllq ymm0, ymm15, 1
+    vptest ymm0, ymm0
+    jnz .ret
+.hit:
     mov edi, [r8 + rcx * 4 + 4]
     cmp edi, [r8 + rax * 4]
     jne .apart
@@ -942,6 +946,8 @@ test_edges:
     cmp edi, [r9 + rax * 4]
     je .ret
 .apart:
+    test edx, edx
+    jz .overlap
     vextractf128 xmm14, ymm15, 1
     vunpcklpd xmm0, xmm14, xmm15
     vunpckhpd xmm1, xmm14, xmm15
@@ -978,6 +984,9 @@ test_edges:
     mov [T + HEAD + rcx * 4], eax
     mov [T + EV_NEXT + rdi * 4 + 4], edx
 .ret:
+    ret
+.overlap:
+    mov dword [T + TC.errors], 1
     ret
 
 loop_turns:
@@ -1197,12 +1206,12 @@ resolve:
     dec ecx
     jnz .clear_flags
 .cleared:
+    mov dword [T + TC.errors], 0
     call find_crossings
     mov rax, [T + TC.dst]
     mov dword [rax + SET.nc], 0
     mov dword [rax + SET.ns], 16
     mov dword [T + TC.nchain], 1
-    mov dword [T + TC.errors], 0
     mov dword [T + TC.dropped], 0
     mov dword [T + TC.contour], 0
 .contour:

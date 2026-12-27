@@ -1053,6 +1053,11 @@ Lcross_blocks_hit_2:
     eor v22.16b, v22.16b, v23.16b
     eor v24.16b, v24.16b, v25.16b
     and v22.16b, v22.16b, v24.16b
+    orr v24.16b, v28.16b, v29.16b
+    orr v25.16b, v30.16b, v31.16b
+    orr v24.16b, v24.16b, v25.16b
+    fcmeq v24.2d, v24.2d, #0.0
+    orr v22.16b, v22.16b, v24.16b
     umaxp v23.4s, v22.4s, v22.4s
     fmov x12, d23
     cbnz x12, Lcross_hit2_found
@@ -1113,6 +1118,15 @@ Lcross_blocks_hit:
     uminv s26, v26.4s
     fmov w12, s26
     cbnz w12, Lcross_blocks_found
+    orr v29.16b, v28.16b, v30.16b
+    shl v29.2d, v29.2d, #1
+    umaxv s29, v29.4s
+    fmov w12, s29
+    cbz w12, Lcross_blocks_found
+    b Lcross_blocks_hit_next
+Lcross_overlap:
+    mov w12, #1
+    str w12, [x28, #TC.errors]
 Lcross_blocks_hit_next:
     cbnz x11, Lcross_blocks_hit
 Lcross_blocks_next:
@@ -1133,6 +1147,7 @@ Lcross_blocks_found:
     cmp w5, w15
     b.eq Lcross_blocks_hit_next
 Lcross_really_found:
+    cbz w12, Lcross_overlap
     mov w21, w0
     stp x4, x30, [sp, #-16]!
     ext v29.16b, v28.16b, v28.16b, #8
@@ -1406,6 +1421,7 @@ Lresolve_clear_flags:
     b.ne Lresolve_clear_flags
 Lresolve_cleared:
     invoke scan_blocks
+    str wzr, [x28, #TC.errors]
     invoke find_crossings
     ldr x0, [x28, #TC.dst]
     str wzr, [x0, #SET.nc]
@@ -1413,7 +1429,6 @@ Lresolve_cleared:
     str w13, [x0, #SET.ns]
     mov w13, #1
     str w13, [x28, #TC.nchain]
-    str wzr, [x28, #TC.errors]
     str wzr, [x28, #TC.dropped]
     str wzr, [x28, #TC.contour]
 Lresolve_contour:
