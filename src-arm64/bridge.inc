@@ -213,6 +213,10 @@ mark_overhangs:
     add x16, x24, #cell_inv
     ld1r {v12.2d}, [x16]
     ldr d14, [x25, #raster_x]
+    dup v14.2d, v14.d[0]
+    fmov d16, #1.0
+    fmov d17, #4.0
+    ldr q18, [x24, #half]
     ldr w23, [x25, #raster_stride]
     lsl w21, w23, #3
     ldr w0, [x28, #TC.layer]
@@ -266,28 +270,35 @@ Lmark_overhangs_sample_edge:
     fmul v2.2d, v2.2d, v12.2d
     fsub v4.2d, v2.2d, v0.2d
     fmul v6.2d, v4.2d, v4.2d
-    faddp v6.2d, v6.2d, v6.2d
+    faddp d6, v6.2d
+    fcmp d6, d16
+    mov w1, #1
+    b.lt Lmark_overhangs_step
+    fcmp d6, d17
+    b.lt Lmark_overhangs_double
     fsqrt d6, d6
     fcvtzs w1, d6
     add w1, w1, #1
-    add w0, w1, w10
-    movz w13, #0xffe0, lsl #0
-    movk w13, #0x1f, lsl #16
-    cmp w0, w13
-    b.hi too_complex
-    cmp w1, #1
-    b.eq Lmark_overhangs_step
     scvtf d6, w1
     dup v6.2d, v6.d[0]
     fdiv v4.2d, v4.2d, v6.2d
+    b Lmark_overhangs_step
+Lmark_overhangs_double:
+    mov w1, #2
+    fmul v4.2d, v4.2d, v18.2d
 Lmark_overhangs_step:
-    ldr q29, [x24, #half]
-    fmul v8.2d, v4.2d, v29.2d
-Lmark_overhangs_sample:
+    add w0, w1, w10
+    mov w13, #0x1fffe0
+    cmp w0, w13
+    b.hi too_complex
+    str w0, [x3, x4, lsl #2]
+    fmul v8.2d, v4.2d, v18.2d
+    tbz w1, #0, Lmark_overhangs_pair_sample
     fadd v6.2d, v0.2d, v8.2d
+    fadd v0.2d, v0.2d, v4.2d
     fcvtzs v6.2d, v6.2d
     xtn v6.2s, v6.2d
-    sub v6.4s, v6.4s, v14.4s
+    sub v6.2s, v6.2s, v14.2s
     fmov w0, s6
     umov w2, v6.s[1]
     madd w2, w2, w21, w0
@@ -302,11 +313,50 @@ Lmark_overhangs_sample:
     orr w11, w11, w0
     cinc w15, w15, ne
     str w0, [x7, x10, lsl #2]
-    str w4, [x3, x10, lsl #2]
-    fadd v0.2d, v0.2d, v4.2d
     add w10, w10, #1
     subs w1, w1, #1
-    b.ne Lmark_overhangs_sample
+    b.eq Lmark_overhangs_sampled
+Lmark_overhangs_pair_sample:
+    fadd v5.2d, v0.2d, v4.2d
+    fadd v6.2d, v0.2d, v8.2d
+    fadd v7.2d, v5.2d, v8.2d
+    fadd v0.2d, v5.2d, v4.2d
+    fcvtzs v6.2d, v6.2d
+    fcvtzs v7.2d, v7.2d
+    uzp1 v6.4s, v6.4s, v7.4s
+    sub v6.4s, v6.4s, v14.4s
+    fmov w0, s6
+    umov w2, v6.s[1]
+    umov w12, v6.s[2]
+    umov w13, v6.s[3]
+    madd w2, w2, w21, w0
+    madd w13, w13, w21, w12
+    asr w14, w2, #3
+    asr w17, w13, #3
+    ldrh w0, [x5, w14, sxtw]
+    ldrh w12, [x6, w14, sxtw]
+    ldrh w16, [x5, w17, sxtw]
+    ldrh w17, [x6, w17, sxtw]
+    orr w0, w0, w12
+    orr w16, w16, w17
+    and w12, w2, #7
+    and w14, w13, #7
+    lsr w0, w0, w12
+    lsr w16, w16, w14
+    tst w0, #3
+    csel w0, w2, wzr, eq
+    cinc w15, w15, ne
+    tst w16, #3
+    csel w16, w13, wzr, eq
+    cinc w15, w15, ne
+    orr w11, w11, w0
+    orr w11, w11, w16
+    add x12, x7, x10, lsl #2
+    stp w0, w16, [x12]
+    add w10, w10, #2
+    subs w1, w1, #2
+    b.ne Lmark_overhangs_pair_sample
+Lmark_overhangs_sampled:
     mov v0.16b, v2.16b
     add w0, w4, #1
     cmp w0, w20
@@ -323,37 +373,72 @@ Lmark_overhangs_sample:
     str w13, [x25, #floating]
 Lmark_overhangs_supported:
     area x22, SAMPLE_FLAG+16
-    str x5, [sp, #-16]!
     sub x5, x22, #16
     add w1, w10, #32
-    mov w0, #0
     movi v31.16b, #0
-1:
+Lmark_overhangs_clear:
     str q31, [x5], #16
     subs x1, x1, #16
-    b.hi 1b
-    ldr x5, [sp], #16
+    b.hi Lmark_overhangs_clear
     mov w1, #0
-    add x16, x28, x10, lsl #2
-    area_add x16, x16, SAMPLE_CELL-4
-    ldr w2, [x16]
-Lmark_overhangs_pair:
-    ldr w0, [x7, x1, lsl #2]
-    cbz w0, Lmark_overhangs_next_pair
-    cbz w2, Lmark_overhangs_next_pair
-    cmp w0, w2
-    b.eq Lmark_overhangs_next_pair
+    add x16, x7, x10, lsl #2
+    ldr w2, [x16, #-4]
+    ins v31.s[3], w2
     mov x13, #-1
-    add x16, x22, x1
+Lmark_overhangs_pair:
+    add x16, x7, x1, lsl #2
+    ldp q0, q1, [x16]
+    ldp q2, q3, [x16, #32]
+    ext v4.16b, v31.16b, v0.16b, #12
+    ext v5.16b, v0.16b, v1.16b, #12
+    ext v6.16b, v1.16b, v2.16b, #12
+    ext v7.16b, v2.16b, v3.16b, #12
+    mov v31.16b, v3.16b
+    cmeq v8.4s, v0.4s, #0
+    cmeq v9.4s, v4.4s, #0
+    cmeq v0.4s, v0.4s, v4.4s
+    orr v8.16b, v8.16b, v9.16b
+    orr v0.16b, v0.16b, v8.16b
+    cmeq v8.4s, v1.4s, #0
+    cmeq v9.4s, v5.4s, #0
+    cmeq v1.4s, v1.4s, v5.4s
+    orr v8.16b, v8.16b, v9.16b
+    orr v1.16b, v1.16b, v8.16b
+    cmeq v8.4s, v2.4s, #0
+    cmeq v9.4s, v6.4s, #0
+    cmeq v2.4s, v2.4s, v6.4s
+    orr v8.16b, v8.16b, v9.16b
+    orr v2.16b, v2.16b, v8.16b
+    cmeq v8.4s, v3.4s, #0
+    cmeq v9.4s, v7.4s, #0
+    cmeq v3.4s, v3.4s, v7.4s
+    orr v8.16b, v8.16b, v9.16b
+    orr v3.16b, v3.16b, v8.16b
+    uzp1 v0.8h, v0.8h, v1.8h
+    uzp1 v2.8h, v2.8h, v3.8h
+    uzp1 v0.16b, v0.16b, v2.16b
+    shrn v0.8b, v0.8h, #4
+    fmov x0, d0
+    bic x0, x13, x0
+    ands x0, x0, #0x1111111111111111
+    b.eq Lmark_overhangs_next_pair
+Lmark_overhangs_mark:
+    rbit x2, x0
+    clz x2, x2
+    add w2, w1, w2, lsr #2
+    cmp w2, w10
+    b.hs Lmark_overhangs_wrap
+    add x16, x22, x2
     str x13, [x16, #-6]
-    mov w13, #-1
-    add x16, x22, x1
     str w13, [x16, #2]
+    sub x12, x0, #1
+    ands x0, x0, x12
+    b.ne Lmark_overhangs_mark
 Lmark_overhangs_next_pair:
-    mov w2, w0
-    add w1, w1, #1
+    add w1, w1, #16
     cmp w1, w10
     b.lo Lmark_overhangs_pair
+Lmark_overhangs_wrap:
     ldr x0, [x22, #-8]
     add x16, x22, x10
     ldr x12, [x16, #-8]
@@ -370,88 +455,76 @@ Lmark_overhangs_next_pair:
     ldr w20, [x28, #TC.npoint]
     mov w11, w20
     mov w1, #0
-    mov w13, #-1
-    add x16, x28, x10, lsl #2
-    area_add x16, x16, SAMPLE_EDGE
-    str w13, [x16]
+    area x6, PV_ROLE
+    add x16, x28, x19, lsl #2
+    area_add x16, x16, PA_R-4
+    ldr w5, [x16]
     ldr w0, [x8, x4, lsl #2]
     str w0, [x8, x20, lsl #2]
     ldr w0, [x9, x4, lsl #2]
     str w0, [x9, x20, lsl #2]
 Lmark_overhangs_group:
-    ldr w4, [x3, x1, lsl #2]
-    mov w2, w1
-Lmark_overhangs_count:
-    add w2, w2, #1
-    ldr w13, [x3, x2, lsl #2]
-    cmp w4, w13
-    b.eq Lmark_overhangs_count
-    mov w0, w2
-    sub w0, w0, w1
-    scvtf d0, w0
-    dup v0.2d, v0.d[0]
-    ldr s2, [x8, x4, lsl #2]
-    add x16, x9, x4, lsl #2
-    ld1 {v2.s}[1], [x16]
-    sxtl v2.2d, v2.2s
-    scvtf v2.2d, v2.2d
-    sub w4, w4, #1
-    ldr s4, [x8, x4, lsl #2]
-    add x16, x9, x4, lsl #2
-    ld1 {v4.s}[1], [x16]
-    sxtl v4.2d, v4.2s
-    scvtf v4.2d, v4.2d
     add w4, w4, #1
-    fsub v6.2d, v2.2d, v4.2d
-    cmp w0, #1
-    b.eq Lmark_overhangs_single
-    fdiv v6.2d, v6.2d, v0.2d
-Lmark_overhangs_single:
-    mov w0, w1
-    str x0, [sp, #-16]!
+    ldr w2, [x3, x4, lsl #2]
+    mov w7, w1
 Lmark_overhangs_part:
-    ldrb w0, [x22, x1]
-    add w1, w1, #1
+    add x16, x22, x1
+    ldr q0, [x16]
+    ldur q1, [x16, #1]
+    eor v0.16b, v0.16b, v1.16b
+    shrn v0.8b, v0.8h, #4
+    fmov x0, d0
+    rbit x0, x0
+    clz x0, x0
+    add w1, w1, w0, lsr #2
+    cmp w0, #64
+    cinc w1, w1, lo
     cmp w1, w2
-    b.eq Lmark_overhangs_vertex
-    ldrb w13, [x22, x1]
-    cmp w0, w13
+    b.hs Lmark_overhangs_vertex
+    cmp w0, #64
     b.eq Lmark_overhangs_part
-    mov w0, w1
-    ldr w13, [sp]
-    sub w0, w0, w13
+    sub w0, w2, w7
     scvtf d0, w0
     dup v0.2d, v0.d[0]
-    mov v29.16b, v4.16b
-    fmla v29.2d, v0.2d, v6.2d
-    mov v0.16b, v29.16b
+    add x16, x8, x4, lsl #2
+    ldur d2, [x16, #-4]
+    add x16, x9, x4, lsl #2
+    ldur d4, [x16, #-4]
+    zip1 v6.2s, v2.2s, v4.2s
+    zip2 v2.2s, v2.2s, v4.2s
+    sxtl v4.2d, v6.2s
+    sxtl v2.2d, v2.2s
+    scvtf v4.2d, v4.2d
+    scvtf v2.2d, v2.2d
+    fsub v6.2d, v2.2d, v4.2d
+    fdiv v6.2d, v6.2d, v0.2d
+    sub w0, w1, w7
+    scvtf d0, w0
+    dup v0.2d, v0.d[0]
+    fmla v4.2d, v0.2d, v6.2d
+    fcvtns v4.2d, v4.2d
+    xtn v4.2s, v4.2d
+    fmov w14, s4
+    umov w15, v4.s[1]
     b Lmark_overhangs_store
 Lmark_overhangs_vertex:
-    mov v0.16b, v2.16b
+    mov w1, w2
+    ldr w14, [x8, x4, lsl #2]
+    ldr w15, [x9, x4, lsl #2]
 Lmark_overhangs_store:
-    add x16, x28, x19, lsl #2
-    area_add x16, x16, PA_R-4
-    ldr w0, [x16]
     add x16, x22, x1
     ldrb w12, [x16, #-1]
-    cbz w12, Lmark_overhangs_regular
     mov w0, #8
-Lmark_overhangs_regular:
-    add x16, x28, x20
-    area_add x16, x16, PV_ROLE
-    strb w0, [x16]
+    cmp w12, #0
+    csel w0, w5, w0, eq
+    strb w0, [x6, x20]
     add w20, w20, #1
-    movz w13, #0x7, lsl #16
-    cmp w20, w13
+    cmp w20, #0x70, lsl #12
     b.hs too_complex
-    fcvtns v0.2d, v0.2d
-    xtn v0.2s, v0.2d
-    str s0, [x8, x20, lsl #2]
-    umov w12, v0.s[1]
-    str w12, [x9, x20, lsl #2]
+    str w14, [x8, x20, lsl #2]
+    str w15, [x9, x20, lsl #2]
     cmp w1, w2
     b.lo Lmark_overhangs_part
-    ldr x0, [sp], #16
     cmp w1, w10
     b.lo Lmark_overhangs_group
     add w20, w20, #1
