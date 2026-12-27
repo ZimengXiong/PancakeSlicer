@@ -127,8 +127,7 @@ phase_bbox:
     vmaxps xmm14, xmm14, [T + SCRATCH + 144]
     vmovaps [T + SCRATCH + 144], xmm14
     add rbx, 32
-    vmovaps xmm14, [T + SCRATCH + 64]
-    vfmadd231ps xmm14, xmm0, [T + SCRATCH + 80]
+    vmulps xmm14, xmm0, [T + SCRATCH + 80]
     vfmadd231ps xmm14, xmm1, [T + SCRATCH + 80]
     vfmadd231ps xmm14, xmm2, [T + SCRATCH + 80]
     vfmadd231ps xmm14, xmm3, [T + SCRATCH + 80]
@@ -137,6 +136,7 @@ phase_bbox:
     vfmadd231ps xmm14, xmm6, [T + SCRATCH + 80]
     vfmadd231ps xmm14, xmm7, [T + SCRATCH + 80]
     vfmadd231ps xmm14, xmm8, [T + SCRATCH + 80]
+    vorps xmm14, xmm14, [T + SCRATCH + 64]
     vmovaps [T + SCRATCH + 64], xmm14
     vsubps xmm0, xmm0, [T + SCRATCH]
     vsubps xmm1, xmm1, [T + SCRATCH + 16]
@@ -243,8 +243,7 @@ phase_bbox:
     vmaxps xmm14, xmm14, [T + SCRATCH + 144]
     vmovaps [T + SCRATCH + 144], xmm14
     add rbx, 32
-    vmovaps xmm14, [T + SCRATCH + 64]
-    vfmadd231ps xmm14, xmm0, [T + SCRATCH + 80]
+    vmulps xmm14, xmm0, [T + SCRATCH + 80]
     vfmadd231ps xmm14, xmm1, [T + SCRATCH + 80]
     vfmadd231ps xmm14, xmm2, [T + SCRATCH + 80]
     vfmadd231ps xmm14, xmm3, [T + SCRATCH + 80]
@@ -253,6 +252,7 @@ phase_bbox:
     vfmadd231ps xmm14, xmm6, [T + SCRATCH + 80]
     vfmadd231ps xmm14, xmm7, [T + SCRATCH + 80]
     vfmadd231ps xmm14, xmm8, [T + SCRATCH + 80]
+    vorps xmm14, xmm14, [T + SCRATCH + 64]
     vmovaps [T + SCRATCH + 64], xmm14
     vsubps xmm0, xmm0, [T + SCRATCH]
     vsubps xmm1, xmm1, [T + SCRATCH + 16]

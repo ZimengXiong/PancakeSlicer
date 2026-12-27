@@ -147,15 +147,18 @@ phase_bbox:
     add rbx, 64
     vminps ymm18, ymm18, ymm14
     vmaxps ymm21, ymm21, ymm15
-    vfmadd231ps ymm22, ymm0, ymm23
-    vfmadd231ps ymm22, ymm1, ymm23
-    vfmadd231ps ymm22, ymm2, ymm23
-    vfmadd231ps ymm22, ymm3, ymm23
-    vfmadd231ps ymm22, ymm4, ymm23
-    vfmadd231ps ymm22, ymm5, ymm23
-    vfmadd231ps ymm22, ymm6, ymm23
-    vfmadd231ps ymm22, ymm7, ymm23
-    vfmadd231ps ymm22, ymm8, ymm23
+    vmulps ymm9, ymm0, ymm23
+    vmulps ymm10, ymm3, ymm23
+    vmulps ymm11, ymm6, ymm23
+    vfmadd231ps ymm9, ymm1, ymm23
+    vfmadd231ps ymm10, ymm4, ymm23
+    vfmadd231ps ymm11, ymm7, ymm23
+    vfmadd231ps ymm9, ymm2, ymm23
+    vfmadd231ps ymm10, ymm5, ymm23
+    vfmadd231ps ymm11, ymm8, ymm23
+    vorps ymm9, ymm9, ymm10
+    vorps ymm22, ymm22, ymm11
+    vorps ymm22, ymm22, ymm9
     vsubps ymm0, ymm0, ymm24
     vsubps ymm1, ymm1, ymm25
     vsubps ymm2, ymm2, ymm26
