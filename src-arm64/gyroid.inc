@@ -315,10 +315,10 @@ Lwave_table_solve:
     fcvtns v1.2d, v1.2d
     xtn2 v0.4s, v1.2d
     add x16, x28, x1, lsl #2
-    address x16, x16, 91072
+    address x16, x16, WAVE_A
     str q4, [x16]
     add x16, x28, x1, lsl #2
-    address x16, x16, 357632
+    address x16, x16, WAVE_B
     str q0, [x16]
     add w1, w1, #4
     ldr w13, [x28, #TC.nlines]
@@ -338,14 +338,10 @@ gyroid:
 Lgyroid_bounds:
     sub w1, w1, #1
     add x16, x28, x1, lsl #2
-    movz x17, #0x2040, lsl #0
-    movk x17, #0x198e, lsl #16
-    add x16, x16, x17
+    area_add x16, x16, SP_A
     ldr w4, [x16]
     add x16, x28, x1, lsl #2
-    movz x17, #0x3180, lsl #0
-    movk x17, #0x1a0e, lsl #16
-    add x16, x16, x17
+    area_add x16, x16, SP_B
     ldr w5, [x16]
     cmp w4, w0
     csel w0, w4, w0, lt
@@ -376,25 +372,21 @@ Lgyroid_sample:
     ldr w10, [x8, x19, lsl #2]
     add w10, w10, w23
     add x16, x28, x19, lsl #2
-    address x16, x16, 1423872
+    address x16, x16, LINE_SPARSE
     ldr w2, [x16]
     add x16, x28, x19, lsl #2
-    address x16, x16, 1423876
+    address x16, x16, LINE_SPARSE+4
     ldr w1, [x16]
 Lgyroid_locate:
     cmp w2, w1
     b.hs Lgyroid_outside
     add x16, x28, x2, lsl #2
-    movz x17, #0x2040, lsl #0
-    movk x17, #0x198e, lsl #16
-    add x16, x16, x17
+    area_add x16, x16, SP_A
     ldr w13, [x16]
     cmp w10, w13
     b.lt Lgyroid_outside
     add x16, x28, x2, lsl #2
-    movz x17, #0x3180, lsl #0
-    movk x17, #0x1a0e, lsl #16
-    add x16, x16, x17
+    area_add x16, x16, SP_B
     ldr w13, [x16]
     cmp w10, w13
     b.le Lgyroid_inside
@@ -419,16 +411,12 @@ Lgyroid_regular:
     b Lgyroid_next
 Lgyroid_clip:
     add x16, x28, x2, lsl #2
-    movz x17, #0x2040, lsl #0
-    movk x17, #0x198e, lsl #16
-    add x16, x16, x17
+    area_add x16, x16, SP_A
     ldr w0, [x16]
     cmp w1, w0
     b.lt Lgyroid_cut
     add x16, x28, x2, lsl #2
-    movz x17, #0x3180, lsl #0
-    movk x17, #0x1a0e, lsl #16
-    add x16, x16, x17
+    area_add x16, x16, SP_B
     ldr w0, [x16]
     cmp w1, w0
     b.gt Lgyroid_cut
@@ -458,18 +446,14 @@ Lgyroid_point:
     mov w1, w12
 Lgyroid_xy:
     movz w13, #0xffc0, lsl #0
-    movk w13, #0x1f, lsl #16
+    movk w13, #0x7, lsl #16
     cmp w20, w13
     b.hi too_complex
     add x16, x28, x20, lsl #2
-    movz x17, #0x87c0, lsl #0
-    movk x17, #0x1c8e, lsl #16
-    add x16, x16, x17
+    area_add x16, x16, PV_X
     str w0, [x16]
     add x16, x28, x20, lsl #2
-    movz x17, #0x9900, lsl #0
-    movk x17, #0x1d0e, lsl #16
-    add x16, x16, x17
+    area_add x16, x16, PV_Y
     str w1, [x16]
     add w20, w20, #1
     ret
@@ -510,24 +494,16 @@ Lgyroid_finish:
     mov w1, w4
 Lgyroid_keep:
     add x16, x28, x1, lsl #2
-    movz x17, #0x87c0, lsl #0
-    movk x17, #0x1c8e, lsl #16
-    add x16, x16, x17
+    area_add x16, x16, PV_X
     ldr w0, [x16]
     add x16, x28, x5, lsl #2
-    movz x17, #0x87c0, lsl #0
-    movk x17, #0x1c8e, lsl #16
-    add x16, x16, x17
+    area_add x16, x16, PV_X
     str w0, [x16]
     add x16, x28, x1, lsl #2
-    movz x17, #0x9900, lsl #0
-    movk x17, #0x1d0e, lsl #16
-    add x16, x16, x17
+    area_add x16, x16, PV_Y
     ldr w0, [x16]
     add x16, x28, x5, lsl #2
-    movz x17, #0x9900, lsl #0
-    movk x17, #0x1d0e, lsl #16
-    add x16, x16, x17
+    area_add x16, x16, PV_Y
     str w0, [x16]
     add w5, w5, #1
     mov w0, w1

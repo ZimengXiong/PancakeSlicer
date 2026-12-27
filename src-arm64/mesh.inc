@@ -1,99 +1,164 @@
 phase_bbox:
     add x16, x24, #plus_inf
     ld1r {v0.4s}, [x16]
+    mov v1.16b, v0.16b
     add x16, x24, #minus_inf
     ld1r {v2.4s}, [x16]
-    movi v4.2d, #0
-    movi v5.2d, #0
+    mov v3.16b, v2.16b
     movi v6.2d, #0
     movi v7.2d, #0
-    ldr x0, [x25, #tris]
-    ldr q24, [x0]
-    movi v26.2d, #0
-    movi v27.2d, #0
-    ldr w12, [x25, #rot_s]
-    cbz w12, Lphase_bbox_claim
+    adrp x16, Lbbox_perm_v2@PAGE
+    add x16, x16, Lbbox_perm_v2@PAGEOFF
+    ldp q25, q26, [x16]
+    ldr q27, [x16, #32]
+    ldr x15, [x25, #tris]
+    ldr w11, [x25, #rot_s]
+    cbz w11, Lphase_bbox_claim
     add x16, x25, #rot_s
     ld1r {v28.4s}, [x16]
     add x16, x25, #rot_c
     ld1r {v30.4s}, [x16]
-    rev64 v14.4s, v24.4s
     add x16, x24, #rotate_flip
-    ldr q29, [x16]
-    eor v14.16b, v14.16b, v29.16b
-    fmul v14.4s, v14.4s, v28.4s
-    fmla v14.4s, v24.4s, v30.4s
-    ins v24.d[0], v14.d[0]
+    ldr q23, [x16]
 Lphase_bbox_claim:
     mov w0, #2048
-    add x16, x25, #next_tri
-    ldaddal w0, w0, [x16]
+    ldaddal w0, w0, [x25]
     ldr w1, [x25, #ntri]
     subs w1, w1, w0
     b.ls Lphase_bbox_done
     mov w2, #2048
     cmp w1, w2
     csel w1, w2, w1, hi
+    ldr w2, [x28, #TC.seen]
+    cbnz w2, Lphase_bbox_anchored
+    ldr q24, [x15]
+    cbz w11, Lphase_bbox_anchored
+    rev64 v14.4s, v24.4s
+    eor v14.16b, v14.16b, v23.16b
+    fmul v14.4s, v14.4s, v28.4s
+    fmla v14.4s, v24.4s, v30.4s
+    ins v24.d[0], v14.d[0]
+Lphase_bbox_anchored:
+    add w2, w2, w1
+    str w2, [x28, #TC.seen]
     mov x14, #50
-    mul x4, x0, x14
-    ldr x13, [x25, #tris]
-    add x4, x4, x13
-Lphase_bbox_triangle:
+    umaddl x4, w0, w14, x15
+    cbnz w11, Lphase_bbox_rot
+    cmp w1, #2
+    b.lo Lphase_bbox_tri1
+Lphase_bbox_tri2:
     ldr q8, [x4]
     ldr q10, [x4, #12]
-    ldr q29, [x4, #20]
-    ext v12.16b, v29.16b, v29.16b, #4
-    ins v12.s[3], v29.s[3]
-    ldr w12, [x25, #rot_s]
-    cbz w12, Lphase_bbox_bounds
+    ldr q12, [x4, #20]
+    tbl v12.16b, {v12.16b}, v25.16b
+    fmin v14.4s, v8.4s, v10.4s
+    fmax v16.4s, v8.4s, v10.4s
+    fmin v14.4s, v14.4s, v12.4s
+    fmax v16.4s, v16.4s, v12.4s
+    fmin v0.4s, v0.4s, v14.4s
+    fmax v2.4s, v2.4s, v16.4s
+    fsub v8.4s, v8.4s, v24.4s
+    fsub v10.4s, v10.4s, v24.4s
+    fsub v12.4s, v12.4s, v24.4s
+    tbl v14.16b, {v10.16b}, v26.16b
+    tbl v16.16b, {v12.16b}, v27.16b
+    tbl v18.16b, {v10.16b}, v27.16b
+    tbl v20.16b, {v12.16b}, v26.16b
+    fmul v14.4s, v14.4s, v16.4s
+    fmls v14.4s, v18.4s, v20.4s
+    fmul v14.4s, v14.4s, v8.4s
+    fcvtl2 v15.2d, v14.4s
+    fcvtl v14.2d, v14.2s
+    fadd v6.2d, v6.2d, v14.2d
+    fadd v7.2d, v7.2d, v15.2d
+    ldr q8, [x4, #50]
+    ldr q10, [x4, #62]
+    ldr q12, [x4, #70]
+    tbl v12.16b, {v12.16b}, v25.16b
+    fmin v14.4s, v8.4s, v10.4s
+    fmax v16.4s, v8.4s, v10.4s
+    fmin v14.4s, v14.4s, v12.4s
+    fmax v16.4s, v16.4s, v12.4s
+    fmin v1.4s, v1.4s, v14.4s
+    fmax v3.4s, v3.4s, v16.4s
+    fsub v8.4s, v8.4s, v24.4s
+    fsub v10.4s, v10.4s, v24.4s
+    fsub v12.4s, v12.4s, v24.4s
+    tbl v14.16b, {v10.16b}, v26.16b
+    tbl v16.16b, {v12.16b}, v27.16b
+    tbl v18.16b, {v10.16b}, v27.16b
+    tbl v20.16b, {v12.16b}, v26.16b
+    fmul v14.4s, v14.4s, v16.4s
+    fmls v14.4s, v18.4s, v20.4s
+    fmul v14.4s, v14.4s, v8.4s
+    fcvtl2 v15.2d, v14.4s
+    fcvtl v14.2d, v14.2s
+    fadd v6.2d, v6.2d, v14.2d
+    fadd v7.2d, v7.2d, v15.2d
+    add x4, x4, #100
+    sub w1, w1, #2
+    cmp w1, #2
+    b.hs Lphase_bbox_tri2
+    cbz w1, Lphase_bbox_claim
+Lphase_bbox_tri1:
+    ldr q8, [x4]
+    ldr q10, [x4, #12]
+    ldr q12, [x4, #20]
+    tbl v12.16b, {v12.16b}, v25.16b
+    fmin v14.4s, v8.4s, v10.4s
+    fmax v16.4s, v8.4s, v10.4s
+    fmin v14.4s, v14.4s, v12.4s
+    fmax v16.4s, v16.4s, v12.4s
+    fmin v0.4s, v0.4s, v14.4s
+    fmax v2.4s, v2.4s, v16.4s
+    fsub v8.4s, v8.4s, v24.4s
+    fsub v10.4s, v10.4s, v24.4s
+    fsub v12.4s, v12.4s, v24.4s
+    tbl v14.16b, {v10.16b}, v26.16b
+    tbl v16.16b, {v12.16b}, v27.16b
+    tbl v18.16b, {v10.16b}, v27.16b
+    tbl v20.16b, {v12.16b}, v26.16b
+    fmul v14.4s, v14.4s, v16.4s
+    fmls v14.4s, v18.4s, v20.4s
+    fmul v14.4s, v14.4s, v8.4s
+    fcvtl2 v15.2d, v14.4s
+    fcvtl v14.2d, v14.2s
+    fadd v6.2d, v6.2d, v14.2d
+    fadd v7.2d, v7.2d, v15.2d
+    b Lphase_bbox_claim
+Lphase_bbox_rot:
+    ldr q8, [x4]
+    ldr q10, [x4, #12]
+    ldr q12, [x4, #20]
+    tbl v12.16b, {v12.16b}, v25.16b
     rev64 v14.4s, v8.4s
-    add x16, x24, #rotate_flip
-    ldr q29, [x16]
-    eor v14.16b, v14.16b, v29.16b
+    eor v14.16b, v14.16b, v23.16b
     fmul v14.4s, v14.4s, v28.4s
     fmla v14.4s, v8.4s, v30.4s
     ins v8.d[0], v14.d[0]
     rev64 v14.4s, v10.4s
-    add x16, x24, #rotate_flip
-    ldr q29, [x16]
-    eor v14.16b, v14.16b, v29.16b
+    eor v14.16b, v14.16b, v23.16b
     fmul v14.4s, v14.4s, v28.4s
     fmla v14.4s, v10.4s, v30.4s
     ins v10.d[0], v14.d[0]
     rev64 v14.4s, v12.4s
-    add x16, x24, #rotate_flip
-    ldr q29, [x16]
-    eor v14.16b, v14.16b, v29.16b
+    eor v14.16b, v14.16b, v23.16b
     fmul v14.4s, v14.4s, v28.4s
     fmla v14.4s, v12.4s, v30.4s
     ins v12.d[0], v14.d[0]
-Lphase_bbox_bounds:
-    fminnm v0.4s, v8.4s, v0.4s
-    fmaxnm v2.4s, v8.4s, v2.4s
-    fminnm v0.4s, v10.4s, v0.4s
-    fmaxnm v2.4s, v10.4s, v2.4s
-    fminnm v0.4s, v12.4s, v0.4s
-    fmaxnm v2.4s, v12.4s, v2.4s
-    fmla v4.4s, v8.4s, v26.4s
-    fmla v4.4s, v10.4s, v26.4s
-    fmla v4.4s, v12.4s, v26.4s
+    fmin v14.4s, v8.4s, v10.4s
+    fmax v16.4s, v8.4s, v10.4s
+    fmin v14.4s, v14.4s, v12.4s
+    fmax v16.4s, v16.4s, v12.4s
+    fmin v0.4s, v0.4s, v14.4s
+    fmax v2.4s, v2.4s, v16.4s
     fsub v8.4s, v8.4s, v24.4s
     fsub v10.4s, v10.4s, v24.4s
     fsub v12.4s, v12.4s, v24.4s
-    ext v14.16b, v10.16b, v10.16b, #4
-    ins v14.s[2], v10.s[0]
-    ins v14.s[3], v10.s[3]
-    ext v16.16b, v12.16b, v12.16b, #8
-    ins v16.s[1], v12.s[0]
-    ins v16.s[2], v12.s[1]
-    ins v16.s[3], v12.s[3]
-    ext v18.16b, v10.16b, v10.16b, #8
-    ins v18.s[1], v10.s[0]
-    ins v18.s[2], v10.s[1]
-    ins v18.s[3], v10.s[3]
-    ext v20.16b, v12.16b, v12.16b, #4
-    ins v20.s[2], v12.s[0]
-    ins v20.s[3], v12.s[3]
+    tbl v14.16b, {v10.16b}, v26.16b
+    tbl v16.16b, {v12.16b}, v27.16b
+    tbl v18.16b, {v10.16b}, v27.16b
+    tbl v20.16b, {v12.16b}, v26.16b
     fmul v14.4s, v14.4s, v16.4s
     fmls v14.4s, v18.4s, v20.4s
     fmul v14.4s, v14.4s, v8.4s
@@ -103,13 +168,18 @@ Lphase_bbox_bounds:
     fadd v7.2d, v7.2d, v15.2d
     add x4, x4, #50
     subs w1, w1, #1
-    b.ne Lphase_bbox_triangle
+    b.ne Lphase_bbox_rot
     b Lphase_bbox_claim
 Lphase_bbox_done:
+    fmin v0.4s, v0.4s, v1.4s
+    fmax v2.4s, v2.4s, v3.4s
     add x16, x28, #TC.bbox_lo
     str q0, [x16]
     add x16, x28, #TC.bbox_hi
     str q2, [x16]
+    fsub v4.4s, v0.4s, v0.4s
+    fsub v5.4s, v2.4s, v2.4s
+    fadd v4.4s, v4.4s, v5.4s
     fcmeq v4.4s, v4.4s, v4.4s
     not v4.16b, v4.16b
     xtn v29.4h, v4.4s
@@ -136,9 +206,10 @@ plan_layers:
     mov w2, #0
     ldr w1, [x25, #nthreads]
     ldr x4, [x25, #arena]
-    movz x0, #0x22e0, lsl #16
-    movk x0, #0x1, lsl #32
+    mov x0, #THREAD_BYTES
 Lplan_layers_reduce:
+    ldr w13, [x4, #TC.seen]
+    cbz w13, Lplan_layers_unseen
     add x16, x4, #TC.bbox_lo
     ldr q29, [x16]
     fminnm v0.4s, v0.4s, v29.4s
@@ -149,6 +220,7 @@ Lplan_layers_reduce:
     fadd d4, d4, d29
     ldr w13, [x4, #TC.bad]
     orr w2, w2, w13
+Lplan_layers_unseen:
     add x4, x4, x0
     subs w1, w1, #1
     b.ne Lplan_layers_reduce
@@ -191,7 +263,8 @@ Lplan_layers_finite:
     fadd v12.2d, v6.2d, v8.2d
     ldr q29, [x24, #half]
     fmul v12.2d, v12.2d, v29.2d
-    ldr q14, [x25, #bed_x]
+    add x16, x25, #bed_x
+    ldr q14, [x16]
     ldr q29, [x24, #half]
     fmul v14.2d, v14.2d, v29.2d
     fsub v14.2d, v14.2d, v12.2d
@@ -255,7 +328,7 @@ Lplan_layers_finite:
     str w1, [x25, #count_stride]
     ldr w0, [x25, #ntri]
     mov w2, #0
-    mov w8, #384
+    mov w8, #48
     udiv w12, w0, w8
     msub w2, w12, w8, w0
     mov w0, w12
@@ -276,7 +349,7 @@ Lplan_layers_finite:
     mul x1, x1, x0
     mov x21, x1
     ldr w0, [x25, #nlayers]
-    mov w14, #136
+    mov w14, #LAYER_size
     mul w0, w0, w14
     add x0, x0, #64
     mov x22, x0
@@ -284,9 +357,19 @@ Lplan_layers_finite:
     lsl x8, x0, #3
     add x8, x8, #128
     mov x20, x8
+    ldr w0, [x25, #ntri]
+    mov w1, #(SPAN_SHARED & 65535)
+    movk w1, #(SPAN_SHARED >> 16), lsl #16
+    cmp w0, w1
+    b.ls Lplan_layers_private
+    lsl x4, x0, #3
+    invoke map_pages
+    str x0, [x25, #spans]
+Lplan_layers_private:
     add x4, x21, x22
-    address x4, x4, 4096
+    address x4, x4, 12288
     add x4, x4, x20, lsl #2
+    add x4, x4, x20
     invoke map_pages
     str x0, [x25, #counts]
     add x0, x0, x21
@@ -302,6 +385,12 @@ Lplan_layers_finite:
     str x0, [x25, #layer_buffer]
     add x0, x0, x20
     str x0, [x25, #layer_filament]
+    add x0, x0, x20
+    str x0, [x25, #layer_shift]
+    add x0, x0, x20
+    str x0, [x25, #span_at]
+    add x0, x0, #3712
+    str x0, [x25, #slots]
     invoke plan_beads
     b plan_raster
 Lplan_layers_large:
@@ -430,14 +519,17 @@ Lplan_beads_single:
     ret
 
 phase_count:
+    mov w15, #0
     add x16, x25, #levels_per
     ld1r {v30.2d}, [x16]
-    mov v31.16b, v30.16b
     add x16, x25, #level_shift
     ld1r {v28.2d}, [x16]
-    mov v29.16b, v28.16b
-    add x16, x24, #pick_z
-    ldp q22, q23, [x16]
+    add x16, x25, #first_plane
+    ld1r {v26.2d}, [x16]
+    add x16, x24, #one
+    ld1r {v24.2d}, [x16]
+    add x16, x24, #tolerance
+    ld1r {v25.2d}, [x16]
 Lphase_count_claim:
     mov w0, #1
     add x16, x25, #count_chunk
@@ -445,6 +537,8 @@ Lphase_count_claim:
     ldr w13, [x25, #nchunks]
     cmp w0, w13
     b.hs Lphase_count_done
+    add w15, w15, #1
+    mov w11, w0
     ldr w5, [x25, #count_stride]
     mul x5, x5, x0
     ldr x13, [x25, #counts]
@@ -460,67 +554,196 @@ Lphase_count_claim:
     mul x4, x1, x14
     ldr x13, [x25, #tris]
     add x4, x4, x13
-Lphase_count_triangle:
-    add x16, x4, #4
-    ldp q0, q1, [x16]
-    dup v2.4s, v0.s[1]
-    ins v2.s[1], v1.s[0]
-    ins v2.s[2], v1.s[3]
-    ins v2.s[3], v1.s[3]
-    fcvtl2 v3.2d, v2.4s
+    ldr x6, [x25, #spans]
+    cbz x6, Lphase_count_private
+    add x6, x6, x1, lsl #3
+    b Lphase_count_spans
+Lphase_count_private:
+    ldr x6, [x28, #TC.spare]
+    add x12, x6, x2, lsl #3
+    str x12, [x28, #TC.spare]
+Lphase_count_spans:
+    ldr x12, [x25, #span_at]
+    str x6, [x12, x11, lsl #3]
+    cmp w2, #2
+    b.lo Lphase_count_tri1
+Lphase_count_tri2:
+    ldr s0, [x4, #8]
+    ldr s1, [x4, #20]
+    ldr s2, [x4, #32]
+    ldr s3, [x4, #58]
+    ldr s4, [x4, #70]
+    ldr s5, [x4, #82]
+    zip1 v0.2s, v0.2s, v1.2s
+    zip1 v2.2s, v2.2s, v3.2s
+    zip1 v4.2s, v4.2s, v5.2s
+    fcvtl v0.2d, v0.2s
     fcvtl v2.2d, v2.2s
+    fcvtl v4.2d, v4.2s
     mov v16.16b, v28.16b
-    fmla v16.2d, v2.2d, v30.2d
-    mov v2.16b, v16.16b
-    mov v16.16b, v29.16b
-    fmla v16.2d, v3.2d, v31.2d
-    mov v3.16b, v16.16b
-    add x16, x24, #tolerance
-    ld1r {v4.2d}, [x16]
-    mov v5.16b, v4.16b
-    fadd v2.2d, v2.2d, v4.2d
-    fadd v3.2d, v3.2d, v5.2d
-    frintm v4.2d, v2.2d
-    frintm v5.2d, v3.2d
-    add x16, x24, #one
-    ld1r {v6.2d}, [x16]
-    mov v7.16b, v6.16b
-    fadd v4.2d, v4.2d, v6.2d
-    fadd v5.2d, v5.2d, v7.2d
-    add x16, x25, #first_plane
-    ld1r {v6.2d}, [x16]
-    mov v7.16b, v6.16b
-    fcmge v6.2d, v2.2d, v6.2d
-    fcmge v7.2d, v3.2d, v7.2d
-    add x16, x24, #one
-    ld1r {v8.2d}, [x16]
-    mov v9.16b, v8.16b
-    fmaxnm v4.2d, v4.2d, v8.2d
-    fmaxnm v5.2d, v5.2d, v9.2d
-    and v4.16b, v4.16b, v6.16b
-    and v5.16b, v5.16b, v7.16b
+    mov v17.16b, v28.16b
+    mov v18.16b, v28.16b
+    fmla v16.2d, v0.2d, v30.2d
+    fmla v17.2d, v2.2d, v30.2d
+    fmla v18.2d, v4.2d, v30.2d
+    fadd v16.2d, v16.2d, v25.2d
+    frintm v0.2d, v16.2d
+    fadd v0.2d, v0.2d, v24.2d
+    fadd v17.2d, v17.2d, v25.2d
+    frintm v2.2d, v17.2d
+    fadd v2.2d, v2.2d, v24.2d
+    fadd v18.2d, v18.2d, v25.2d
+    frintm v4.2d, v18.2d
+    fadd v4.2d, v4.2d, v24.2d
+    fcmge v6.2d, v16.2d, v26.2d
+    fcmge v7.2d, v17.2d, v26.2d
+    fcmge v8.2d, v18.2d, v26.2d
+    fmaxnm v0.2d, v0.2d, v24.2d
+    fmaxnm v2.2d, v2.2d, v24.2d
+    fmaxnm v4.2d, v4.2d, v24.2d
+    and v0.16b, v0.16b, v6.16b
+    and v2.16b, v2.16b, v7.16b
+    and v4.16b, v4.16b, v8.16b
+    fcvtzs v0.2d, v0.2d
+    fcvtzs v2.2d, v2.2d
     fcvtzs v4.2d, v4.2d
+    xtn v0.2s, v0.2d
+    xtn2 v0.4s, v2.2d
     xtn v4.2s, v4.2d
-    fcvtzs v5.2d, v5.2d
-    xtn2 v4.4s, v5.2d
-    ext v6.16b, v4.16b, v4.16b, #8
-    smin v8.4s, v4.4s, v6.4s
-    smax v10.4s, v4.4s, v6.4s
-    rev64 v12.4s, v8.4s
-    rev64 v14.4s, v10.4s
-    smin v8.4s, v8.4s, v12.4s
-    smax v10.4s, v10.4s, v14.4s
-    fmov w0, s8
-    fmov w1, s10
+    fmov x12, d0
+    lsr x13, x12, #32
+    umov x16, v0.d[1]
+    lsr x7, x16, #32
+    fmov x8, d4
+    lsr x9, x8, #32
+    cmp w12, w13
+    cset w17, gt
+    csel w0, w12, w13, lt
+    csel w1, w12, w13, gt
+    cmp w13, w16
+    cset w3, gt
+    add w17, w17, w3, lsl #1
+    cmp w12, w16
+    cset w3, gt
+    add w17, w17, w3, lsl #2
+    cmp w16, w0
+    csel w0, w16, w0, lt
+    cmp w16, w1
+    csel w1, w16, w1, gt
+    add w12, w12, w13
+    add w12, w12, w16
+    sub w12, w12, w0
+    sub w12, w12, w1
+    orr w14, w0, w1, lsl #16
+    orr w12, w12, w17, lsl #16
+    orr x14, x14, x12, lsl #32
+    str x14, [x6], #8
+    cmp w0, w1
+    b.eq Lphase_count_tri2_b
     ldr w12, [x5, x0, lsl #2]
     add w12, w12, #1
     str w12, [x5, x0, lsl #2]
     ldr w12, [x5, x1, lsl #2]
     sub w12, w12, #1
     str w12, [x5, x1, lsl #2]
-    add x4, x4, #50
-    subs w2, w2, #1
-    b.ne Lphase_count_triangle
+Lphase_count_tri2_b:
+    cmp w7, w8
+    cset w17, gt
+    csel w0, w7, w8, lt
+    csel w1, w7, w8, gt
+    cmp w8, w9
+    cset w3, gt
+    add w17, w17, w3, lsl #1
+    cmp w7, w9
+    cset w3, gt
+    add w17, w17, w3, lsl #2
+    cmp w9, w0
+    csel w0, w9, w0, lt
+    cmp w9, w1
+    csel w1, w9, w1, gt
+    add w7, w7, w8
+    add w7, w7, w9
+    sub w7, w7, w0
+    sub w7, w7, w1
+    orr w14, w0, w1, lsl #16
+    orr w7, w7, w17, lsl #16
+    orr x14, x14, x7, lsl #32
+    str x14, [x6], #8
+    cmp w0, w1
+    b.eq Lphase_count_tri2_next
+    ldr w12, [x5, x0, lsl #2]
+    add w12, w12, #1
+    str w12, [x5, x0, lsl #2]
+    ldr w12, [x5, x1, lsl #2]
+    sub w12, w12, #1
+    str w12, [x5, x1, lsl #2]
+Lphase_count_tri2_next:
+    add x4, x4, #100
+    sub w2, w2, #2
+    cmp w2, #2
+    b.hs Lphase_count_tri2
+    cbz w2, Lphase_count_pref_init
+Lphase_count_tri1:
+    ldr s0, [x4, #8]
+    ldr s1, [x4, #20]
+    ldr s2, [x4, #32]
+    zip1 v0.2s, v0.2s, v1.2s
+    fcvtl v0.2d, v0.2s
+    fcvtl v2.2d, v2.2s
+    mov v16.16b, v28.16b
+    mov v17.16b, v28.16b
+    fmla v16.2d, v0.2d, v30.2d
+    fmla v17.2d, v2.2d, v30.2d
+    fadd v16.2d, v16.2d, v25.2d
+    frintm v0.2d, v16.2d
+    fadd v0.2d, v0.2d, v24.2d
+    fadd v17.2d, v17.2d, v25.2d
+    frintm v2.2d, v17.2d
+    fadd v2.2d, v2.2d, v24.2d
+    fcmge v6.2d, v16.2d, v26.2d
+    fcmge v7.2d, v17.2d, v26.2d
+    fmaxnm v0.2d, v0.2d, v24.2d
+    fmaxnm v2.2d, v2.2d, v24.2d
+    and v0.16b, v0.16b, v6.16b
+    and v2.16b, v2.16b, v7.16b
+    fcvtzs v0.2d, v0.2d
+    fcvtzs v2.2d, v2.2d
+    xtn v0.2s, v0.2d
+    xtn2 v0.4s, v2.2d
+    fmov x12, d0
+    lsr x13, x12, #32
+    umov w16, v0.s[2]
+    cmp w12, w13
+    cset w17, gt
+    csel w0, w12, w13, lt
+    csel w1, w12, w13, gt
+    cmp w13, w16
+    cset w3, gt
+    add w17, w17, w3, lsl #1
+    cmp w12, w16
+    cset w3, gt
+    add w17, w17, w3, lsl #2
+    cmp w16, w0
+    csel w0, w16, w0, lt
+    cmp w16, w1
+    csel w1, w16, w1, gt
+    add w12, w12, w13
+    add w12, w12, w16
+    sub w12, w12, w0
+    sub w12, w12, w1
+    orr w14, w0, w1, lsl #16
+    orr w12, w12, w17, lsl #16
+    orr x14, x14, x12, lsl #32
+    str x14, [x6], #8
+    cmp w0, w1
+    b.eq Lphase_count_pref_init
+    ldr w12, [x5, x0, lsl #2]
+    add w12, w12, #1
+    str w12, [x5, x0, lsl #2]
+    ldr w12, [x5, x1, lsl #2]
+    sub w12, w12, #1
+    str w12, [x5, x1, lsl #2]
+Lphase_count_pref_init:
     mov w0, #0
     mov w1, #0
     ldr w2, [x25, #nlayers]
@@ -533,6 +756,7 @@ Lphase_count_prefix:
     b.lo Lphase_count_prefix
     b Lphase_count_claim
 Lphase_count_done:
+    mov w1, w15
     ret
 
 plan_segments:
@@ -563,10 +787,10 @@ Lplan_segments_start:
     b.hi Lplan_segments_started
     str x19, [x8, x0, lsl #3]
     add x16, x28, x2, lsl #2
-    address x16, x16, 78464
+    address x16, x16, SCRATCH
     ldr w4, [x16]
     add x16, x28, x2, lsl #2
-    address x16, x16, 78464
+    address x16, x16, SCRATCH
     str w19, [x16]
     add x19, x19, x4
     add w2, w2, #1
@@ -593,386 +817,254 @@ Lplan_segments_running:
     movz x1, #0xf000, lsl #16
     cmp x0, x1
     b.hi Lplan_segments_large
-    lsl x0, x0, #4
-    address x4, x0, 2101248
+    ldr w1, [x25, #ntri]
+    lsr w1, w1, #28
+    cbnz w1, Lplan_segments_large
+    ldr w1, [x25, #pipelined]
+    cbz w1, Lplan_segments_list
+    ldr w2, [x25, #nthreads]
+    ldr w1, [x25, #small_mesh]
+    cbz w1, Lplan_segments_team
+    mov w2, #6
+Lplan_segments_team:
+    ldr w1, [x25, #opt_threads]
+    cbnz w1, Lplan_segments_slots
+    lsl x1, x0, #2
+    ldr w3, [x25, #ntri]
+    mov w4, #58
+    umaddl x1, w3, w4, x1
+    mov x3, #(138 << 20)
+    sub x3, x3, x1
+    asr x3, x3, #23
+    mov w4, #6
+    cmp x3, x4
+    csel x3, x3, x4, gt
+    cmp w2, w3
+    csel w2, w2, w3, lo
+Lplan_segments_slots:
+    str w2, [x25, #pipe_workers]
+    mov x1, #-1
+    add w3, w2, #4
+    lsl x4, x1, x3
+    mvn x4, x4
+    str x4, [x25, #free_buffers]
+    ldr w4, [x25, #reach_up]
+    ldr w5, [x25, #reach_down]
+    add w3, w3, #4
+    add w3, w3, w4
+    add w3, w3, w5
+    lsl x1, x1, x3
+    mvn x1, x1
+    str x1, [x25, #free_slabs]
+Lplan_segments_list:
+    lsr x1, x0, #4
+    mov x2, #131072
+    cmp x1, x2
+    csel x1, x1, x2, hi
+    add x1, x1, #1
+    udiv x7, x0, x1
+    add x7, x7, #1
+    lsl x4, x0, #2
+    mov x2, #LIST_STRIDE
+    add x4, x4, x2
+    sub x3, x2, #1
+    bic x4, x4, x3
+    ldr x5, [x25, #layer_shift]
+    mov x6, #0
+Lplan_segments_shift:
+    ldr x2, [x8, x6, lsl #3]
+    udiv x2, x2, x1
+    mul x2, x2, x4
+    str x2, [x5, x6, lsl #3]
+    add x6, x6, #1
+    cmp w6, w10
+    b.lo Lplan_segments_shift
+    mul x4, x4, x7
+    str x4, [x25, #crossed_bytes]
     invoke map_pages
-    movz x13, #0xffff, lsl #0
-    movk x13, #0x1f, lsl #16
-    add x0, x0, x13
-    movz x13, #0xffe0, lsl #16
-    movk x13, #0xffff, lsl #32
-    movk x13, #0xffff, lsl #48
-    and x0, x0, x13
-    str x0, [x25, #segments]
+    str x0, [x25, #crossed]
+    ldr x5, [x25, #layer_shift]
+    ldr w10, [x25, #nlayers]
+    mov w6, #0
+Lplan_segments_base:
+    ldr x2, [x5, x6, lsl #3]
+    add x2, x2, x0
+    str x2, [x5, x6, lsl #3]
+    add w6, w6, #1
+    cmp w6, w10
+    b.lo Lplan_segments_base
     ret
 Lplan_segments_large:
     address x4, x25, loc194_message
     b die
 
-phase_cut:
-    add x16, x25, #levels_per
-    ld1r {v30.2d}, [x16]
-    mov v31.16b, v30.16b
-    add x16, x25, #level_shift
-    ld1r {v28.2d}, [x16]
-    mov v29.16b, v28.16b
-    add x16, x24, #pick_z
-    ldp q22, q23, [x16]
-    add x16, x25, #units_per
-    ld1r {v26.2d}, [x16]
-    mov v27.16b, v26.16b
-    add x16, x25, #shift_xy
-    ldr q24, [x16]
-    mov v25.16b, v24.16b
-    add x16, x24, #int_one
-    ld1r {v20.4s}, [x16]
-    mov v21.16b, v20.16b
-    ldr x19, [x25, #segments]
-Lphase_cut_claim:
+phase_list:
+    ldr x23, [x25, #layer_shift]
+    mov w15, #0
+    ldr w20, [x25, #count_stride]
+    ldr w21, [x25, #chunk_size]
+    ldr w22, [x25, #ntri]
+Lphase_list_claim:
     mov w0, #1
     add x16, x25, #cut_chunk
-    ldaddal w0, w0, [x16]
+    ldadd w0, w0, [x16]
     ldr w13, [x25, #nchunks]
     cmp w0, w13
-    b.hs Lphase_cut_done
-    ldr w5, [x25, #count_stride]
-    mul x5, x5, x0
-    ldr x13, [x25, #counts]
-    add x5, x5, x13
-    ldr w1, [x25, #chunk_size]
-    mul x1, x1, x0
-    ldr w2, [x25, #ntri]
-    sub w2, w2, w1
-    ldr w0, [x25, #chunk_size]
-    cmp w2, w0
-    csel w2, w0, w2, hi
-    mov x14, #50
-    mul x4, x1, x14
-    ldr x13, [x25, #tris]
-    add x4, x4, x13
-    mov w20, w2
-Lphase_cut_triangle:
-    add x16, x4, #4
-    ldp q0, q1, [x16]
-    dup v2.4s, v0.s[1]
-    ins v2.s[1], v1.s[0]
-    ins v2.s[2], v1.s[3]
-    ins v2.s[3], v1.s[3]
-    fcvtl2 v3.2d, v2.4s
-    fcvtl v2.2d, v2.2s
-    mov v8.16b, v28.16b
-    fmla v8.2d, v2.2d, v30.2d
-    mov v2.16b, v8.16b
-    mov v8.16b, v29.16b
-    fmla v8.2d, v3.2d, v31.2d
-    mov v3.16b, v8.16b
-    add x16, x24, #tolerance
-    ld1r {v4.2d}, [x16]
-    mov v5.16b, v4.16b
-    fadd v2.2d, v2.2d, v4.2d
-    fadd v3.2d, v3.2d, v5.2d
-    frintm v4.2d, v2.2d
-    frintm v5.2d, v3.2d
-    add x16, x24, #one
-    ld1r {v6.2d}, [x16]
-    mov v7.16b, v6.16b
-    fadd v4.2d, v4.2d, v6.2d
-    fadd v5.2d, v5.2d, v7.2d
-    add x16, x25, #first_plane
-    ld1r {v6.2d}, [x16]
-    mov v7.16b, v6.16b
-    fcmge v6.2d, v2.2d, v6.2d
-    fcmge v7.2d, v3.2d, v7.2d
-    add x16, x24, #one
-    ld1r {v8.2d}, [x16]
-    mov v9.16b, v8.16b
-    fmaxnm v4.2d, v4.2d, v8.2d
-    fmaxnm v5.2d, v5.2d, v9.2d
-    and v4.16b, v4.16b, v6.16b
-    and v5.16b, v5.16b, v7.16b
-    fcvtzs v4.2d, v4.2d
-    xtn v4.2s, v4.2d
-    fcvtzs v5.2d, v5.2d
-    xtn2 v4.4s, v5.2d
-    fmov w0, s4
-    umov w1, v4.s[1]
-    umov w2, v4.s[2]
-    mov w8, #0
-    mov w9, #0
-    mov w10, #0
-    cmp w0, w1
-    cset w8, gt
+    b.hs Lphase_list_done
+    add w15, w15, #1
+    ldr x5, [x25, #counts]
+    umaddl x5, w20, w0, x5
+    mul w1, w21, w0
+    ldr x4, [x25, #span_at]
+    ldr x4, [x4, x0, lsl #3]
+    add w2, w1, w21
+    cmp w2, w22
+    csel w2, w2, w22, lo
+Lphase_list_triangle:
+    ldr x6, [x4], #8
+    and w0, w6, #0xffff
+    ubfx w7, w6, #16, #16
+    subs w7, w7, w0
+    b.eq Lphase_list_next
+    ubfx x3, x6, #32, #16
+    lsr x10, x6, #48
+    sub w3, w3, w0
+    add x14, x23, x0, lsl #3
+    add x6, x5, x0, lsl #2
+    orr w10, w10, w1, lsl #4
+    add w11, w10, #8
+    cmp w7, #1
+    b.ne Lphase_list_multi
+    ldr w8, [x6]
+    cmp w3, #0
+    csel w12, w10, w11, ne
+    add w9, w8, #1
+    ldr x13, [x14]
+    str w12, [x13, x8, lsl #2]
+    str w9, [x6]
+    b Lphase_list_next
+Lphase_list_multi:
+    sub w3, w7, w3
+Lphase_list_layer:
+    ldr w8, [x6]
+    cmp w7, w3
+    csel w12, w10, w11, hi
+    add w9, w8, #1
+    ldr x13, [x14], #8
+    str w12, [x13, x8, lsl #2]
+    str w9, [x6], #4
+    subs w7, w7, #1
+    b.ne Lphase_list_layer
+Lphase_list_next:
+    add w1, w1, #1
     cmp w1, w2
-    cset w9, gt
-    cmp w0, w2
-    cset w10, gt
-    add w8, w8, w9, lsl #1
-    add w8, w8, w10, lsl #2
-    add w21, w0, w1
-    add w21, w21, w2
-    mov w9, w0
-    cmp w1, w0
-    csel w9, w1, w9, lt
-    csel w0, w1, w0, gt
-    cmp w2, w9
-    csel w9, w2, w9, lt
-    cmp w2, w0
-    csel w0, w2, w0, gt
-    cmp w9, w0
-    b.eq Lphase_cut_next
-    sub w21, w21, w9
-    sub w21, w21, w0
-    mov w13, #36
-    mul w8, w8, w13
-    add x10, x24, #cut_table
-    add x10, x10, x8
-    ldp q2, q3, [x4]
-    ldr w12, [x25, #rot_s]
-    cbz w12, Lphase_cut_unrotated
-    add x16, x24, #rotate_idx
-    ldp q16, q17, [x16]
-    rev64 v16.4s, v2.4s
-    rev64 v17.4s, v3.4s
-    ins v16.s[3], v3.s[0]
-    ins v17.s[0], v2.s[3]
-    add x16, x24, #rotate_flip
-    ldp q8, q9, [x16]
-    eor v16.16b, v16.16b, v8.16b
-    eor v17.16b, v17.16b, v9.16b
-    add x16, x25, #rot_s
-    ld1r {v18.4s}, [x16]
-    mov v19.16b, v18.16b
-    fmul v16.4s, v16.4s, v18.4s
-    fmul v17.4s, v17.4s, v19.4s
-    add x16, x25, #rot_c
-    ld1r {v18.4s}, [x16]
-    mov v19.16b, v18.16b
-    fmla v16.4s, v2.4s, v18.4s
-    fmla v17.4s, v3.4s, v19.4s
-    ins v2.d[0], v16.d[0]
-    ins v2.s[3], v16.s[3]
-    ins v3.s[0], v17.s[0]
-    ins v3.d[1], v17.d[1]
-Lphase_cut_unrotated:
-    ldr s18, [x10]
-    add x16, x10, #8
-    ld1 {v18.s}[1], [x16]
-    uxtl v18.8h, v18.8b
-    uxtl2 v19.4s, v18.8h
-    uxtl v18.4s, v18.4h
-    mov w12, #0x100
-    movk w12, #0x302, lsl #16
-    dup v16.4s, w12
-    movi v17.4s, #1
-    mov w12, #0x04040404
-    dup v17.4s, w12
-    mul v18.4s, v18.4s, v17.4s
-    add v18.4s, v18.4s, v16.4s
-    tbl v18.16b, {v2.16b, v3.16b}, v18.16b
-    mul v19.4s, v19.4s, v17.4s
-    add v19.4s, v19.4s, v16.4s
-    tbl v19.16b, {v2.16b, v3.16b}, v19.16b
-    fcvtl2 v5.2d, v18.4s
-    fcvtl v4.2d, v18.2s
-    mov v18.16b, v19.16b
-    fcvtl2 v19.2d, v18.4s
-    fcvtl v18.2d, v18.2s
-    mov v16.16b, v24.16b
-    fmla v16.2d, v4.2d, v26.2d
-    mov v4.16b, v16.16b
-    mov v16.16b, v25.16b
-    fmla v16.2d, v5.2d, v27.2d
-    mov v5.16b, v16.16b
-    mov v16.16b, v24.16b
-    fmla v16.2d, v18.2d, v26.2d
-    mov v18.16b, v16.16b
-    mov v16.16b, v25.16b
-    fmla v16.2d, v19.2d, v27.2d
-    mov v19.16b, v16.16b
-    fsub v8.2d, v18.2d, v4.2d
-    fsub v9.2d, v19.2d, v5.2d
-    ldr s18, [x10, #16]
-    add x16, x10, #24
-    ld1 {v18.s}[1], [x16]
-    uxtl v18.8h, v18.8b
-    uxtl2 v19.4s, v18.8h
-    uxtl v18.4s, v18.4h
-    sub v18.4s, v18.4s, v20.4s
-    sub v19.4s, v19.4s, v21.4s
-    mov w12, #0x100
-    movk w12, #0x302, lsl #16
-    dup v16.4s, w12
-    movi v17.4s, #1
-    mov w12, #0x04040404
-    dup v17.4s, w12
-    mul v18.4s, v18.4s, v17.4s
-    add v18.4s, v18.4s, v16.4s
-    tbl v18.16b, {v0.16b, v1.16b}, v18.16b
-    mul v19.4s, v19.4s, v17.4s
-    add v19.4s, v19.4s, v16.4s
-    tbl v19.16b, {v0.16b, v1.16b}, v19.16b
-    fcvtl2 v7.2d, v18.4s
-    fcvtl v6.2d, v18.2s
-    mov v18.16b, v19.16b
-    fcvtl2 v19.2d, v18.4s
-    fcvtl v18.2d, v18.2s
-    mov v16.16b, v28.16b
-    fmla v16.2d, v6.2d, v30.2d
-    mov v6.16b, v16.16b
-    mov v16.16b, v29.16b
-    fmla v16.2d, v7.2d, v31.2d
-    mov v7.16b, v16.16b
-    mov v16.16b, v28.16b
-    fmla v16.2d, v18.2d, v30.2d
-    mov v18.16b, v16.16b
-    mov v16.16b, v29.16b
-    fmla v16.2d, v19.2d, v31.2d
-    mov v19.16b, v16.16b
-    fsub v18.2d, v18.2d, v6.2d
-    fsub v19.2d, v19.2d, v7.2d
-    fdiv v8.2d, v8.2d, v18.2d
-    fdiv v9.2d, v9.2d, v19.2d
-    ldr s18, [x10, #4]
-    add x16, x10, #12
-    ld1 {v18.s}[1], [x16]
-    uxtl v18.8h, v18.8b
-    uxtl2 v19.4s, v18.8h
-    uxtl v18.4s, v18.4h
-    mov w12, #0x100
-    movk w12, #0x302, lsl #16
-    dup v16.4s, w12
-    movi v17.4s, #1
-    mov w12, #0x04040404
-    dup v17.4s, w12
-    mul v18.4s, v18.4s, v17.4s
-    add v18.4s, v18.4s, v16.4s
-    tbl v18.16b, {v2.16b, v3.16b}, v18.16b
-    mul v19.4s, v19.4s, v17.4s
-    add v19.4s, v19.4s, v16.4s
-    tbl v19.16b, {v2.16b, v3.16b}, v19.16b
-    fcvtl2 v11.2d, v18.4s
-    fcvtl v10.2d, v18.2s
-    mov v18.16b, v19.16b
-    fcvtl2 v19.2d, v18.4s
-    fcvtl v18.2d, v18.2s
-    mov v16.16b, v24.16b
-    fmla v16.2d, v10.2d, v26.2d
-    mov v10.16b, v16.16b
-    mov v16.16b, v25.16b
-    fmla v16.2d, v11.2d, v27.2d
-    mov v11.16b, v16.16b
-    mov v16.16b, v24.16b
-    fmla v16.2d, v18.2d, v26.2d
-    mov v18.16b, v16.16b
-    mov v16.16b, v25.16b
-    fmla v16.2d, v19.2d, v27.2d
-    mov v19.16b, v16.16b
-    fsub v14.2d, v18.2d, v10.2d
-    fsub v15.2d, v19.2d, v11.2d
-    ldr s18, [x10, #20]
-    add x16, x10, #28
-    ld1 {v18.s}[1], [x16]
-    uxtl v18.8h, v18.8b
-    uxtl2 v19.4s, v18.8h
-    uxtl v18.4s, v18.4h
-    sub v18.4s, v18.4s, v20.4s
-    sub v19.4s, v19.4s, v21.4s
-    mov w12, #0x100
-    movk w12, #0x302, lsl #16
-    dup v16.4s, w12
-    movi v17.4s, #1
-    mov w12, #0x04040404
-    dup v17.4s, w12
-    mul v18.4s, v18.4s, v17.4s
-    add v18.4s, v18.4s, v16.4s
-    tbl v18.16b, {v0.16b, v1.16b}, v18.16b
-    mul v19.4s, v19.4s, v17.4s
-    add v19.4s, v19.4s, v16.4s
-    tbl v19.16b, {v0.16b, v1.16b}, v19.16b
-    fcvtl2 v13.2d, v18.4s
-    fcvtl v12.2d, v18.2s
-    mov v18.16b, v19.16b
-    fcvtl2 v19.2d, v18.4s
-    fcvtl v18.2d, v18.2s
-    mov v16.16b, v28.16b
-    fmla v16.2d, v12.2d, v30.2d
-    mov v12.16b, v16.16b
-    mov v16.16b, v29.16b
-    fmla v16.2d, v13.2d, v31.2d
-    mov v13.16b, v16.16b
-    mov v16.16b, v28.16b
-    fmla v16.2d, v18.2d, v30.2d
-    mov v18.16b, v16.16b
-    mov v16.16b, v29.16b
-    fmla v16.2d, v19.2d, v31.2d
-    mov v19.16b, v16.16b
-    fsub v18.2d, v18.2d, v12.2d
-    fsub v19.2d, v19.2d, v13.2d
-    fdiv v14.2d, v14.2d, v18.2d
-    fdiv v15.2d, v15.2d, v19.2d
-    ldr w11, [x10, #32]
-    ldr w13, [x25, #flip]
-    eor w11, w11, w13
-    add x10, x24, #cut_order
-    lsl w11, w11, #5
-    add x10, x10, x11
-Lphase_cut_plane:
-    scvtf d16, w9
-    cbnz w9, Lphase_cut_normal
-    ldr d16, [x25, #first_plane]
-Lphase_cut_normal:
-    dup v16.2d, v16.d[0]
-    mov v17.16b, v16.16b
-    fsub v18.2d, v16.2d, v6.2d
-    fsub v19.2d, v17.2d, v7.2d
-    fsub v16.2d, v16.2d, v12.2d
-    fsub v17.2d, v17.2d, v13.2d
-    mov v0.16b, v4.16b
-    fmla v0.2d, v18.2d, v8.2d
-    mov v18.16b, v0.16b
-    mov v0.16b, v5.16b
-    fmla v0.2d, v19.2d, v9.2d
-    mov v19.16b, v0.16b
-    mov v0.16b, v10.16b
-    fmla v0.2d, v16.2d, v14.2d
-    mov v16.16b, v0.16b
-    mov v0.16b, v11.16b
-    fmla v0.2d, v17.2d, v15.2d
-    mov v17.16b, v0.16b
-    fcvtns v18.2d, v18.2d
-    xtn v18.2s, v18.2d
-    fcvtns v19.2d, v19.2d
-    xtn2 v18.4s, v19.2d
-    fcvtns v16.2d, v16.2d
-    xtn v16.2s, v16.2d
-    fcvtns v17.2d, v17.2d
-    xtn2 v16.4s, v17.2d
-    mov v19.16b, v16.16b
-    cmp w9, w21
-    cset w1, ge
-    lsl w1, w1, #4
-    ldr q16, [x10, x1]
-    mov w12, #0x100
-    movk w12, #0x302, lsl #16
-    dup v0.4s, w12
-    movi v1.4s, #1
-    mov w12, #0x04040404
-    dup v1.4s, w12
-    mul v16.4s, v16.4s, v1.4s
-    add v16.4s, v16.4s, v0.4s
-    tbl v16.16b, {v18.16b, v19.16b}, v16.16b
-    ldr w1, [x5, x9, lsl #2]
-    add w2, w1, #1
-    str w2, [x5, x9, lsl #2]
-    lsl x1, x1, #4
-    str q16, [x19, x1]
-    add w9, w9, #1
-    cmp w9, w0
-    b.lo Lphase_cut_plane
-Lphase_cut_next:
-    add x4, x4, #50
-    subs w20, w20, #1
-    b.ne Lphase_cut_triangle
-    b Lphase_cut_claim
-Lphase_cut_done:
+    b.lo Lphase_list_triangle
+    b Lphase_list_claim
+Lphase_list_done:
+    mov w1, w15
     ret
+
+.macro cut_edges turned
+1:
+    ldr w8, [x4], #4
+    and w9, w8, #15
+    lsr w8, w8, #4
+    ldr w9, [x19, x9, lsl #2]
+    umaddl x8, w8, w20, x6
+    ubfx w10, w9, #0, #8
+    ubfx w11, w9, #8, #8
+    ubfx w12, w9, #16, #8
+    lsr w9, w9, #24
+    add x13, x8, #8
+    ldr d0, [x8, x10]
+    ldr d1, [x8, x11]
+    ldr d2, [x8, x12]
+    ldr d3, [x8, x9]
+    ldr s4, [x13, x10]
+    ldr s5, [x13, x11]
+    ldr s6, [x13, x12]
+    ldr s7, [x13, x9]
+.if \turned
+    cut_turn v0
+    cut_turn v1
+    cut_turn v2
+    cut_turn v3
+.endif
+    zip1 v4.2s, v4.2s, v6.2s
+    zip1 v5.2s, v5.2s, v7.2s
+    fcvtl v0.2d, v0.2s
+    fcvtl v1.2d, v1.2s
+    fcvtl v2.2d, v2.2s
+    fcvtl v3.2d, v3.2s
+    fcvtl v4.2d, v4.2s
+    fcvtl v5.2d, v5.2s
+    mov v16.16b, v24.16b
+    mov v17.16b, v24.16b
+    mov v18.16b, v24.16b
+    mov v19.16b, v24.16b
+    mov v6.16b, v28.16b
+    mov v7.16b, v28.16b
+    fmla v16.2d, v0.2d, v26.2d
+    fmla v17.2d, v1.2d, v26.2d
+    fmla v18.2d, v2.2d, v26.2d
+    fmla v19.2d, v3.2d, v26.2d
+    fmla v6.2d, v4.2d, v30.2d
+    fmla v7.2d, v5.2d, v30.2d
+    fsub v17.2d, v17.2d, v16.2d
+    fsub v19.2d, v19.2d, v18.2d
+    fsub v7.2d, v7.2d, v6.2d
+    dup v0.2d, v7.d[0]
+    dup v1.2d, v7.d[1]
+    fdiv v17.2d, v17.2d, v0.2d
+    fdiv v19.2d, v19.2d, v1.2d
+    fsub v6.2d, v25.2d, v6.2d
+    fmla v16.2d, v17.2d, v6.d[0]
+    fmla v18.2d, v19.2d, v6.d[1]
+    fcvtns v16.2d, v16.2d
+    fcvtns v18.2d, v18.2d
+    uzp1 v16.4s, v16.4s, v18.4s
+    str q16, [x5], #16
+    subs w1, w1, #1
+    b.ne 1b
+    ret
+.endm
+
+.macro cut_turn from
+    rev64 v17.2s, \from\().2s
+    eor v17.8b, v17.8b, v21.8b
+    fmul v17.2s, v17.2s, v22.2s
+    fmla v17.2s, \from\().2s, v23.2s
+    mov \from\().8b, v17.8b
+.endm
+
+cut_layer:
+    add x16, x25, #level_shift
+    ld1r {v28.2d}, [x16]
+    add x16, x25, #levels_per
+    ld1r {v30.2d}, [x16]
+    add x16, x25, #shift_xy
+    ldr q24, [x16]
+    add x16, x25, #units_per
+    ld1r {v26.2d}, [x16]
+    ldr d29, [x25, #first_plane]
+    add x16, x24, #rotate_flip
+    ldr q21, [x16]
+    add x16, x25, #rot_s
+    ld1r {v22.4s}, [x16]
+    add x16, x25, #rot_c
+    ld1r {v23.4s}, [x16]
+    scvtf d25, w0
+    cmp w0, #0
+    fcsel d25, d29, d25, eq
+    dup v25.2d, v25.d[0]
+    ldr x6, [x25, #tris]
+    ldr w7, [x25, #flip]
+    add x19, x24, #cut_table
+    add x19, x19, x7, lsl #6
+    mov w20, #50
+    ldr w12, [x25, #rot_s]
+    cbnz w12, Lcut_layer_turned
+    cut_edges 0
+Lcut_layer_turned:
+    cut_edges 1
+.p2align 6

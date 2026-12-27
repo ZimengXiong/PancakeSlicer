@@ -1,94 +1,152 @@
 winding:
-    str x19, [sp, #-16]!
-    str x20, [sp, #-16]!
-    str x21, [sp, #-16]!
+    stp x19, x20, [sp, #-16]!
+    stp x21, x27, [sp, #-16]!
     area x8, RAW_X
     area x9, RAW_Y
-    address x10, x28, RAW_BLOCKS
     asr w1, w22, #1
-    fmov s28, w1
-    dup v28.4s, v28.s[0]
-    mov v29.16b, v28.16b
     asr w20, w23, #1
-    fmov s30, w20
-    dup v30.4s, v30.s[0]
-    mov v31.16b, v30.16b
     mov w2, #0
-    mov w1, #0
-Lwinding_scan:
-    add x16, x10, x1, lsl #2
-    address x16, x16, BSTRIDE*1
-    ldp q0, q1, [x16]
-    add x16, x10, x1, lsl #2
-    address x16, x16, BSTRIDE*3
-    ldp q2, q3, [x16]
-    cmgt v0.4s, v0.4s, v30.4s
-    cmgt v1.4s, v1.4s, v31.4s
-    cmgt v2.4s, v2.4s, v30.4s
-    cmgt v3.4s, v3.4s, v31.4s
-    add x16, x10, x1, lsl #2
-    address x16, x16, BSTRIDE*2
-    ldp q22, q23, [x16]
-    cmgt v4.4s, v28.4s, v22.4s
-    cmgt v5.4s, v29.4s, v23.4s
-    orr v0.16b, v0.16b, v4.16b
-    orr v1.16b, v1.16b, v5.16b
-    bic v0.16b, v2.16b, v0.16b
-    bic v1.16b, v3.16b, v1.16b
-    xtn v22.4h, v0.4s
-    xtn2 v22.8h, v1.4s
-    xtn v22.8b, v22.8h
-    fmov x12, d22
-    and x12, x12, #0x0101010101010101
-    mul x12, x12, x26
-    lsr x4, x12, #56
-    cbz w4, Lwinding_scan_next
+    mov w12, #0x8000000
+    add w13, w12, w20
+    add w12, w12, w1
+    lsr w13, w13, #12
+    lsr w12, w12, #12
+    dup v6.8h, w13
+    dup v7.8h, w12
+    dup v30.4s, w20
+    sxtw x22, w22
+    sxtw x23, w23
+    address x14, x28, NESTS
+    ldr w7, [x28, #TC.setRaw + SET.nc]
+    ldr w10, [x28, #TC.contour]
+    sub w10, w10, #1
+    mov w6, #0
+Lwinding_nests:
+    ldp q0, q1, [x14]
+    ldp q2, q3, [x14, #32]
+    ldp q4, q5, [x14, #64]
+    ldp q16, q17, [x14, #96]
+    add x14, x14, #128
+    cmhs v0.8h, v7.8h, v0.8h
+    cmhs v1.8h, v7.8h, v1.8h
+    cmhs v2.8h, v6.8h, v2.8h
+    cmhs v3.8h, v6.8h, v3.8h
+    cmhs v4.8h, v4.8h, v7.8h
+    cmhs v5.8h, v5.8h, v7.8h
+    cmhs v16.8h, v16.8h, v6.8h
+    cmhs v17.8h, v17.8h, v6.8h
+    and v0.16b, v0.16b, v2.16b
+    and v1.16b, v1.16b, v3.16b
+    and v4.16b, v4.16b, v16.16b
+    and v5.16b, v5.16b, v17.16b
+    and v0.16b, v0.16b, v4.16b
+    and v1.16b, v1.16b, v5.16b
+    uzp1 v0.16b, v0.16b, v1.16b
+    shrn v0.8b, v0.8h, #4
+    fmov x15, d0
+    ands x15, x15, #0x1111111111111111
+    b.ne Lwinding_nest
+Lwinding_nests_next:
+    add w6, w6, #16
+    cmp w6, w7
+    b.lo Lwinding_nests
+    b Lwinding_done
+Lwinding_nest:
+    rbit x4, x15
+    clz x4, x4
+    sub x12, x15, #1
+    and x15, x15, x12
+    add w4, w6, w4, lsr #2
+    address x16, x28, RAW_CS
+    ldr w12, [x16, x4, lsl #2]
+    address x16, x28, RAW_CN
+    ldr w27, [x16, x4, lsl #2]
+    address x16, x28, RAW_BLOCKS
+    lsr w12, w12, #4
+    add x17, x16, x12, lsl #5
+    cmp w4, w10
+    b.ne Lwinding_rows_start
+    ldr w13, [x17, #28]
+    tbz w13, #8, Lwinding_rows_start
+    ubfx w13, w13, #24, #1
+    add w2, w2, w13
+    mov w0, #-1
+    b Lwinding_nest_next
+Lwinding_rows_start:
+    add w27, w27, #15
+    lsr w27, w27, #4
+    address x16, x28, BLOCK_ROWS
+    add x16, x16, x12, lsl #1
+    mov x13, #ROW_BYTES
+    add x13, x16, x13
+Lwinding_rows:
+    ldp q0, q1, [x16], #32
+    ldp q2, q3, [x13], #32
+    cmhs v0.8h, v6.8h, v0.8h
+    cmhs v1.8h, v6.8h, v1.8h
+    cmhs v2.8h, v2.8h, v6.8h
+    cmhs v3.8h, v3.8h, v6.8h
+    and v0.16b, v0.16b, v2.16b
+    and v1.16b, v1.16b, v3.16b
+    uzp1 v0.16b, v0.16b, v1.16b
+    shrn v0.8b, v0.8h, #4
+    fmov x3, d0
+    and x3, x3, #0x1111111111111111
+    cmp w27, #16
+    b.hs Lwinding_rows_full
+    lsl w12, w27, #2
+    mov x4, #-1
+    lsl x4, x4, x12
+    bic x3, x3, x4
+Lwinding_rows_full:
+    cbz x3, Lwinding_rows_next
+    stp x13, x16, [sp, #-16]!
 Lwinding_block:
-    rbit w5, w4
-    clz w5, w5
-    sub w12, w4, #1
-    and w4, w4, w12
-    add w5, w5, w1
-    ldr w19, [x10, x5, lsl #2]
+    rbit x4, x3
+    clz x4, x4
+    sub x12, x3, #1
+    and x3, x3, x12
+    lsr w4, w4, #2
+    add x16, x17, x4, lsl #5
+    ldp w19, w13, [x16]
+    ldp w12, w5, [x16, #8]
+    sub w12, w12, w1
+    sub w13, w20, w13
+    sub w5, w5, w20
+    sub w5, w5, #1
+    orr w12, w12, w13
+    orr w12, w12, w5
+    tbnz w12, #31, Lwinding_block_next
     add w19, w19, w19
     cmp w19, w22
     b.le Lwinding_straddle
-    add x16, x10, x5, lsl #2
-    address x16, x16, BSTRIDE*5
-    ldr w13, [x16]
+    ldp w12, w13, [x16, #16]
     cmp w20, w13
-    cset w19, lt
-    uxtb w19, w19
-    add w2, w2, w19
-    add x16, x10, x5, lsl #2
-    address x16, x16, BSTRIDE*4
-    ldr w13, [x16]
-    cmp w20, w13
+    cinc w2, w2, lt
+    cmp w20, w12
     cset w19, lt
     sub w2, w2, w19
     b Lwinding_block_next
 Lwinding_straddle:
-    add x16, x10, x5, lsl #2
-    address x16, x16, BSTRIDE*6
-    ldr w11, [x16]
-    lsl w5, w5, #4
-    mov w19, w0
-    sub w19, w19, w5
+    ldr w11, [x16, #24]
+    address x5, x28, RAW_BLOCKS
+    sub x5, x16, x5
+    lsr x5, x5, #1
+    sub w19, w0, w5
     cmp w19, #16
     b.hs Lwinding_half
-    mov w14, #1
-    lsl w14, w14, w19
-    bic w11, w11, w14
+    mov w12, #1
+    lsl w12, w12, w19
+    bic w11, w11, w12
 Lwinding_half:
     add x16, x9, x5, lsl #2
     ldp q0, q1, [x16]
-    add x16, x9, x5, lsl #2
-    add x16, x16, #4
-    ldp q2, q3, [x16]
+    ldur q2, [x16, #4]
+    ldur q3, [x16, #20]
     cmgt v0.4s, v0.4s, v30.4s
-    cmgt v1.4s, v1.4s, v31.4s
+    cmgt v1.4s, v1.4s, v30.4s
     cmgt v2.4s, v2.4s, v30.4s
-    cmgt v3.4s, v3.4s, v31.4s
+    cmgt v3.4s, v3.4s, v30.4s
     eor v0.16b, v0.16b, v2.16b
     eor v1.16b, v1.16b, v3.16b
     xtn v22.4h, v0.4s
@@ -99,82 +157,507 @@ Lwinding_half:
     mul x12, x12, x26
     lsr x21, x12, #56
     and w21, w21, w11
-    cbz w21, Lwinding_next
+    cbz w21, Lwinding_half_next
 Lwinding_edge:
     rbit w19, w21
     clz w19, w19
     sub w12, w21, #1
     and w21, w21, w12
     add w19, w19, w5
-    ldr s0, [x8, x19, lsl #2]
+    add x16, x8, x19, lsl #2
+    ldpsw x12, x4, [x16]
     add x16, x9, x19, lsl #2
-    ld1 {v0.s}[1], [x16]
-    sxtl v0.2d, v0.2s
-    scvtf v0.2d, v0.2d
-    add w19, w19, #1
-    ldr s2, [x8, x19, lsl #2]
-    add x16, x9, x19, lsl #2
-    ld1 {v2.s}[1], [x16]
-    sxtl v2.2d, v2.2s
-    scvtf v2.2d, v2.2d
-    fsub v2.2d, v2.2d, v0.2d
-    fmov s4, w22
-    ins v4.s[1], w23
-    sxtl v4.2d, v4.2s
-    scvtf v4.2d, v4.2d
-    fadd v0.2d, v0.2d, v0.2d
-    fsub v4.2d, v4.2d, v0.2d
-    ext v4.16b, v4.16b, v4.16b, #8
-    fmul v2.2d, v2.2d, v4.2d
-    dup v22.2d, v2.d[1]
-    fsub d2, d2, d22
-    dup v2.2d, v2.d[0]
-    movi v4.2d, #0
-    movi v5.2d, #0
-    fcmp d2, d4
+    ldpsw x13, x19, [x16]
+    sub x4, x4, x12
+    sub x16, x19, x13
+    sub x12, x22, x12, lsl #1
+    sub x13, x23, x13, lsl #1
+    mul x4, x4, x13
+    msub x4, x16, x12, x4
+    cmp x4, #0
     b.gt Lwinding_up
     b.eq Lwinding_edge_next
-    ldr w13, [x9, x19, lsl #2]
-    cmp w20, w13
+    cmp w20, w19
     b.lt Lwinding_edge_next
     sub w2, w2, #1
     b Lwinding_edge_next
 Lwinding_up:
-    ldr w13, [x9, x19, lsl #2]
-    cmp w20, w13
+    cmp w20, w19
     b.ge Lwinding_edge_next
     add w2, w2, #1
 Lwinding_edge_next:
     cbnz w21, Lwinding_edge
-Lwinding_next:
+Lwinding_half_next:
     add w5, w5, #8
     lsr w11, w11, #8
     cbnz w11, Lwinding_half
 Lwinding_block_next:
-    cbnz w4, Lwinding_block
-Lwinding_scan_next:
-    add w1, w1, #8
-    ldr w13, [x28, #TC.nblocks]
-    cmp w1, w13
-    b.lo Lwinding_scan
-    ldr x21, [sp], #16
-    ldr x20, [sp], #16
-    ldr x19, [sp], #16
+    cbnz x3, Lwinding_block
+    ldp x13, x16, [sp], #16
+Lwinding_rows_next:
+    add x17, x17, #512
+    subs w27, w27, #16
+    b.hi Lwinding_rows
+Lwinding_nest_next:
+    cbnz x15, Lwinding_nest
+    b Lwinding_nests_next
+Lwinding_done:
+    ldp x21, x27, [sp], #16
+    ldp x19, x20, [sp], #16
+    tbnz w0, #31, Lwinding_right
     add x16, x9, x0, lsl #2
-    ldr w1, [x16, #4]
-    ldr w13, [x9, x0, lsl #2]
+    ldp w13, w1, [x16]
     cmp w1, w13
     b.gt Lwinding_left
     b.lt Lwinding_right
     add x16, x8, x0, lsl #2
-    ldr w1, [x16, #4]
-    ldr w13, [x8, x0, lsl #2]
+    ldp w13, w1, [x16]
     cmp w1, w13
     b.ge Lwinding_right
 Lwinding_left:
     add w2, w2, #1
 Lwinding_right:
     mov w0, w2
+    ret
+
+.macro edge_quad k, dx, dy, last=0
+    ldr q0, [x14, #(\k * 16)]
+    ldr q1, [x14, #(\k * 16 + 4)]
+    ldr q2, [x15, #(\k * 16)]
+    ldr q3, [x15, #(\k * 16 + 4)]
+.if \last
+    ldr q20, [x24, #(\k * 16)]
+    cmhi v20.4s, v30.4s, v20.4s
+    bif v0.16b, v12.16b, v20.16b
+    bif v1.16b, v13.16b, v20.16b
+    bif v2.16b, v14.16b, v20.16b
+    bif v3.16b, v15.16b, v20.16b
+.endif
+    smin v20.4s, v0.4s, v1.4s
+    smax v21.4s, v0.4s, v1.4s
+    smin v22.4s, v2.4s, v3.4s
+    smax v23.4s, v2.4s, v3.4s
+    sub \dx\().4s, v1.4s, v0.4s
+    sub \dy\().4s, v3.4s, v2.4s
+    str q21, [x16, #(\k * 16 + 64)]
+    str q22, [x16, #(\k * 16 + 128)]
+    str q23, [x16, #(\k * 16 + 192)]
+.if \k
+    smin v26.4s, v26.4s, v20.4s
+    smax v27.4s, v27.4s, v21.4s
+    smin v28.4s, v28.4s, v22.4s
+    smax v29.4s, v29.4s, v23.4s
+.else
+    mov v26.16b, v20.16b
+    mov v27.16b, v21.16b
+    mov v28.16b, v22.16b
+    mov v29.16b, v23.16b
+.endif
+.if \last
+    ldr q0, [x24, #(\k * 16)]
+    cmhi v0.4s, v30.4s, v0.4s
+    mvni v1.4s, #128, lsl #24
+    bif v20.16b, v1.16b, v0.16b
+.endif
+    str q20, [x16, #(\k * 16)]
+.endm
+
+.macro keep_box count
+    movi v9.4s, #8, lsl #24
+    sminp v26.4s, v26.4s, v28.4s
+    smaxp v27.4s, v27.4s, v29.4s
+    sminp v26.4s, v26.4s, v26.4s
+    smaxp v27.4s, v27.4s, v27.4s
+    zip1 v26.2d, v26.2d, v27.2d
+    str q26, [x17]
+    fmov w0, s26
+    umov w1, v26.s[2]
+    cmp w0, w30
+    csel w30, w0, w30, lt
+    cmp w1, w29
+    csel w29, w1, w29, gt
+    sub w1, w1, w0
+    cmp w1, w27
+    csel w27, w1, w27, gt
+    stp w6, w0, [x5], #8
+    add v26.4s, v26.4s, v9.4s
+    ushr v26.4s, v26.4s, #12
+    address x1, x28, BLOCK_ROWS
+    add x1, x1, x6, lsl #1
+    st1 {v26.h}[2], [x1]
+    mov x0, #ROW_BYTES
+    add x1, x1, x0
+    st1 {v26.h}[6], [x1]
+    ldr w0, [x15]
+    ldr w1, [x15, \count, lsl #2]
+    stp w0, w1, [x17, #16]
+.endm
+
+.macro turn_quad dx, dy, nx, ny, valid
+    ext v0.16b, \dx\().16b, \nx\().16b, #4
+    ext v1.16b, \dy\().16b, \ny\().16b, #4
+    smull v2.2d, \dx\().2s, v1.2s
+    smull2 v3.2d, \dx\().4s, v1.4s
+    smlsl v2.2d, \dy\().2s, v0.2s
+    smlsl2 v3.2d, \dy\().4s, v0.4s
+    cmgt v0.2d, v2.2d, #0
+    cmgt v1.2d, v3.2d, #0
+    cmlt v2.2d, v2.2d, #0
+    cmlt v3.2d, v3.2d, #0
+    uzp1 v0.4s, v0.4s, v1.4s
+    uzp1 v2.4s, v2.4s, v3.4s
+.ifnb \valid
+    orn v0.16b, v0.16b, \valid\().16b
+    orn v2.16b, v2.16b, \valid\().16b
+.endif
+    and v24.16b, v24.16b, v0.16b
+    and v25.16b, v25.16b, v2.16b
+.endm
+
+.macro range_quads a, b, c, d, low, high
+    smin v2.4s, \a\().4s, \b\().4s
+    smin v3.4s, \c\().4s, \d\().4s
+    smax v30.4s, \a\().4s, \b\().4s
+    smax v31.4s, \c\().4s, \d\().4s
+    smin \low\().4s, v2.4s, v3.4s
+    smax \high\().4s, v30.4s, v31.4s
+.endm
+
+.macro direction_bits
+    add v20.4s, v4.4s, v5.4s
+    add v21.4s, v6.4s, v7.4s
+    add v22.4s, v16.4s, v17.4s
+    add v23.4s, v18.4s, v19.4s
+    sub v26.4s, v4.4s, v5.4s
+    sub v27.4s, v6.4s, v7.4s
+    sub v28.4s, v16.4s, v17.4s
+    sub v29.4s, v18.4s, v19.4s
+    range_quads v4, v6, v16, v18, v8, v9
+    range_quads v5, v7, v17, v19, v10, v11
+    range_quads v20, v21, v22, v23, v12, v13
+    range_quads v26, v27, v28, v29, v14, v15
+    sminp v8.4s, v8.4s, v10.4s
+    sminp v12.4s, v12.4s, v14.4s
+    sminp v8.4s, v8.4s, v12.4s
+    smaxp v9.4s, v9.4s, v11.4s
+    smaxp v13.4s, v13.4s, v15.4s
+    smaxp v9.4s, v9.4s, v13.4s
+    cmgt v8.4s, v8.4s, #0
+    cmlt v9.4s, v9.4s, #0
+    uzp1 v8.8h, v8.8h, v9.8h
+    xtn v8.8b, v8.8h
+    fmov x13, d8
+    and x13, x13, #0x0101010101010101
+    mul x13, x13, x26
+    orr w3, w3, w4
+    add x3, x3, x13, lsr #56
+.endm
+
+.macro rising_bits
+    cmge v0.4s, v5.4s, #0
+    cmge v1.4s, v7.4s, #0
+    cmge v2.4s, v17.4s, #0
+    cmge v3.4s, v19.4s, #0
+    uzp1 v0.8h, v0.8h, v1.8h
+    uzp1 v2.8h, v2.8h, v3.8h
+    uzp1 v0.16b, v0.16b, v2.16b
+    shrn v0.8b, v0.8h, #4
+    fmov x12, d0
+.endm
+
+.macro count_changes
+    fmov d0, x13
+    cnt v0.8b, v0.8b
+    addv b0, v0.8b
+    fmov w13, s0
+    add w23, w23, w13, lsr #2
+.endm
+
+scan_blocks:
+    stp x27, x29, [sp, #-16]!
+    stp x30, x19, [sp, #-16]!
+    area x8, RAW_X
+    area x9, RAW_Y
+    address x10, x28, RAW_CS
+    address x11, x28, RAW_CN
+    address x19, x28, RAW_BLOCKS
+    area x20, SEQ_EV
+    address x5, x28, SORT_LIST
+    mov w30, #0x7fffffff
+    mov w29, #0x80000000
+    mov w27, #0
+    mov w4, #0
+Lscan_contour:
+    ldr w0, [x28, #TC.setRaw + SET.nc]
+    lsr w1, w4, #11
+    cmp w1, w0
+    b.hs Lscan_sort
+    ldr w21, [x10, x1, lsl #2]
+    ldr w22, [x11, x1, lsl #2]
+    add x14, x8, x21, lsl #2
+    add x15, x9, x21, lsl #2
+    lsr w6, w21, #4
+    add x17, x19, x6, lsl #5
+    add x16, x20, x6, lsl #8
+    movi v24.2d, #0xffffffffffffffff
+    movi v25.2d, #0xffffffffffffffff
+    mov w23, #0
+    ldp w0, w1, [x15]
+    cmp w1, w0
+    csetm x7, ge
+    mov w3, #512
+    subs w22, w22, #16
+    b.ls Lscan_last
+Lscan_block:
+    edge_quad 0, v4, v5
+    edge_quad 1, v6, v7
+    edge_quad 2, v16, v17
+    edge_quad 3, v18, v19
+    ldr q0, [x14, #64]
+    ldr q1, [x14, #68]
+    ldr q2, [x15, #64]
+    ldr q3, [x15, #68]
+    sub v20.4s, v1.4s, v0.4s
+    sub v21.4s, v3.4s, v2.4s
+    mov x2, #16
+    keep_box x2
+    turn_quad v4, v5, v6, v7
+    turn_quad v6, v7, v16, v17
+    turn_quad v16, v17, v18, v19
+    turn_quad v18, v19, v20, v21
+    rising_bits
+    extr x13, x12, x7, #60
+    eor x13, x13, x12
+    count_changes
+    mov x7, x12
+    direction_bits
+    mov w2, #0xffff
+    stp w2, w3, [x17, #24]
+    mov w3, #0
+    add w6, w6, #1
+    add x17, x17, #32
+    add x16, x16, #256
+    add x14, x14, #64
+    add x15, x15, #64
+    subs w22, w22, #16
+    b.hi Lscan_block
+Lscan_last:
+    add w22, w22, #16
+    dup v30.4s, w22
+    ld1r {v12.4s}, [x14]
+    add x0, x14, #4
+    ld1r {v13.4s}, [x0]
+    ld1r {v14.4s}, [x15]
+    add x0, x15, #4
+    ld1r {v15.4s}, [x0]
+    edge_quad 0, v4, v5, 1
+    edge_quad 1, v6, v7, 1
+    edge_quad 2, v16, v17, 1
+    edge_quad 3, v18, v19, 1
+    keep_box x22
+    sub w0, w22, #1
+    dup v29.4s, w0
+    ldp q20, q21, [x24]
+    ldp q22, q23, [x24, #32]
+    cmhi v26.4s, v29.4s, v20.4s
+    cmhi v27.4s, v29.4s, v21.4s
+    cmhi v28.4s, v29.4s, v22.4s
+    cmhi v29.4s, v29.4s, v23.4s
+    turn_quad v4, v5, v6, v7, v26
+    turn_quad v6, v7, v16, v17, v27
+    turn_quad v16, v17, v18, v19, v28
+    turn_quad v18, v19, v19, v19, v29
+    rising_bits
+    extr x13, x12, x7, #60
+    eor x13, x13, x12
+    lsl w0, w22, #2
+    mov x1, #-1
+    lsl x1, x1, x0
+    cmp w22, #16
+    csel x1, xzr, x1, eq
+    bic x13, x13, x1
+    count_changes
+    direction_bits
+    orr w3, w3, #1024
+    mov w2, #-1
+    lsl w2, w2, w22
+    mov w0, #0xffff
+    bic w2, w0, w2
+    stp w2, w3, [x17, #24]
+    add x14, x14, x22, lsl #2
+    add x15, x15, x22, lsl #2
+    ldp w0, w1, [x14, #-4]
+    ldp w2, w3, [x15, #-4]
+    sub w0, w1, w0
+    sub w2, w3, w2
+    add x14, x8, x21, lsl #2
+    add x15, x9, x21, lsl #2
+    ldp w1, w12, [x14]
+    ldp w3, w13, [x15]
+    sub w1, w12, w1
+    sub w3, w13, w3
+    cmp w2, #0
+    cset w12, ge
+    cmp w3, #0
+    cset w13, ge
+    eor w12, w12, w13
+    add w23, w23, w12
+    smull x0, w0, w3
+    smsubl x0, w2, w1, x0
+    uminv s24, v24.4s
+    uminv s25, v25.4s
+    fmov w1, s24
+    fmov w2, s25
+    cmp x0, #0
+    csel w1, w1, wzr, gt
+    csel w2, w2, wzr, lt
+    orr w1, w1, w2
+    cset w12, gt
+    lsr w13, w4, #11
+    lsr w0, w21, #4
+    add x0, x19, x0, lsl #5
+    ldr q0, [x0]
+    mov v1.16b, v0.16b
+Lscan_nest:
+    ldr q2, [x0], #32
+    smin v0.4s, v0.4s, v2.4s
+    smax v1.4s, v1.4s, v2.4s
+    cmp x0, x17
+    b.ls Lscan_nest
+    movi v9.4s, #8, lsl #24
+    add v0.4s, v0.4s, v9.4s
+    add v1.4s, v1.4s, v9.4s
+    ushr v0.4s, v0.4s, #12
+    ushr v1.4s, v1.4s, #12
+    address x0, x28, NESTS
+    lsr w2, w13, #4
+    and w13, w13, #15
+    add x0, x0, x2, lsl #7
+    add x0, x0, x13, lsl #1
+    st1 {v0.h}[0], [x0]
+    add x2, x0, #32
+    st1 {v0.h}[2], [x2]
+    add x2, x0, #64
+    st1 {v1.h}[4], [x2]
+    add x2, x0, #96
+    st1 {v1.h}[6], [x2]
+    add w4, w4, #2048
+    cmp w23, #2
+    ccmn w1, #1, #0, eq
+    b.ne Lscan_contour
+    lsr w1, w21, #4
+    add x1, x19, x1, lsl #5
+Lscan_convex:
+    ldr w0, [x1, #28]
+    orr w0, w0, #256
+    orr w0, w0, w12, lsl #24
+    str w0, [x1, #28]
+    add x1, x1, #32
+    cmp x1, x17
+    b.ls Lscan_convex
+    b Lscan_contour
+Lscan_sort:
+    address x0, x28, NESTS
+    movi v0.2d, #0xffffffffffffffff
+    lsr w1, w4, #11
+    add w2, w1, #16
+Lscan_nest_pad:
+    lsr w3, w1, #4
+    and w6, w1, #15
+    add x3, x0, x3, lsl #7
+    str h0, [x3, x6, lsl #1]
+    add w1, w1, #1
+    cmp w1, w2
+    b.lo Lscan_nest_pad
+    address x4, x28, SORT_LIST
+    sub x7, x5, x4
+    lsr w7, w7, #3
+    str w7, [x28, #TC.sb_n]
+    str w30, [x28, #TC.sb_low]
+    str w27, [x28, #TC.sb_width]
+    cbz w7, Lscan_done
+    sub w0, w29, w30
+    orr w0, w0, #1
+    clz w0, w0
+    mov w1, #23
+    subs w14, w1, w0
+    csel w14, wzr, w14, lt
+    str w14, [x28, #TC.sb_shift]
+    address x15, x28, SORT_COUNT
+    movi v0.2d, #0
+    mov x1, x15
+    mov w2, #32
+Lscan_zero:
+    stp q0, q0, [x1], #32
+    stp q0, q0, [x1], #32
+    subs w2, w2, #1
+    b.ne Lscan_zero
+    mov x1, x4
+Lscan_count:
+    ldr w0, [x1, #4]
+    add x1, x1, #8
+    sub w0, w0, w30
+    lsr w0, w0, w14
+    ldr w2, [x15, x0, lsl #2]
+    add w2, w2, #1
+    str w2, [x15, x0, lsl #2]
+    cmp x1, x5
+    b.lo Lscan_count
+    mov w0, #0
+    mov x1, x15
+    mov w2, #256
+Lscan_prefix:
+    ldp w3, w6, [x1]
+    add w3, w3, w0
+    stp w0, w3, [x1], #8
+    add w0, w3, w6
+    subs w2, w2, #1
+    b.ne Lscan_prefix
+    address x10, x28, SRC_BLOCKS
+    movi v9.4s, #8, lsl #24
+    mov x1, x4
+Lscan_place:
+    ldp w6, w0, [x1], #8
+    sub w0, w0, w30
+    lsr w0, w0, w14
+    ldr w2, [x15, x0, lsl #2]
+    add w3, w2, #1
+    str w3, [x15, x0, lsl #2]
+    add x17, x19, x6, lsl #5
+    ldr q0, [x17]
+    ldr w21, [x17, #28]
+    add v0.4s, v0.4s, v9.4s
+    ushr v0.4s, v0.4s, #12
+    and w3, w2, #7
+    lsr w0, w2, #3
+    add x16, x10, x0, lsl #7
+    add x17, x16, x3, lsl #1
+    st1 {v0.h}[0], [x17]
+    add x22, x17, #16
+    st1 {v0.h}[2], [x22]
+    add x22, x17, #32
+    st1 {v0.h}[4], [x22]
+    add x22, x17, #48
+    st1 {v0.h}[6], [x22]
+    strh w6, [x17, #64]
+    add x17, x16, x3, lsl #2
+    str w21, [x17, #80]
+    cmp x1, x5
+    b.lo Lscan_place
+    mov w0, #0xffff
+    mov w1, w7
+    add w2, w7, #16
+Lscan_pad:
+    and w3, w1, #7
+    lsr w6, w1, #3
+    add x16, x10, x6, lsl #7
+    strh w0, [x16, x3, lsl #1]
+    add w1, w1, #1
+    cmp w1, w2
+    b.lo Lscan_pad
+Lscan_done:
+    ldp x30, x19, [sp], #16
+    ldp x27, x29, [sp], #16
     ret
 
 add_event:
@@ -197,487 +680,508 @@ Ladd_event_insert:
     ret
 
 find_crossings:
+    stp x27, x29, [sp, #-16]!
+    sub sp, sp, #64
+    str x30, [sp, #40]
+    mov w13, #1
+    str w13, [x28, #TC.nev]
+    ldr w10, [x28, #TC.sb_n]
+    cbz w10, Lfind_done
     area x8, RAW_X
     area x9, RAW_Y
     address x19, x28, RAW_BLOCKS
-    ldr w10, [x28, #TC.nblocks]
-    mov w13, #1
-    str w13, [x28, #TC.nev]
-    mov w20, #0
-Lfind_crossings_outer:
-    add x16, x19, x20, lsl #2
-    address x16, x16, BSTRIDE*6
-    ldr w12, [x16]
-    cbz w12, Lfind_crossings_outer_next
-    lsl w4, w20, #4
-    mov w11, w20
-    mov w13, #-8
-    and w11, w11, w13
-    mov w1, w20
-    mov w13, #7
-    and w1, w1, w13
-    mov w2, #255
-    lsl w2, w2, w1
-Lfind_crossings_others:
-    add x16, x19, x20, lsl #2
-    ld1r {v24.4s}, [x16]
-    mov v25.16b, v24.16b
-    add x16, x19, x20, lsl #2
-    address x16, x16, BSTRIDE*1
-    ld1r {v26.4s}, [x16]
-    mov v27.16b, v26.16b
-    add x16, x19, x20, lsl #2
-    address x16, x16, BSTRIDE*2
-    ld1r {v28.4s}, [x16]
-    mov v29.16b, v28.16b
-    add x16, x19, x20, lsl #2
-    address x16, x16, BSTRIDE*3
-    ld1r {v30.4s}, [x16]
-    mov v31.16b, v30.16b
-    add x16, x19, x11, lsl #2
-    ldp q0, q1, [x16]
-    add x16, x19, x11, lsl #2
-    address x16, x16, BSTRIDE*1
-    ldp q2, q3, [x16]
-    cmgt v0.4s, v0.4s, v28.4s
-    cmgt v1.4s, v1.4s, v29.4s
-    cmgt v2.4s, v2.4s, v30.4s
-    cmgt v3.4s, v3.4s, v31.4s
-    add x16, x19, x11, lsl #2
-    address x16, x16, BSTRIDE*2
-    ldp q12, q13, [x16]
-    cmgt v4.4s, v24.4s, v12.4s
-    cmgt v5.4s, v25.4s, v13.4s
-    add x16, x19, x11, lsl #2
-    address x16, x16, BSTRIDE*3
-    ldp q12, q13, [x16]
-    cmgt v6.4s, v26.4s, v12.4s
-    cmgt v7.4s, v27.4s, v13.4s
-    orr v0.16b, v0.16b, v2.16b
-    orr v1.16b, v1.16b, v3.16b
-    orr v4.16b, v4.16b, v6.16b
-    orr v5.16b, v5.16b, v7.16b
-    orr v0.16b, v0.16b, v4.16b
-    orr v1.16b, v1.16b, v5.16b
-    xtn v12.4h, v0.4s
-    xtn2 v12.8h, v1.4s
-    xtn v12.8b, v12.8h
-    fmov x12, d12
-    and x12, x12, #0x0101010101010101
-    mul x12, x12, x26
-    lsr x21, x12, #56
-    mov w13, #255
-    eor w21, w21, w13
-    and w21, w21, w2
-    cbz w21, Lfind_crossings_others_next
-Lfind_crossings_pair:
-    rbit w5, w21
-    clz w5, w5
-    sub w12, w21, #1
-    and w21, w21, w12
-    add w5, w5, w11
-    add x16, x19, x5, lsl #2
-    ld1r {v16.4s}, [x16]
-    mov v17.16b, v16.16b
-    add x16, x19, x5, lsl #2
-    address x16, x16, BSTRIDE*1
-    ld1r {v18.4s}, [x16]
-    mov v19.16b, v18.16b
-    add x16, x19, x5, lsl #2
-    address x16, x16, BSTRIDE*2
-    ld1r {v20.4s}, [x16]
-    mov v21.16b, v20.16b
-    add x16, x19, x5, lsl #2
-    address x16, x16, BSTRIDE*3
-    ld1r {v22.4s}, [x16]
-    mov v23.16b, v22.16b
-    add x16, x8, x4, lsl #2
-    ldp q0, q1, [x16]
-    add x16, x8, x4, lsl #2
-    add x16, x16, #4
-    ldp q2, q3, [x16]
-    add x16, x9, x4, lsl #2
-    ldp q4, q5, [x16]
-    add x16, x9, x4, lsl #2
-    add x16, x16, #4
-    ldp q6, q7, [x16]
-    smin v8.4s, v0.4s, v2.4s
-    smin v9.4s, v1.4s, v3.4s
-    smax v10.4s, v0.4s, v2.4s
-    smax v11.4s, v1.4s, v3.4s
-    smin v12.4s, v4.4s, v6.4s
-    smin v13.4s, v5.4s, v7.4s
-    smax v14.4s, v4.4s, v6.4s
-    smax v15.4s, v5.4s, v7.4s
-    cmgt v8.4s, v8.4s, v20.4s
-    cmgt v9.4s, v9.4s, v21.4s
-    cmgt v10.4s, v16.4s, v10.4s
-    cmgt v11.4s, v17.4s, v11.4s
-    cmgt v12.4s, v12.4s, v22.4s
-    cmgt v13.4s, v13.4s, v23.4s
-    cmgt v14.4s, v18.4s, v14.4s
-    cmgt v15.4s, v19.4s, v15.4s
-    orr v8.16b, v8.16b, v10.16b
-    orr v9.16b, v9.16b, v11.16b
-    orr v12.16b, v12.16b, v14.16b
-    orr v13.16b, v13.16b, v15.16b
-    orr v8.16b, v8.16b, v12.16b
-    orr v9.16b, v9.16b, v13.16b
-    xtn v0.4h, v8.4s
-    xtn2 v0.8h, v9.4s
+    area x20, SEQ_EV
+    mov w27, #0
+Lfind_block:
+    address x29, x28, SRC_BLOCKS
+    lsr w0, w27, #3
+    and w1, w27, #7
+    add x29, x29, x0, lsl #7
+    add x2, x29, x1, lsl #1
+    ldrh w6, [x2, #64]
+    add x3, x29, x1, lsl #2
+    ldr w4, [x3, #80]
+    stp w6, w4, [sp, #16]
+    tst w4, #0x1ff
+    b.ne Lfind_others
+    mov w7, w6
+    bl cross_blocks
+    and w1, w27, #7
+Lfind_others:
+    add x3, x19, x6, lsl #5
+    ldr q0, [x3]
+    str q0, [sp, #48]
+    movi v1.4s, #8, lsl #24
+    add v1.4s, v0.4s, v1.4s
+    ushr v1.4s, v1.4s, #12
+    dup v24.8h, v1.h[0]
+    dup v25.8h, v1.h[2]
+    dup v26.8h, v1.h[4]
+    dup v27.8h, v1.h[6]
+    umov w10, v0.s[2]
+    ldr w12, [x28, #TC.sb_low]
+    ldr w13, [x28, #TC.sb_shift]
+    sub w10, w10, w12
+    lsr w10, w10, w13
+    add w10, w10, #1
+    lsl w10, w10, w13
+    add w10, w10, w12
+    sub w10, w10, #1
+    mov w12, #0x8000000
+    add w10, w10, w12
+    lsr w10, w10, #12
+    mov w12, #0xfffe
+    cmp w10, w12
+    csel w10, w10, w12, lo
+    dup v28.8h, w10
+    str h24, [sp]
+    str h25, [sp, #2]
+    str h26, [sp, #4]
+    str h27, [sp, #6]
+    str h28, [sp, #8]
+    cmp w1, #7
+    b.eq Lfind_skip_first
+    dup v5.8h, w1
+    ldp q6, q7, [x24]
+    uzp1 v6.8h, v6.8h, v7.8h
+    cmhi v5.8h, v6.8h, v5.8h
+    ldp q0, q1, [x29]
+    ldp q2, q3, [x29, #32]
+    cmhi v4.8h, v0.8h, v28.8h
+    cmhs v0.8h, v26.8h, v0.8h
+    cmhs v1.8h, v27.8h, v1.8h
+    cmhs v2.8h, v2.8h, v24.8h
+    cmhs v3.8h, v3.8h, v25.8h
+    and v0.16b, v0.16b, v1.16b
+    and v2.16b, v2.16b, v3.16b
+    and v0.16b, v0.16b, v5.16b
+    and v0.16b, v0.16b, v2.16b
     xtn v0.8b, v0.8h
-    fmov x12, d0
-    and x12, x12, #0x0101010101010101
-    mul x12, x12, x26
-    lsr x22, x12, #56
-    mov w13, #255
-    eor w22, w22, w13
-    add x4, x4, #8
-    add x16, x8, x4, lsl #2
-    ldp q0, q1, [x16]
-    add x16, x8, x4, lsl #2
-    add x16, x16, #4
-    ldp q2, q3, [x16]
-    add x16, x9, x4, lsl #2
-    ldp q4, q5, [x16]
-    add x16, x9, x4, lsl #2
-    add x16, x16, #4
-    ldp q6, q7, [x16]
-    smin v8.4s, v0.4s, v2.4s
-    smin v9.4s, v1.4s, v3.4s
-    smax v10.4s, v0.4s, v2.4s
-    smax v11.4s, v1.4s, v3.4s
-    smin v12.4s, v4.4s, v6.4s
-    smin v13.4s, v5.4s, v7.4s
-    smax v14.4s, v4.4s, v6.4s
-    smax v15.4s, v5.4s, v7.4s
-    cmgt v8.4s, v8.4s, v20.4s
-    cmgt v9.4s, v9.4s, v21.4s
-    cmgt v10.4s, v16.4s, v10.4s
-    cmgt v11.4s, v17.4s, v11.4s
-    cmgt v12.4s, v12.4s, v22.4s
-    cmgt v13.4s, v13.4s, v23.4s
-    cmgt v14.4s, v18.4s, v14.4s
-    cmgt v15.4s, v19.4s, v15.4s
-    orr v8.16b, v8.16b, v10.16b
-    orr v9.16b, v9.16b, v11.16b
-    orr v12.16b, v12.16b, v14.16b
-    orr v13.16b, v13.16b, v15.16b
-    orr v8.16b, v8.16b, v12.16b
-    orr v9.16b, v9.16b, v13.16b
-    xtn v0.4h, v8.4s
-    xtn2 v0.8h, v9.4s
+    xtn v4.8b, v4.8h
+    fmov x0, d0
+    fmov x12, d4
+    cbnz x0, Lfind_hits
+    cbnz x12, Lfind_block_next
+Lfind_skip_first:
+    add x29, x29, #128
+Lfind_group:
+    ldp q0, q1, [x29]
+    ldp q2, q3, [x29, #32]
+    cmhi v4.8h, v0.8h, v28.8h
+    cmhs v0.8h, v26.8h, v0.8h
+    cmhs v1.8h, v27.8h, v1.8h
+    cmhs v2.8h, v2.8h, v24.8h
+    cmhs v3.8h, v3.8h, v25.8h
+    and v0.16b, v0.16b, v1.16b
+    and v2.16b, v2.16b, v3.16b
+    and v0.16b, v0.16b, v2.16b
     xtn v0.8b, v0.8h
-    fmov x12, d0
-    and x12, x12, #0x0101010101010101
-    mul x12, x12, x26
-    lsr x1, x12, #56
-    mov w13, #255
-    eor w1, w1, w13
-    sub x4, x4, #8
-    lsl w1, w1, #8
-    orr w22, w22, w1
-    add x16, x19, x20, lsl #2
-    address x16, x16, BSTRIDE*6
-    ldr w13, [x16]
-    and w22, w22, w13
-    cbz w22, Lfind_crossings_pair_next
-    lsl w23, w5, #4
-Lfind_crossings_edge:
-    rbit w1, w22
-    clz w1, w1
-    sub w12, w22, #1
-    and w22, w22, w12
-    add w0, w4, w1
-    add x16, x8, x0, lsl #2
-    ld1r {v0.4s}, [x16]
-    mov v1.16b, v0.16b
-    add x16, x8, x0, lsl #2
-    add x16, x16, #4
-    ld1r {v2.4s}, [x16]
-    mov v3.16b, v2.16b
-    add x16, x9, x0, lsl #2
-    ld1r {v4.4s}, [x16]
-    mov v5.16b, v4.16b
-    add x16, x9, x0, lsl #2
-    add x16, x16, #4
-    ld1r {v6.4s}, [x16]
-    mov v7.16b, v6.16b
-    smin v16.4s, v0.4s, v2.4s
-    smin v17.4s, v1.4s, v3.4s
-    smax v20.4s, v0.4s, v2.4s
-    smax v21.4s, v1.4s, v3.4s
-    smin v18.4s, v4.4s, v6.4s
-    smin v19.4s, v5.4s, v7.4s
-    smax v22.4s, v4.4s, v6.4s
-    smax v23.4s, v5.4s, v7.4s
-    add x16, x8, x23, lsl #2
-    ldp q0, q1, [x16]
-    add x16, x8, x23, lsl #2
-    add x16, x16, #4
-    ldp q2, q3, [x16]
-    add x16, x9, x23, lsl #2
-    ldp q4, q5, [x16]
-    add x16, x9, x23, lsl #2
-    add x16, x16, #4
-    ldp q6, q7, [x16]
-    smin v8.4s, v0.4s, v2.4s
-    smin v9.4s, v1.4s, v3.4s
-    smax v10.4s, v0.4s, v2.4s
-    smax v11.4s, v1.4s, v3.4s
-    smin v12.4s, v4.4s, v6.4s
-    smin v13.4s, v5.4s, v7.4s
-    smax v14.4s, v4.4s, v6.4s
-    smax v15.4s, v5.4s, v7.4s
-    cmgt v8.4s, v8.4s, v20.4s
-    cmgt v9.4s, v9.4s, v21.4s
-    cmgt v10.4s, v16.4s, v10.4s
-    cmgt v11.4s, v17.4s, v11.4s
-    cmgt v12.4s, v12.4s, v22.4s
-    cmgt v13.4s, v13.4s, v23.4s
-    cmgt v14.4s, v18.4s, v14.4s
-    cmgt v15.4s, v19.4s, v15.4s
-    orr v8.16b, v8.16b, v10.16b
-    orr v9.16b, v9.16b, v11.16b
-    orr v12.16b, v12.16b, v14.16b
-    orr v13.16b, v13.16b, v15.16b
-    orr v8.16b, v8.16b, v12.16b
-    orr v9.16b, v9.16b, v13.16b
-    xtn v0.4h, v8.4s
-    xtn2 v0.8h, v9.4s
-    xtn v0.8b, v0.8h
-    fmov x12, d0
-    and x12, x12, #0x0101010101010101
-    mul x12, x12, x26
-    lsr x2, x12, #56
-    mov w13, #255
-    eor w2, w2, w13
-    add x23, x23, #8
-    add x16, x8, x23, lsl #2
-    ldp q0, q1, [x16]
-    add x16, x8, x23, lsl #2
-    add x16, x16, #4
-    ldp q2, q3, [x16]
-    add x16, x9, x23, lsl #2
-    ldp q4, q5, [x16]
-    add x16, x9, x23, lsl #2
-    add x16, x16, #4
-    ldp q6, q7, [x16]
-    smin v8.4s, v0.4s, v2.4s
-    smin v9.4s, v1.4s, v3.4s
-    smax v10.4s, v0.4s, v2.4s
-    smax v11.4s, v1.4s, v3.4s
-    smin v12.4s, v4.4s, v6.4s
-    smin v13.4s, v5.4s, v7.4s
-    smax v14.4s, v4.4s, v6.4s
-    smax v15.4s, v5.4s, v7.4s
-    cmgt v8.4s, v8.4s, v20.4s
-    cmgt v9.4s, v9.4s, v21.4s
-    cmgt v10.4s, v16.4s, v10.4s
-    cmgt v11.4s, v17.4s, v11.4s
-    cmgt v12.4s, v12.4s, v22.4s
-    cmgt v13.4s, v13.4s, v23.4s
-    cmgt v14.4s, v18.4s, v14.4s
-    cmgt v15.4s, v19.4s, v15.4s
-    orr v8.16b, v8.16b, v10.16b
-    orr v9.16b, v9.16b, v11.16b
-    orr v12.16b, v12.16b, v14.16b
-    orr v13.16b, v13.16b, v15.16b
-    orr v8.16b, v8.16b, v12.16b
-    orr v9.16b, v9.16b, v13.16b
-    xtn v0.4h, v8.4s
-    xtn2 v0.8h, v9.4s
-    xtn v0.8b, v0.8h
-    fmov x12, d0
-    and x12, x12, #0x0101010101010101
-    mul x12, x12, x26
-    lsr x1, x12, #56
-    mov w13, #255
-    eor w1, w1, w13
-    sub x23, x23, #8
-    lsl w1, w1, #8
-    orr w2, w2, w1
-    add x16, x19, x5, lsl #2
-    address x16, x16, BSTRIDE*6
-    ldr w13, [x16]
-    and w2, w2, w13
-    add w1, w0, #1
-    subs w1, w1, w23
-    b.mi Lfind_crossings_tested
-    str x5, [sp, #-16]!
-    mov w5, #-2
-    lsl w5, w5, w1
-    and w2, w2, w5
-    ldr x5, [sp], #16
-Lfind_crossings_tested:
-    cbz w2, Lfind_crossings_next
-    invoke test_edges
-Lfind_crossings_next:
-    cbnz w22, Lfind_crossings_edge
-Lfind_crossings_pair_next:
-    cbnz w21, Lfind_crossings_pair
-Lfind_crossings_others_next:
-    add w11, w11, #8
-    mov w2, #255
-    cmp w11, w10
-    b.lo Lfind_crossings_others
-Lfind_crossings_outer_next:
-    add w20, w20, #1
-    cmp w20, w10
-    b.lo Lfind_crossings_outer
+    xtn v4.8b, v4.8h
+    fmov x0, d0
+    fmov x12, d4
+    orr x13, x0, x12
+    add x29, x29, #128
+    cbz x13, Lfind_group
+    cbz x0, Lfind_block_next
+    sub x29, x29, #128
+    b Lfind_hits
+Lfind_more:
+    add x29, x29, #128
+    cbz w12, Lfind_group
+Lfind_block_next:
+    add w27, w27, #1
+    ldr w10, [x28, #TC.sb_n]
+    cmp w27, w10
+    b.lo Lfind_block
+Lfind_done:
+    ldr x30, [sp, #40]
+    add sp, sp, #64
+    ldp x27, x29, [sp], #16
     ret
+Lfind_hits:
+    cmp x12, #0
+    cset w12, ne
+    stp w12, wzr, [sp, #24]
+    and x0, x0, #0x0101010101010101
+    ldp w10, w11, [sp, #16]
+Lfind_hit:
+    rbit x1, x0
+    clz x1, x1
+    sub x2, x0, #1
+    and x0, x0, x2
+    lsr x1, x1, #3
+    add x2, x29, x1, lsl #1
+    ldrh w7, [x2, #64]
+    add x2, x29, x1, lsl #2
+    ldr w4, [x2, #80]
+    eor w5, w11, w4
+    lsr w5, w5, #11
+    cbnz w5, Lfind_test
+    tbnz w11, #8, Lfind_next_hit
+    and w5, w11, w4
+    tst w5, #255
+    b.eq Lfind_test
+    cmp w10, w7
+    csel w1, w10, w7, lo
+    csel w2, w7, w10, lo
+    sub w5, w2, w1
+    cmp w5, #1
+    b.eq Lfind_next_hit
+    csel w3, w11, w4, lo
+    csel w4, w4, w11, lo
+    tbz w3, #9, Lfind_test
+    tbnz w4, #10, Lfind_next_hit
+Lfind_test:
+    add x2, x19, x7, lsl #5
+    ldp w3, w4, [sp, #48]
+    ldp w5, w12, [sp, #56]
+    ldp w13, w14, [x2]
+    ldp w15, w16, [x2, #8]
+    sub w5, w5, w13
+    sub w12, w12, w14
+    sub w15, w15, w3
+    sub w16, w16, w4
+    orr w5, w5, w12
+    orr w15, w15, w16
+    orr w5, w5, w15
+    tbnz w5, #31, Lfind_next_hit
+    cmp w10, w7
+    csel w6, w10, w7, lo
+    csel w7, w7, w10, lo
+    str x0, [sp, #32]
+    mov w1, #1
+    str w1, [sp, #28]
+    bl cross_blocks
+    ldr x0, [sp, #32]
+    ldp w10, w11, [sp, #16]
+Lfind_next_hit:
+    cbnz x0, Lfind_hit
+    ldp w12, w13, [sp, #24]
+    cbz w13, Lfind_more
+    ld1r {v24.8h}, [sp]
+    add x1, sp, #2
+    ld1r {v25.8h}, [x1]
+    add x1, sp, #4
+    ld1r {v26.8h}, [x1]
+    add x1, sp, #6
+    ld1r {v27.8h}, [x1]
+    add x1, sp, #8
+    ld1r {v28.8h}, [x1]
+    b Lfind_more
 
-test_edges:
-    str x19, [sp, #-16]!
-    str x4, [sp, #-16]!
-    str x5, [sp, #-16]!
-    str x10, [sp, #-16]!
-    str x11, [sp, #-16]!
-    str x21, [sp, #-16]!
-    str x22, [sp, #-16]!
+.macro overlap_quads low_x, high_x, low_y, high_y, bx0, bx1, by0, by1, to
+    cmge v28.4s, \bx1\().4s, \low_x\().4s
+    cmge v29.4s, \high_x\().4s, \bx0\().4s
+    cmge v30.4s, \by1\().4s, \low_y\().4s
+    cmge v31.4s, \high_y\().4s, \by0\().4s
+    and v28.16b, v28.16b, v29.16b
+    and v30.16b, v30.16b, v31.16b
+    and \to\().16b, v28.16b, v30.16b
+.endm
+
+cross_blocks:
+    add x16, x19, x6, lsl #5
+    add x14, x20, x6, lsl #8
+    cmp w6, w7
+    b.eq Lcross_self
+    add x17, x19, x7, lsl #5
+    add x15, x20, x7, lsl #8
+    ld4r {v16.4s, v17.4s, v18.4s, v19.4s}, [x17]
+    ldp q0, q1, [x14]
+    ldp q2, q3, [x14, #32]
+    ldp q4, q5, [x14, #64]
+    ldp q6, q7, [x14, #96]
+    ldp q8, q9, [x14, #128]
+    ldp q10, q11, [x14, #160]
+    ldp q12, q13, [x14, #192]
+    ldp q14, q15, [x14, #224]
+    overlap_quads v0, v4, v8, v12, v16, v18, v17, v19, v20
+    overlap_quads v1, v5, v9, v13, v16, v18, v17, v19, v21
+    overlap_quads v2, v6, v10, v14, v16, v18, v17, v19, v22
+    overlap_quads v3, v7, v11, v15, v16, v18, v17, v19, v23
+    uzp1 v20.8h, v20.8h, v21.8h
+    uzp1 v22.8h, v22.8h, v23.8h
+    uzp1 v20.16b, v20.16b, v22.16b
+    shrn v20.8b, v20.8h, #4
+    fmov x22, d20
+    cbz x22, Lcross_blocks_done
+    ld4r {v16.4s, v17.4s, v18.4s, v19.4s}, [x16]
+    ldp q0, q1, [x15]
+    ldp q2, q3, [x15, #32]
+    ldp q4, q5, [x15, #64]
+    ldp q6, q7, [x15, #96]
+    ldp q8, q9, [x15, #128]
+    ldp q10, q11, [x15, #160]
+    ldp q12, q13, [x15, #192]
+    ldp q14, q15, [x15, #224]
+    overlap_quads v0, v4, v8, v12, v16, v18, v17, v19, v20
+    overlap_quads v1, v5, v9, v13, v16, v18, v17, v19, v21
+    overlap_quads v2, v6, v10, v14, v16, v18, v17, v19, v22
+    overlap_quads v3, v7, v11, v15, v16, v18, v17, v19, v23
+    orr v20.16b, v20.16b, v21.16b
+    orr v22.16b, v22.16b, v23.16b
+    orr v20.16b, v20.16b, v22.16b
+    umaxp v20.4s, v20.4s, v20.4s
+    fmov x12, d20
+    cbz x12, Lcross_blocks_done
+    and x22, x22, #0x1111111111111111
+    lsl w4, w6, #4
+    lsl w23, w7, #4
+    b Lcross_blocks_edge
+Lcross_self:
+    ldrh w2, [x16, #24]
+    lsr w2, w2, #2
+    cbz w2, Lcross_blocks_done
+    clz w12, w2
+    mov w13, #32
+    sub w12, w13, w12
+    lsl w12, w12, #2
+    mov x22, #0x1111111111111111
+    mov x13, #-1
+    lsl x13, x13, x12
+    bic x22, x22, x13
+    ldp q0, q1, [x14]
+    ldp q2, q3, [x14, #32]
+    ldp q4, q5, [x14, #64]
+    ldp q6, q7, [x14, #96]
+    ldp q8, q9, [x14, #128]
+    ldp q10, q11, [x14, #160]
+    ldp q12, q13, [x14, #192]
+    ldp q14, q15, [x14, #224]
+    lsl w4, w6, #4
+    mov w23, w4
+Lcross_blocks_edge:
+    rbit x1, x22
+    clz x1, x1
+    sub x12, x22, #1
+    and x22, x22, x12
+    add x16, x14, x1
+    add w0, w4, w1, lsr #2
+    ld1r {v16.4s}, [x16]
+    add x12, x16, #64
+    ld1r {v18.4s}, [x12]
+    add x12, x16, #128
+    ld1r {v17.4s}, [x12]
+    add x12, x16, #192
+    ld1r {v19.4s}, [x12]
+    overlap_quads v0, v4, v8, v12, v16, v18, v17, v19, v20
+    overlap_quads v1, v5, v9, v13, v16, v18, v17, v19, v21
+    overlap_quads v2, v6, v10, v14, v16, v18, v17, v19, v22
+    overlap_quads v3, v7, v11, v15, v16, v18, v17, v19, v23
+    add w12, w0, #1
+    subs w12, w12, w23
+    lsl w12, w12, #2
+    mov x13, #-16
+    lsl x13, x13, x12
+    csinv x13, x13, xzr, pl
+    and x13, x13, #0x1111111111111111
+    uzp1 v20.8h, v20.8h, v21.8h
+    uzp1 v22.8h, v22.8h, v23.8h
+    uzp1 v20.16b, v20.16b, v22.16b
+    shrn v20.8b, v20.8h, #4
+    fmov x11, d20
+    ands x11, x11, x13
+    b.eq Lcross_blocks_next
+    add x16, x8, x0, lsl #2
+    ldr d16, [x16]
+    add x16, x9, x0, lsl #2
+    ldr d17, [x16]
+    sxtl v16.2d, v16.2s
+    scvtf v16.2d, v16.2d
+    sxtl v17.2d, v17.2s
+    scvtf v17.2d, v17.2d
+    dup v18.2d, v16.d[1]
+    dup v16.2d, v16.d[0]
+    dup v19.2d, v17.d[1]
+    dup v17.2d, v17.d[0]
+    fsub v20.2d, v18.2d, v16.2d
+    fsub v21.2d, v19.2d, v17.2d
+    sub x12, x11, #1
+    and x13, x11, x12
+    cbz x13, Lcross_blocks_hit
+Lcross_blocks_hit_2:
+    rbit x3, x11
+    clz x3, x3
+    sub x12, x11, #1
+    and x11, x11, x12
+    add w3, w23, w3, lsr #2
+    rbit x2, x11
+    clz x2, x2
+    sub x12, x11, #1
+    and x11, x11, x12
+    add w2, w23, w2, lsr #2
+    add x16, x8, x3, lsl #2
+    ldr d22, [x16]
+    add x16, x8, x2, lsl #2
+    ldr d24, [x16]
+    zip1 v26.2s, v22.2s, v24.2s
+    zip2 v24.2s, v22.2s, v24.2s
+    add x16, x9, x3, lsl #2
+    ldr d23, [x16]
+    add x16, x9, x2, lsl #2
+    ldr d25, [x16]
+    zip1 v27.2s, v23.2s, v25.2s
+    zip2 v25.2s, v23.2s, v25.2s
+    sxtl v22.2d, v26.2s
+    scvtf v22.2d, v22.2d
+    sxtl v23.2d, v27.2s
+    scvtf v23.2d, v23.2d
+    sxtl v24.2d, v24.2s
+    scvtf v24.2d, v24.2d
+    sxtl v25.2d, v25.2s
+    scvtf v25.2d, v25.2d
+    fsub v26.2d, v22.2d, v16.2d
+    fsub v27.2d, v23.2d, v17.2d
+    fmul v28.2d, v27.2d, v20.2d
+    fmls v28.2d, v26.2d, v21.2d
+    fsub v30.2d, v24.2d, v16.2d
+    fsub v31.2d, v25.2d, v17.2d
+    fmul v29.2d, v31.2d, v20.2d
+    fmls v29.2d, v30.2d, v21.2d
+    fsub v24.2d, v24.2d, v22.2d
+    fsub v25.2d, v25.2d, v23.2d
+    fmul v30.2d, v25.2d, v26.2d
+    fmls v30.2d, v24.2d, v27.2d
+    fsub v26.2d, v18.2d, v22.2d
+    fsub v27.2d, v19.2d, v23.2d
+    fmul v31.2d, v27.2d, v24.2d
+    fmls v31.2d, v26.2d, v25.2d
+    fcmgt v22.2d, v28.2d, #0.0
+    fcmgt v23.2d, v29.2d, #0.0
+    fcmgt v24.2d, v30.2d, #0.0
+    fcmgt v25.2d, v31.2d, #0.0
+    eor v22.16b, v22.16b, v23.16b
+    eor v24.16b, v24.16b, v25.16b
+    and v22.16b, v22.16b, v24.16b
+    umaxp v23.4s, v22.4s, v22.4s
+    fmov x12, d23
+    cbnz x12, Lcross_hit2_found
+    cbz x11, Lcross_blocks_next
+    sub x12, x11, #1
+    and x13, x11, x12
+    cbnz x13, Lcross_blocks_hit_2
+    b Lcross_blocks_hit
+Lcross_hit2_found:
+    fmov x12, d22
+    cbz x12, Lcross_hit2_hi
+    sub w12, w3, w23
+    lsl w12, w12, #2
+    mov x13, #1
+    lsl x13, x13, x12
+    orr x11, x11, x13
+Lcross_hit2_hi:
+    umov x12, v22.d[1]
+    cbz x12, Lcross_blocks_hit
+    sub w12, w2, w23
+    lsl w12, w12, #2
+    mov x13, #1
+    lsl x13, x13, x12
+    orr x11, x11, x13
+Lcross_blocks_hit:
+    rbit x3, x11
+    clz x3, x3
+    sub x12, x11, #1
+    and x11, x11, x12
+    add w3, w23, w3, lsr #2
+    add x16, x8, x3, lsl #2
+    ldr d22, [x16]
+    add x16, x9, x3, lsl #2
+    ldr d23, [x16]
+    sxtl v22.2d, v22.2s
+    scvtf v22.2d, v22.2d
+    sxtl v23.2d, v23.2s
+    scvtf v23.2d, v23.2d
+    fsub v26.2d, v22.2d, v16.2d
+    fsub v27.2d, v23.2d, v17.2d
+    fmul v28.2d, v27.2d, v20.2d
+    fmls v28.2d, v26.2d, v21.2d
+    dup v24.2d, v22.d[0]
+    dup v25.2d, v23.d[0]
+    trn2 v22.2d, v22.2d, v18.2d
+    trn2 v23.2d, v23.2d, v19.2d
+    fsub v22.2d, v22.2d, v24.2d
+    fsub v23.2d, v23.2d, v25.2d
+    trn1 v24.2d, v26.2d, v22.2d
+    trn1 v25.2d, v27.2d, v23.2d
+    fmul v30.2d, v23.2d, v24.2d
+    fmls v30.2d, v22.2d, v25.2d
+    fcmgt v24.2d, v28.2d, #0.0
+    fcmgt v25.2d, v30.2d, #0.0
+    trn1 v26.2d, v24.2d, v25.2d
+    trn2 v27.2d, v24.2d, v25.2d
+    eor v26.16b, v26.16b, v27.16b
+    uminv s26, v26.4s
+    fmov w12, s26
+    cbnz w12, Lcross_blocks_found
+Lcross_blocks_hit_next:
+    cbnz x11, Lcross_blocks_hit
+Lcross_blocks_next:
+    cbnz x22, Lcross_blocks_edge
+Lcross_blocks_done:
+    ret
+Lcross_blocks_found:
+    add x16, x8, x0, lsl #2
+    ldr w10, [x16]
+    add x16, x8, x3, lsl #2
+    ldr w1, [x16, #4]
+    cmp w1, w10
+    b.ne Lcross_really_found
+    add x16, x9, x0, lsl #2
+    ldr w15, [x16]
+    add x16, x9, x3, lsl #2
+    ldr w5, [x16, #4]
+    cmp w5, w15
+    b.eq Lcross_blocks_hit_next
+Lcross_really_found:
     mov w21, w0
-    mov w11, w2
-    ldr s0, [x8, x0, lsl #2]
-    add x16, x9, x0, lsl #2
-    ld1 {v0.s}[1], [x16]
-    sxtl v0.2d, v0.2s
-    scvtf v0.2d, v0.2d
-    add w0, w0, #1
-    ldr s2, [x8, x0, lsl #2]
-    add x16, x9, x0, lsl #2
-    ld1 {v2.s}[1], [x16]
-    sxtl v2.2d, v2.2s
-    scvtf v2.2d, v2.2d
-    fsub v4.2d, v2.2d, v0.2d
-    movi v30.2d, #0
-    movi v31.2d, #0
-Ltest_edges_hit:
-    rbit w22, w11
-    clz w22, w22
-    sub w12, w11, #1
-    and w11, w11, w12
-    add w22, w22, w23
-    add w0, w22, #1
-    ldr s6, [x8, x22, lsl #2]
-    add x16, x9, x22, lsl #2
-    ld1 {v6.s}[1], [x16]
-    sxtl v6.2d, v6.2s
-    scvtf v6.2d, v6.2d
-    ldr s8, [x8, x0, lsl #2]
-    add x16, x9, x0, lsl #2
-    ld1 {v8.s}[1], [x16]
-    sxtl v8.2d, v8.2s
-    scvtf v8.2d, v8.2d
-    fsub v10.2d, v8.2d, v6.2d
-    fsub v12.2d, v6.2d, v0.2d
-    fsub v14.2d, v8.2d, v0.2d
-    fsub v16.2d, v2.2d, v6.2d
-    ext v18.16b, v12.16b, v12.16b, #8
-    fmul v18.2d, v18.2d, v4.2d
-    dup v29.2d, v18.d[1]
-    fsub d18, d18, d29
-    dup v18.2d, v18.d[0]
-    ext v20.16b, v14.16b, v14.16b, #8
-    fmul v20.2d, v20.2d, v4.2d
-    dup v29.2d, v20.d[1]
-    fsub d20, d20, d29
-    dup v20.2d, v20.d[0]
-    ext v22.16b, v10.16b, v10.16b, #8
-    fmul v22.2d, v22.2d, v12.2d
-    dup v29.2d, v22.d[1]
-    fsub d22, d22, d29
-    dup v22.2d, v22.d[0]
-    ext v24.16b, v16.16b, v16.16b, #8
-    fmul v24.2d, v24.2d, v10.2d
-    dup v29.2d, v24.d[1]
-    fsub d24, d24, d29
-    dup v24.2d, v24.d[0]
-    fcmgt v6.2d, v18.2d, v30.2d
-    fcmgt v8.2d, v20.2d, v30.2d
-    fcmgt v10.2d, v22.2d, v30.2d
-    fcmgt v12.2d, v24.2d, v30.2d
-    eor v6.16b, v6.16b, v8.16b
-    eor v10.16b, v10.16b, v12.16b
-    and v29.16b, v6.16b, v10.16b
-    umaxv b29, v29.16b
-    umov w12, v29.b[0]
-    cbz w12, Ltest_edges_next
-    fcmeq v6.2d, v14.2d, v30.2d
-    not v6.16b, v6.16b
-    umaxv b29, v6.16b
-    umov w12, v29.b[0]
-    cbz w12, Ltest_edges_next
-    fsub d14, d22, d24
-    fdiv d14, d22, d14
-    fsub d16, d18, d20
-    fdiv d16, d18, d16
-    dup v6.2d, v14.d[0]
-    mov v29.16b, v0.16b
-    fmla v29.2d, v6.2d, v4.2d
-    mov v6.16b, v29.16b
-    fcvtns v6.2d, v6.2d
-    xtn v6.2s, v6.2d
+    stp x4, x30, [sp, #-16]!
+    ext v29.16b, v28.16b, v28.16b, #8
+    ext v31.16b, v30.16b, v30.16b, #8
+    fmov w13, s27
+    umov w5, v27.s[2]
+    and w13, w13, #2
+    sub w13, w13, #1
+    and w5, w5, #2
+    sub w5, w5, #1
+    fsub d22, d30, d31
+    fdiv d22, d30, d22
+    fsub d23, d28, d29
+    fdiv d23, d28, d23
+    fmadd d24, d22, d20, d16
+    fmadd d25, d22, d21, d17
+    fcvtns w12, d24
+    fcvtns w1, d25
     ldr w0, [x28, #TC.nev]
-    movz w13, #0xfffe, lsl #0
-    movk w13, #0x7, lsl #16
-    cmp w0, w13
+    mov w4, #MAX_NODES
+    sub w4, w4, #2
+    cmp w0, w4
     b.hs too_complex
-    ldr w12, [x28, #TC.nev]
-    add w12, w12, #1
-    str w12, [x28, #TC.nev]
+    add w4, w0, #1
+    str w4, [x28, #TC.nev]
     add x16, x28, x0, lsl #2
-    movz x17, #0x2840, lsl #0
-    movk x17, #0xd7c, lsl #16
-    add x16, x16, x17
-    str s6, [x16]
-    umov w12, v6.s[1]
-    add x16, x28, x0, lsl #2
-    movz x17, #0x3980, lsl #0
-    movk x17, #0xd9c, lsl #16
-    add x16, x16, x17
+    area_add x16, x16, NODE_X
     str w12, [x16]
     add x16, x28, x0, lsl #2
-    movz x17, #0x4ac0, lsl #0
-    movk x17, #0xdbc, lsl #16
-    add x16, x16, x17
+    area_add x16, x16, NODE_Y
+    str w1, [x16]
+    add x16, x28, x0, lsl #2
+    area_add x16, x16, NODE_OUT
     str wzr, [x16]
     lsl w2, w0, #1
-    fmov w1, s12
-    mov w13, #2
-    and w1, w1, w13
-    sub w1, w1, #1
     add x16, x28, x2, lsl #2
-    movz x17, #0x1700, lsl #0
-    movk x17, #0xd3c, lsl #16
-    add x16, x16, x17
-    str w1, [x16]
-    fmov w1, s8
-    mov w13, #2
-    and w1, w1, w13
-    sub w1, w1, #1
-    add x16, x28, x2, lsl #2
-    movz x17, #0x1704, lsl #0
-    movk x17, #0xd3c, lsl #16
-    add x16, x16, x17
-    str w1, [x16]
+    area_add x16, x16, EV_SIGN
+    stp w5, w13, [x16]
     mov w0, w21
-    mov v28.16b, v14.16b
-    invoke add_event
+    fmov d28, d22
+    bl add_event
     add w2, w2, #1
-    mov w0, w22
-    mov v28.16b, v16.16b
-    invoke add_event
+    mov w0, w3
+    fmov d28, d23
+    bl add_event
     area x8, RAW_X
-Ltest_edges_next:
-    cbnz w11, Ltest_edges_hit
-    ldr x22, [sp], #16
-    ldr x21, [sp], #16
-    ldr x11, [sp], #16
-    ldr x10, [sp], #16
-    ldr x5, [sp], #16
-    ldr x4, [sp], #16
-    ldr x19, [sp], #16
-    ret
+    mov w0, w21
+    ldp x4, x30, [sp], #16
+    b Lcross_blocks_hit_next
 
 loop_turns:
     str x19, [sp, #-16]!
@@ -875,9 +1379,6 @@ Lcopy_range_done:
     ret
 
 resolve:
-    address x19, x28, RAW_BLOCKS
-    add x4, x28, #TC.setRaw
-    invoke make_blocks
     ldr w1, [x28, #TC.setRaw + SET.ns]
     add w1, w1, #15
     lsr w1, w1, #4
@@ -904,6 +1405,7 @@ Lresolve_clear_flags:
     subs w1, w1, #1
     b.ne Lresolve_clear_flags
 Lresolve_cleared:
+    invoke scan_blocks
     invoke find_crossings
     ldr x0, [x28, #TC.dst]
     str wzr, [x0, #SET.nc]
@@ -1111,9 +1613,9 @@ Lresolve_ordered:
     str w9, [x8, x1, lsl #2]
     lsr w4, w4, #1
     lsr w5, w5, #1
-    area x8, 249336064
+    area x8, CH_N0
     str w4, [x8, x1, lsl #2]
-    area x8, 253534784
+    area x8, CH_N1
     str w5, [x8, x1, lsl #2]
     area x8, CH_LO
     str w22, [x8, x1, lsl #2]
@@ -1166,10 +1668,11 @@ Lresolve_trace_chain:
     str w5, [x28, #TC.save + 32]
     mov w20, w19
 Lresolve_follow:
-    movz w13, #0x1f, lsl #16
+    movz w13, #0x1, lsl #16
+    movk w13, #0xff00, lsl #0
     cmp w5, w13
     b.hi too_complex
-    area x8, 249336064
+    area x8, CH_N0
     ldr w4, [x8, x20, lsl #2]
     ldr x2, [x28, #TC.dst]
     ldr x10, [x2]
@@ -1191,7 +1694,7 @@ Lresolve_follow:
     area x8, CH_COUNT
     ldr w1, [x8, x20, lsl #2]
     invoke copy_range
-    area x8, 253534784
+    area x8, CH_N1
     ldr w4, [x8, x20, lsl #2]
     area x8, NODE_OUT
     ldr w20, [x8, x4, lsl #2]
@@ -1602,3 +2105,4 @@ Lshort_edges_found:
     add w0, w0, #1
 Lshort_edges_done:
     ret
+.p2align 6

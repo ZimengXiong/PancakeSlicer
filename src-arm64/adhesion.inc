@@ -6,7 +6,7 @@ adhesion:
     add w0, w0, w13
     str w0, [x28, #TC.brims]
     cbz w0, Ladhesion_done
-    area x5, UMC
+    area x5, BRIM_MAP
     movz w1, #0x800, lsl #0
     movk w1, #0x4, lsl #16
     mov w0, #0
@@ -240,9 +240,7 @@ Lclip_adhesion_inside:
     cmp w0, w13
     b.hs too_complex
     add x16, x28, x0, lsl #2
-    movz x17, #0x9d00, lsl #0
-    movk x17, #0x2043, lsl #16
-    add x16, x16, x17
+    area_add x16, x16, BRIM_CELLS
     str w5, [x16]
     ldr w12, [x28, #TC.save + 164]
     add w12, w12, #1
@@ -280,19 +278,15 @@ Lclip_adhesion_advance:
     b Lclip_adhesion_contour
 Lclip_adhesion_append:
     movz w13, #0xffe0, lsl #0
-    movk w13, #0x1f, lsl #16
+    movk w13, #0x7, lsl #16
     cmp w20, w13
     b.hi too_complex
     add x16, x28, x20, lsl #2
-    movz x17, #0x87c0, lsl #0
-    movk x17, #0x1c8e, lsl #16
-    add x16, x16, x17
+    area_add x16, x16, PV_X
     str s6, [x16]
     umov w12, v6.s[1]
     add x16, x28, x20, lsl #2
-    movz x17, #0x9900, lsl #0
-    movk x17, #0x1d0e, lsl #16
-    add x16, x16, x17
+    area_add x16, x16, PV_Y
     str w12, [x16]
     add w20, w20, #1
     ret
@@ -304,27 +298,19 @@ Lclip_adhesion_flush:
     b.hi Lclip_adhesion_keep
     b.lo Lclip_adhesion_reset
     add x16, x28, x4, lsl #2
-    movz x17, #0x87c0, lsl #0
-    movk x17, #0x1c8e, lsl #16
-    add x16, x16, x17
+    area_add x16, x16, PV_X
     ldr w0, [x16]
     add x16, x28, x4, lsl #2
-    movz x17, #0x87c4, lsl #0
-    movk x17, #0x1c8e, lsl #16
-    add x16, x16, x17
+    area_add x16, x16, PV_X+4
     ldr w13, [x16]
     sub w0, w0, w13
     sxtw x0, w0
     mul x0, x0, x0
     add x16, x28, x4, lsl #2
-    movz x17, #0x9900, lsl #0
-    movk x17, #0x1d0e, lsl #16
-    add x16, x16, x17
+    area_add x16, x16, PV_Y
     ldr w5, [x16]
     add x16, x28, x4, lsl #2
-    movz x17, #0x9904, lsl #0
-    movk x17, #0x1d0e, lsl #16
-    add x16, x16, x17
+    area_add x16, x16, PV_Y+4
     ldr w13, [x16]
     sub w5, w5, w13
     sxtw x5, w5
@@ -344,11 +330,9 @@ Lclip_adhesion_keep:
 Lclip_adhesion_probe:
     sub w1, w1, #1
     add x16, x28, x1, lsl #2
-    movz x17, #0x9d00, lsl #0
-    movk x17, #0x2043, lsl #16
-    add x16, x16, x17
+    area_add x16, x16, BRIM_CELLS
     ldr w0, [x16]
-    area x16, UMC+8192
+    area x16, BRIM_MAP+8192
     asr w13, w0, #5
     add x16, x16, w13, sxtw #2
     ldr w12, [x16]
@@ -375,9 +359,7 @@ Lclip_adhesion_mark:
 Lclip_adhesion_sample_mark:
     sub w1, w1, #1
     add x16, x28, x1, lsl #2
-    movz x17, #0x9d00, lsl #0
-    movk x17, #0x2043, lsl #16
-    add x16, x16, x17
+    area_add x16, x16, BRIM_CELLS
     ldr w5, [x16]
     ldr w2, [x28, #TC.save + 168]
     lsl w0, w2, #12
@@ -390,7 +372,7 @@ Lclip_adhesion_sample_mark:
 Lclip_adhesion_mark_row:
     mov w0, w2
 Lclip_adhesion_mark_bit:
-    area x16, UMC+8192
+    area x16, BRIM_MAP+8192
     asr w13, w5, #5
     add x16, x16, w13, sxtw #2
     ldr w12, [x16]

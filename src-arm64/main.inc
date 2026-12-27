@@ -4,9 +4,26 @@ _main:
     b.lo Lparse_args_usage
     sub x20, x1, #8
     bl parse_args
+    bl init_dec_tables
+    mov w0, #0x21
+    mov w1, #0
+    bl _pthread_set_qos_class_self_np
     ldr w0, [x25, opt_threads]
     cbnz w0, Lteam
     sub sp, sp, #16
+    mov x0, #4
+    str x0, [sp]
+    adrp x0, Lpcpuname@PAGE
+    add x0, x0, Lpcpuname@PAGEOFF
+    add x1, x25, ncpus
+    mov x2, sp
+    mov x3, #0
+    mov x4, #0
+    bl _sysctlbyname
+    cbnz w0, Lcpu_fallback
+    ldr w0, [x25, ncpus]
+    cbnz w0, Lcpu_got
+Lcpu_fallback:
     mov x0, #4
     str x0, [sp]
     adrp x0, Lcpuname@PAGE
@@ -16,8 +33,9 @@ _main:
     mov x3, #0
     mov x4, #0
     bl _sysctlbyname
-    add sp, sp, #16
     ldr w0, [x25, ncpus]
+Lcpu_got:
+    add sp, sp, #16
     cmp w0, #0
     csinc w0, w0, wzr, ne
     mov w1, #24
@@ -28,9 +46,7 @@ Lteam:
     str w0, [x25, nthreads]
     bl map_input
     ldr w0, [x25, nthreads]
-    movz x4, #(PERSIST_OFF >> 16), lsl #16
-    movk x4, #1, lsl #32
-    mul x4, x4, x0
+    lsl x4, x0, #THREAD_SHIFT
     bl map_pages
     str x0, [x25, arena]
     mov x28, x0
@@ -41,7 +57,7 @@ Lteam:
     cmp w0, w1
     b.ls Lsmall_input
     mov w1, #8
-    add w0, w1, w0, lsr #16
+    add w0, w1, w0, lsr #15
     ldr w1, [x25, ncpus]
     cmp w0, w1
     csel w0, w0, w1, lo
@@ -128,25 +144,37 @@ spawn_children:
     ldr w19, [x28, TC.tid]
     mov w20, #1
     add w19, w20, w19, lsl #1
-    add w20, w19, #2
-Lspawn:
     ldr w0, [x25, nthreads]
     cmp w19, w0
     b.hs Lspawn_done
+    add w20, w19, #2
+    sub sp, sp, #80
+    mov x0, sp
+    bl _pthread_attr_init
+    mov x0, sp
+    mov w1, #0x21
+    mov w2, #0
+    bl _pthread_attr_set_qos_class_np
+Lspawn:
+    ldr w0, [x25, nthreads]
+    cmp w19, w0
+    b.hs Lspawn_cleanup
     ldr x3, [x25, arena]
-    movz x0, #(PERSIST_OFF >> 16), lsl #16
-    movk x0, #1, lsl #32
-    madd x3, x19, x0, x3
+    add x3, x3, x19, lsl #THREAD_SHIFT
     str w19, [x3, TC.tid]
     add x0, x25, handles
     add x0, x0, x19, lsl #3
-    mov x1, #0
+    mov x1, sp
     adr x2, thread_main
     bl _pthread_create
     cbnz w0, Lthread_error
     add w19, w19, #1
     cmp w19, w20
     b.lo Lspawn
+Lspawn_cleanup:
+    mov x0, sp
+    bl _pthread_attr_destroy
+    add sp, sp, #80
 Lspawn_done:
     ldp x29, x30, [sp], #16
     ret
@@ -163,21 +191,33 @@ worker:
     ldr w0, [x25, late_start]
     cbnz w0, Lcontours
     bl phase_bbox
+    ldr w1, [x28, TC.seen]
+    ldr w2, [x25, ntri]
     adr x0, plan_layers
-    bl barrier
+    mov w20, #1
+    bl finish_stage
     bl phase_count
+    ldr w2, [x25, nchunks]
     adr x0, plan_segments
-    bl barrier
-    bl phase_cut
-    bl sync_workers
+    mov w20, #2
+    bl finish_stage
+    bl phase_list
+    ldr w2, [x25, nchunks]
+    mov x0, #0
+    mov w20, #3
+    bl finish_stage
     ldr w0, [x25, small_mesh]
     cbz w0, Lcontours
     ldr x0, [x25, layer_first]
     ldr w1, [x25, nlayers]
     ldr x0, [x0, x1, lsl #3]
     add x0, x0, x1, lsl #6
+    add x0, x0, x0, lsl #1
     mov x1, #1
-    add x0, x1, x0, lsr #13
+    add x0, x1, x0, lsr #14
+    mov x2, #6
+    cmp x0, x2
+    csel x0, x0, x2, lo
     ldr w2, [x25, ncpus]
     cmp x0, x2
     csel x0, x0, x2, lo
@@ -185,6 +225,17 @@ worker:
     str w1, [x25, late_start]
     bl spawn_children
 Lcontours:
+    ldr w0, [x25, pipelined]
+    cbz w0, Lphases
+    ldr w0, [x28, TC.tid]
+    ldr w1, [x25, pipe_workers]
+    cmp w0, w1
+    b.hs Lworker_done
+    bl pipeline
+Lworker_done:
+    ldp x29, x30, [sp], #16
+    ret
+Lphases:
     bl phase_contours
     bl sync_workers
     bl phase_need
@@ -198,10 +249,38 @@ Lcontours:
     adr x0, ground_ribs
     bl barrier
 Lready:
-    adr x0, open_output
-    bl barrier
+    bl sync_workers
     bl phase_paths
     ldp x29, x30, [sp], #16
+    ret
+
+finish_stage:
+    stp x20, x30, [sp, #-16]!
+    add x3, x25, work_done
+    ldaddal w1, w4, [x3]
+    add w4, w4, w1
+    cmp w4, w2
+    b.ne Lstage_wait
+    cbz w1, Lstage_wait
+    str wzr, [x3]
+    cbz x0, Lstage_open
+    blr x0
+Lstage_open:
+    ldp x20, x30, [sp], #16
+    add x3, x25, stage
+    stlr w20, [x3]
+    ret
+Lstage_wait:
+    ldp x20, x30, [sp], #16
+    add x3, x25, stage
+Lstage_poll:
+    ldaxr w4, [x3]
+    cmp w4, w20
+    b.hs Lstage_ready
+    wfe
+    b Lstage_poll
+Lstage_ready:
+    clrex
     ret
 
 sync_workers:
@@ -253,7 +332,7 @@ map_input:
     mov x0, #0
     mov x1, x20
     mov w2, #1
-    mov w3, #2
+    mov w3, #1
     mov w4, w19
     mov x5, #0
     bl _mmap

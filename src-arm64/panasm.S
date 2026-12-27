@@ -29,6 +29,19 @@
     add \dst, x28, \dst
 .endm
 
+.macro area_add dst, base, offset
+    movz x17, #((\offset) & 65535)
+    movk x17, #((\offset) >> 16), lsl #16
+    add \dst, \base, x17
+.endm
+
+.macro cswap a, b, t
+    cmp \a, \b
+    csel \t, \a, \b, ls
+    csel \b, \b, \a, ls
+    mov \a, \t
+.endm
+
 .text
 .globl _main
 .include "src-arm64/main.inc"

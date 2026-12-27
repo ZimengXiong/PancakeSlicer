@@ -1,7 +1,8 @@
 plan_raster:
     add x16, x25, #model_size
     ldr q0, [x16]
-    ldr q2, [x25, #bed_x]
+    add x16, x25, #bed_x
+    ldr q2, [x16]
     fsub v2.2d, v2.2d, v0.2d
     ldr q29, [x24, #half]
     fmul v2.2d, v2.2d, v29.2d
@@ -32,6 +33,41 @@ plan_raster:
     mov w13, #-64
     and w0, w0, w13
     str x0, [x25, #raster_size]
+    ldr w0, [x25, #height_um]
+    lsr w0, w0, #1
+    add w0, w0, #200
+    mov w2, #0
+    ldr w13, [x25, #height_um]
+    udiv w12, w0, w13
+    msub w2, w12, w13, w0
+    mov w0, w12
+    str w0, [x25, #gap_steps]
+    ldr w12, [x25, #supports]
+    cbnz w12, Lplan_raster_full
+    ldr w12, [x25, #gap_steps]
+    cmp w12, #1
+    b.ne Lplan_raster_full
+    ldr w12, [x25, #height_um]
+    cmp w12, #300
+    b.hs Lplan_raster_full
+    ldr x0, [x25, #raster_size]
+    mov x13, #0x400000
+    cmp x0, x13
+    b.hi Lplan_raster_full
+    ldr w0, [x25, #reach_up]
+    ldr w1, [x25, #reach_down]
+    add w0, w0, w1
+    cmp w0, #MAX_REACH
+    b.hi Lplan_raster_full
+    ldr x0, [x25, #raster_size]
+    add x0, x0, #8, lsl #12
+    add x0, x0, #(1 << (SLAB_SHIFT - 12)), lsl #12
+    str x0, [x25, #slab_bytes]
+    mov w0, #1
+    str w0, [x25, #pipelined]
+    ret
+Lplan_raster_full:
+    ldr x0, [x25, #raster_size]
     ldr w1, [x25, #nlayers]
     add w1, w1, #16
     mul x1, x1, x0
@@ -58,15 +94,6 @@ Lplan_raster_alloc:
     lsl x1, x1, #3
     sub x0, x0, x1
     str x0, [x25, #low_grid]
-    ldr w0, [x25, #height_um]
-    lsr w0, w0, #1
-    add w0, w0, #200
-    mov w2, #0
-    ldr w13, [x25, #height_um]
-    udiv w12, w0, w13
-    msub w2, w12, w13, w0
-    mov w0, w12
-    str w0, [x25, #gap_steps]
     ret
 
 rasterize:
@@ -80,57 +107,57 @@ Lrasterize_solid:
     mov w0, #4
     invoke hatch
 Lrasterize_grid:
-    ldr x5, [x25, #raster_size]
     ldr w0, [x28, #TC.layer]
-    mul x5, x5, x0
-    ldr x13, [x25, #model_grid]
-    add x5, x5, x13
+    ldr x13, [x25, #layers]
+    mov w14, #LAYER_size
+    umaddl x13, w0, w14, x13
+    ldr x5, [x13, #LAYER.raster]
+    cbnz x5, Lrasterize_ready
+    ldr x5, [x25, #raster_size]
+    ldr x14, [x25, #model_grid]
+    madd x5, x5, x0, x14
+    str x5, [x13, #LAYER.raster]
+Lrasterize_ready:
     ldr w23, [x25, #raster_stride]
+    lsl w14, w23, #3
+    ldr w6, [x25, #raster_x]
+    ldr w7, [x25, #raster_y]
+    ldr w15, [x25, #raster_rows]
     area x21, CROSS_SORT
     address x22, x28, LINE_FIRST
     mov w19, #0
-    add x16, x24, #cell_inv
-    ld1r {v12.2d}, [x16]
-    ldr d14, [x25, #raster_x]
+    ldr d12, [x24, #cell_inv]
+    dup v13.2d, v12.d[0]
 Lrasterize_row:
     ldr w13, [x28, #TC.nlines]
     cmp w19, w13
     b.hs Lrasterize_edges
     ldr w20, [x28, #TC.jbase]
     add w20, w20, w19
-    ldr w13, [x25, #raster_y]
-    sub w20, w20, w13
-    ldr w13, [x25, #raster_rows]
-    cmp w20, w13
+    sub w20, w20, w7
+    cmp w20, w15
     b.hs Lrasterize_next
     mul w20, w20, w23
     add x20, x20, x5
-    ldr w8, [x22, x19, lsl #2]
     add x16, x22, x19, lsl #2
-    ldr w9, [x16, #4]
+    ldp w8, w9, [x16]
 Lrasterize_pair:
     add w0, w8, #1
     cmp w0, w9
     b.hs Lrasterize_next
-    add x16, x21, x8, lsl #3
-    ldr s0, [x16, #4]
-    add x16, x21, x8, lsl #3
-    add x16, x16, #12
-    ld1 {v0.s}[1], [x16]
+    add x16, x21, x8, lsl #2
+    ldr d0, [x16]
     sxtl v0.2d, v0.2s
     scvtf v0.2d, v0.2d
-    fmul v0.2d, v0.2d, v12.2d
+    fmul v0.2d, v0.2d, v13.2d
     fcvtns v0.2d, v0.2d
     xtn v0.2s, v0.2d
-    fmov w0, s0
-    umov w2, v0.s[1]
-    ldr w13, [x25, #raster_x]
-    sub w0, w0, w13
-    ldr w13, [x25, #raster_x]
-    sub w2, w2, w13
+    fmov x0, d0
+    lsr x2, x0, #32
+    sub w0, w0, w6
+    sub w2, w2, w6
     add w8, w8, #2
-    lsl w1, w23, #3
-    cmp w2, w1
+    cmp w2, w14
     b.hs Lrasterize_pair
     cmp w0, w2
     b.hi Lrasterize_pair
@@ -166,76 +193,327 @@ Lrasterize_next:
     add w19, w19, #1
     b Lrasterize_row
 Lrasterize_edges:
+    cmn w6, #13
+    b.lt Lrasterize_walk
+    cmn w7, #13
+    b.lt Lrasterize_walk
     area x8, PV_X
     area x9, PV_Y
-    mov w19, #0
-    lsl w21, w23, #3
-Lrasterize_path:
-    ldr w13, [x28, #TC.npath]
-    cmp w19, w13
-    b.hs Lrasterize_done
-    add x16, x28, x19, lsl #2
-    movz x17, #0xde00, lsl #0
-    movk x17, #0x1e32, lsl #16
-    add x16, x16, x17
-    ldr w4, [x16]
-    add x16, x28, x19, lsl #2
-    movz x17, #0xef40, lsl #0
-    movk x17, #0x1e42, lsl #16
-    add x16, x16, x17
-    ldr w20, [x16]
-    add w20, w20, w4
-    add w19, w19, #1
-    ldr s0, [x8, x4, lsl #2]
-    add x16, x9, x4, lsl #2
-    ld1 {v0.s}[1], [x16]
-    sxtl v0.2d, v0.2s
-    scvtf v0.2d, v0.2d
-    fmul v0.2d, v0.2d, v12.2d
-Lrasterize_edge:
-    add w4, w4, #1
-    ldr s2, [x8, x4, lsl #2]
-    add x16, x9, x4, lsl #2
-    ld1 {v2.s}[1], [x16]
-    sxtl v2.2d, v2.2s
+    ldr w1, [x28, #TC.npoint]
+    cbz w1, Lrasterize_done
+    mov x3, x8
+    mov x4, x9
+    dup v13.2d, v12.d[0]
+    dup v16.4s, w6
+    dup v17.4s, w7
+    dup v18.4s, w14
+    dup v19.4s, w15
+    dup v20.4s, w23
+    movi v21.4s, #31
+    movi v22.4s, #1
+    ldr q23, [x24]
+Lrasterize_vertices:
+    ldr q0, [x3], #16
+    ldr q1, [x4], #16
+    sshll2 v3.2d, v0.4s, #0
+    sshll v2.2d, v0.2s, #0
+    sshll2 v5.2d, v1.4s, #0
+    sshll v4.2d, v1.2s, #0
     scvtf v2.2d, v2.2d
-    fmul v2.2d, v2.2d, v12.2d
-    fsub v4.2d, v2.2d, v0.2d
-    ldr q29, [x24, #abs_mask]
-    and v6.16b, v4.16b, v29.16b
-    zip2 v8.2d, v6.2d, v6.2d
-    fmaxnm d6, d6, d8
+    scvtf v3.2d, v3.2d
+    scvtf v4.2d, v4.2d
+    scvtf v5.2d, v5.2d
+    fmul v2.2d, v2.2d, v13.2d
+    fmul v3.2d, v3.2d, v13.2d
+    fmul v4.2d, v4.2d, v13.2d
+    fmul v5.2d, v5.2d, v13.2d
+    fcvtns v2.2d, v2.2d
+    fcvtns v3.2d, v3.2d
+    fcvtns v4.2d, v4.2d
+    fcvtns v5.2d, v5.2d
+    uzp1 v2.4s, v2.4s, v3.4s
+    uzp1 v4.4s, v4.4s, v5.4s
+    sub v2.4s, v2.4s, v16.4s
+    sub v4.4s, v4.4s, v17.4s
+    cmhi v6.4s, v18.4s, v2.4s
+    cmhi v7.4s, v19.4s, v4.4s
+    dup v3.4s, w1
+    cmgt v3.4s, v3.4s, v23.4s
+    and v6.16b, v6.16b, v7.16b
+    and v6.16b, v6.16b, v3.16b
+    and v7.16b, v2.16b, v21.16b
+    ushl v7.4s, v22.4s, v7.4s
+    and v7.16b, v7.16b, v6.16b
+    ushr v2.4s, v2.4s, #5
+    shl v2.4s, v2.4s, #2
+    mla v2.4s, v4.4s, v20.4s
+    and v2.16b, v2.16b, v6.16b
+    fmov x10, d2
+    fmov x12, d7
+    umov x11, v2.d[1]
+    umov x13, v7.d[1]
+    lsr x0, x10, #32
+    lsr x2, x12, #32
+    ldr w16, [x5, w10, uxtw]
+    orr w16, w16, w12
+    str w16, [x5, w10, uxtw]
+    ldr w16, [x5, x0]
+    orr w16, w16, w2
+    str w16, [x5, x0]
+    lsr x0, x11, #32
+    lsr x2, x13, #32
+    ldr w16, [x5, w11, uxtw]
+    orr w16, w16, w13
+    str w16, [x5, w11, uxtw]
+    ldr w16, [x5, x0]
+    orr w16, w16, w2
+    str w16, [x5, x0]
+    subs w1, w1, #4
+    b.gt Lrasterize_vertices
+    address x10, x28, PA_S
+    address x11, x28, PA_C
+    ldr w22, [x28, #TC.npath]
+    mov w21, w14
+    ldr q14, [x24, #half]
+    fmov s15, w6
+    ins v15.s[1], w7
+    mov w12, #20000
+    dup v16.4s, w12
+    ldr q17, [x24]
+    add x16, x24, #lane_bits
+    ldr q18, [x16]
+    mov w19, #0
+Lrasterize_long_path:
+    cmp w19, w22
+    b.hs Lrasterize_done
+    ldr w4, [x10, x19, lsl #2]
+    ldr w20, [x11, x19, lsl #2]
+    sub w20, w20, #1
+    add w19, w19, #1
+    add x3, x8, x4, lsl #2
+    add x4, x9, x4, lsl #2
+Lrasterize_long:
+    ldr q0, [x3]
+    ldur q1, [x3, #4]
+    ldr q2, [x4]
+    ldur q3, [x4, #4]
+    dup v4.4s, w20
+    sabd v0.4s, v0.4s, v1.4s
+    sabd v2.4s, v2.4s, v3.4s
+    umax v0.4s, v0.4s, v2.4s
+    cmgt v4.4s, v4.4s, v17.4s
+    cmhs v0.4s, v0.4s, v16.4s
+    and v0.16b, v0.16b, v4.16b
+    and v0.16b, v0.16b, v18.16b
+    addv s0, v0.4s
+    fmov w17, s0
+    cbnz w17, Lrasterize_long_edges
+Lrasterize_long_next:
+    add x3, x3, #16
+    add x4, x4, #16
+    subs w20, w20, #4
+    b.gt Lrasterize_long
+    b Lrasterize_long_path
+Lrasterize_long_edges:
+    rbit w0, w17
+    clz w0, w0
+    sub w2, w17, #1
+    and w17, w17, w2
+    add x16, x3, x0, lsl #2
+    ldr d0, [x16]
+    add x16, x4, x0, lsl #2
+    ldr d1, [x16]
+    sshll v0.2d, v0.2s, #0
+    sshll v1.2d, v1.2s, #0
+    scvtf v0.2d, v0.2d
+    scvtf v1.2d, v1.2d
+    fmul v0.2d, v0.2d, v13.2d
+    fmul v1.2d, v1.2d, v13.2d
+    zip1 v2.2d, v0.2d, v1.2d
+    zip2 v3.2d, v0.2d, v1.2d
+    fsub v4.2d, v3.2d, v2.2d
+    fabs v6.2d, v4.2d
+    fmaxp d6, v6.2d
     fcvtzs w1, d6
+    cbz w1, Lrasterize_long_walked
+    cmp w1, #1
+    b.ne Lrasterize_long_div
+    fmul v4.2d, v4.2d, v14.2d
+    fadd v2.2d, v2.2d, v4.2d
+    fcvtns v0.2d, v2.2d
+    xtn v0.2s, v0.2d
+    sub v0.2s, v0.2s, v15.2s
+    fmov x0, d0
+    lsr x2, x0, #32
+    cmp w0, w21
+    ccmp w2, w15, #2, lo
+    b.hs Lrasterize_s1_p2
+    umaddl x16, w2, w23, x5
+    lsr w13, w0, #5
+    mov w14, #1
+    lsl w14, w14, w0
+    ldr w12, [x16, x13, lsl #2]
+    orr w12, w12, w14
+    str w12, [x16, x13, lsl #2]
+Lrasterize_s1_p2:
+    fadd v2.2d, v2.2d, v4.2d
+    fcvtns v0.2d, v2.2d
+    xtn v0.2s, v0.2d
+    sub v0.2s, v0.2s, v15.2s
+    fmov x0, d0
+    lsr x2, x0, #32
+    cmp w0, w21
+    ccmp w2, w15, #2, lo
+    b.hs Lrasterize_long_walked
+    umaddl x16, w2, w23, x5
+    lsr w13, w0, #5
+    mov w14, #1
+    lsl w14, w14, w0
+    ldr w12, [x16, x13, lsl #2]
+    orr w12, w12, w14
+    str w12, [x16, x13, lsl #2]
+    b Lrasterize_long_walked
+Lrasterize_long_div:
     add w1, w1, #1
     scvtf d6, w1
     dup v6.2d, v6.d[0]
     fdiv v4.2d, v4.2d, v6.2d
+    fcvtns v0.2d, v2.2d
+    fcvtns v1.2d, v3.2d
+    xtn v0.2s, v0.2d
+    xtn v1.2s, v1.2d
+    sub v0.2s, v0.2s, v15.2s
+    sub v1.2s, v1.2s, v15.2s
+    sub w12, w21, #2
+    sub w13, w15, #2
+    fmov x0, d0
+    lsr x2, x0, #32
+    sub w0, w0, #1
+    sub w2, w2, #1
+    cmp w0, w12
+    ccmp w2, w13, #2, lo
+    b.hs Lrasterize_long_point
+    fmov x0, d1
+    lsr x2, x0, #32
+    sub w0, w0, #1
+    sub w2, w2, #1
+    cmp w0, w12
+    ccmp w2, w13, #2, lo
+    b.hs Lrasterize_long_point
+Lrasterize_long_fast:
+    fadd v2.2d, v2.2d, v4.2d
+    fcvtns v0.2d, v2.2d
+    xtn v0.2s, v0.2d
+    sub v0.2s, v0.2s, v15.2s
+    fmov x0, d0
+    lsr x2, x0, #32
+    umaddl x16, w2, w23, x5
+    lsr w13, w0, #5
+    mov w14, #1
+    lsl w14, w14, w0
+    ldr w12, [x16, x13, lsl #2]
+    orr w12, w12, w14
+    str w12, [x16, x13, lsl #2]
+    subs w1, w1, #1
+    b.ne Lrasterize_long_fast
+    b Lrasterize_long_walked
+Lrasterize_long_point:
+    fadd v2.2d, v2.2d, v4.2d
+    fcvtns v0.2d, v2.2d
+    xtn v0.2s, v0.2d
+    sub v0.2s, v0.2s, v15.2s
+    fmov x0, d0
+    lsr x2, x0, #32
+    cmp w0, w21
+    ccmp w2, w15, #2, lo
+    b.hs Lrasterize_long_skip
+    umaddl x16, w2, w23, x5
+    lsr w13, w0, #5
+    mov w14, #1
+    lsl w14, w14, w0
+    ldr w12, [x16, x13, lsl #2]
+    orr w12, w12, w14
+    str w12, [x16, x13, lsl #2]
+Lrasterize_long_skip:
+    subs w1, w1, #1
+    b.ne Lrasterize_long_point
+Lrasterize_long_walked:
+    cbnz w17, Lrasterize_long_edges
+    b Lrasterize_long_next
+Lrasterize_walk:
+    area x8, PV_X
+    area x9, PV_Y
+    area x10, PA_S
+    area x11, PA_C
+    mov w19, #0
+    mov w21, w14
+    ldr w22, [x28, #TC.npath]
+Lrasterize_path:
+    cmp w19, w22
+    b.hs Lrasterize_done
+    ldr w4, [x10, x19, lsl #2]
+    ldr w20, [x11, x19, lsl #2]
+    add w20, w20, w4
+    add w19, w19, #1
+    ldr w0, [x8, x4, lsl #2]
+    ldr w2, [x9, x4, lsl #2]
+    scvtf d0, w0
+    scvtf d1, w2
+    fmul d0, d0, d12
+    fmul d1, d1, d12
+    mov x17, #-1
+Lrasterize_edge:
+    add w4, w4, #1
+    ldr w0, [x8, x4, lsl #2]
+    ldr w2, [x9, x4, lsl #2]
+    scvtf d2, w0
+    scvtf d3, w2
+    fmul d2, d2, d12
+    fmul d3, d3, d12
+    fsub d4, d2, d0
+    fsub d5, d3, d1
+    fabs d6, d4
+    fabs d7, d5
+    fmaxnm d6, d6, d7
+    fcvtzs w1, d6
+    cbz w1, Lrasterize_step1
     add w1, w1, #1
+    scvtf d6, w1
+    fdiv d4, d4, d6
+    fdiv d5, d5, d6
+    add w1, w1, #1
+    b Lrasterize_point
+Lrasterize_step1:
+    mov w1, #2
 Lrasterize_point:
-    fcvtns v29.2d, v0.2d
-    xtn v6.2s, v29.2d
-    sub v6.4s, v6.4s, v14.4s
-    fmov w0, s6
-    umov w2, v6.s[1]
+    fcvtns w0, d0
+    fcvtns w2, d1
+    sub w0, w0, w6
+    sub w2, w2, w7
     cmp w0, w21
     b.hs Lrasterize_skip
-    ldr w13, [x25, #raster_rows]
-    cmp w2, w13
+    cmp w2, w15
     b.hs Lrasterize_skip
+    orr x13, x2, x0, lsl #32
+    cmp x13, x17
+    b.eq Lrasterize_skip
+    mov x17, x13
     mul w2, w2, w23
     add x16, x5, x2
-    asr w13, w0, #5
-    add x16, x16, w13, sxtw #2
+    lsr w13, w0, #5
+    add x16, x16, x13, lsl #2
     ldr w12, [x16]
     mov w14, #1
     lsl w14, w14, w0
     orr w12, w12, w14
     str w12, [x16]
 Lrasterize_skip:
-    fadd v0.2d, v0.2d, v4.2d
+    fadd d0, d0, d4
+    fadd d1, d1, d5
     subs w1, w1, #1
     b.ne Lrasterize_point
-    mov v0.16b, v2.16b
+    fmov d0, d2
+    fmov d1, d3
     add w0, w4, #1
     cmp w0, w20
     b.lo Lrasterize_edge
@@ -311,6 +589,109 @@ Lmerge_rows:
     expand_bits 4
     expand_bits 5
 Ldilated:
+    ret
+
+need_layer:
+    stp x29, x30, [sp, #-16]!
+    mov x29, sp
+    ldr w0, [x28, #TC.layer]
+    cbz w0, Lneed_layer_done
+    ldr w23, [x25, #raster_stride]
+    ldr x22, [x25, #raster_size]
+    mov w14, #LAYER_size
+    ldr x13, [x25, #layers]
+    umaddl x14, w0, w14, x13
+    ldr x6, [x14, #LAYER.raster]
+    ldr x4, [x14, #(LAYER.raster - LAYER_size)]
+    mov x19, x22
+    str wzr, [x14, #LAYER.bdir]
+Lneed_layer_scan0:
+    ldp q26, q27, [x6], #32
+    orr v30.16b, v26.16b, v27.16b
+    umaxp v30.4s, v30.4s, v30.4s
+    fmov x12, d30
+    cbz x12, Lneed_layer_scan0_next
+    ldp q28, q29, [x4]
+    bic v28.16b, v26.16b, v28.16b
+    bic v29.16b, v27.16b, v29.16b
+    orr v30.16b, v28.16b, v29.16b
+    umaxp v30.4s, v30.4s, v30.4s
+    fmov x12, d30
+    cbz x12, Lneed_layer_scan0_next
+    mov x11, x4
+    bl box_1
+    bic v6.16b, v26.16b, v20.16b
+    bic v7.16b, v27.16b, v21.16b
+    orr v30.16b, v6.16b, v7.16b
+    umaxp v30.4s, v30.4s, v30.4s
+    fmov x12, d30
+    cbz x12, Lneed_layer_scan0_next
+    mov x20, x19
+    area x15, UX
+    add x15, x15, #16384
+    sub x5, x15, x19
+    ldr x12, [x25, #raster_size]
+    add x5, x5, x12
+    stp q6, q7, [x5]
+    add x5, x5, #32
+    add x4, x4, #32
+    subs x19, x19, #32
+    b.eq Lneed_layer_pad
+    movi v25.2d, #0
+    b Lneed_layer_std_fly
+Lneed_layer_scan0_next:
+    add x4, x4, #32
+    subs x19, x19, #32
+    b.ne Lneed_layer_scan0
+    b Lneed_layer_done
+Lneed_layer_std_fly:
+    ldp q26, q27, [x6], #32
+    orr v30.16b, v26.16b, v27.16b
+    umaxp v30.4s, v30.4s, v30.4s
+    fmov x12, d30
+    cbz x12, Lneed_layer_fly_zero
+    ldp q28, q29, [x4]
+    bic v28.16b, v26.16b, v28.16b
+    bic v29.16b, v27.16b, v29.16b
+    orr v30.16b, v28.16b, v29.16b
+    umaxp v30.4s, v30.4s, v30.4s
+    fmov x12, d30
+    cbz x12, Lneed_layer_fly_zero
+    mov x11, x4
+    bl box_1
+    bic v6.16b, v26.16b, v20.16b
+    bic v7.16b, v27.16b, v21.16b
+    orr v30.16b, v6.16b, v7.16b
+    umaxp v30.4s, v30.4s, v30.4s
+    fmov x12, d30
+    cbz x12, Lneed_layer_fly_zero
+    stp q6, q7, [x5], #32
+    b Lneed_layer_fly_next
+Lneed_layer_fly_zero:
+    stp q25, q25, [x5], #32
+Lneed_layer_fly_next:
+    add x4, x4, #32
+    subs x19, x19, #32
+    b.ne Lneed_layer_std_fly
+Lneed_layer_pad:
+    movi v25.2d, #0
+    add x2, x23, x23
+1:
+    str q25, [x5], #16
+    subs x2, x2, #16
+    b.gt 1b
+    ldr x1, [x25, #raster_size]
+    add x0, x15, x1
+    sub x0, x0, x20
+    mov x1, x20
+    bl bridge_score
+    ldr w0, [x28, #TC.layer]
+    ldr x1, [x25, #layers]
+    add x1, x1, x0, lsl #8
+    add w22, w22, #1
+    str w22, [x1, #LAYER.bdir]
+Lneed_layer_done:
+    ldp x29, x30, [sp], #16
     ret
 
 phase_need:
@@ -526,7 +907,7 @@ phase_ribs:
     cmp w0, w13
     b.hs Lphase_ribs_done
     str w0, [x28, #TC.layer]
-    mov w14, #136
+    mov w14, #LAYER_size
     mul w19, w0, w14
     ldr x13, [x25, #layers]
     add x19, x19, x13
@@ -792,9 +1173,8 @@ Lphase_ribs_path:
     ldr x4, [x28, #TC.persist]
     mov x0, x4
     sub x0, x0, x28
-    movz x5, #0xfff0, lsl #0
-    movk x5, #0x22df, lsl #16
-    movk x5, #0x1, lsl #32
+    mov x5, #PERSIST_LIMIT
+    sub x5, x5, #16
     cmp x0, x5
     b.hi too_complex
     str w10, [x4]
@@ -892,7 +1272,7 @@ Lground_ribs_layer:
     ldr w13, [x25, #nlayers]
     cmp w20, w13
     b.hs Lground_ribs_done
-    add x21, x21, #136
+    add x21, x21, #LAYER_size
     ldr x23, [x21, #LAYER.ribs]
     mov x19, x23
 Lground_ribs_rib:
@@ -940,9 +1320,9 @@ Lground_ribs_ground:
     ldr w10, [x19, #8]
     sub w8, w8, w22
     add w9, w9, w22
-    ldr x4, [x21, #-16]
+    ldur x4, [x21, #(LAYER.ribs - LAYER_size)]
 Lground_ribs_scan:
-    ldr x13, [x21, #-8]
+    ldur x13, [x21, #(LAYER.limit - LAYER_size)]
     cmp x4, x13
     b.hs Lground_ribs_model
     ldr w0, [x4, #8]
@@ -1052,7 +1432,7 @@ support_paths:
     ldr w12, [x25, #supports]
     cbz w12, Lsupport_paths_done
     ldr w0, [x28, #TC.layer]
-    mov w14, #136
+    mov w14, #LAYER_size
     mul w0, w0, w14
     ldr x13, [x25, #layers]
     add x0, x0, x13
@@ -1075,7 +1455,7 @@ Lsupport_paths_rib:
     mov w2, w4
     mov w23, #0
 Lsupport_paths_append:
-    movz w13, #0x1c, lsl #16
+    movz w13, #0x7, lsl #16
     cmp w2, w13
     b.hs too_complex
     ldr w0, [x19, x23, lsl #2]

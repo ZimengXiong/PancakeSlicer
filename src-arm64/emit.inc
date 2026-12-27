@@ -1,3 +1,56 @@
+init_dec_tables:
+    adrp x0, Ldec_tbl@PAGE
+    add x0, x0, Ldec_tbl@PAGEOFF
+    add x1, x0, #4096
+    add x2, x0, #8192
+    add x3, x0, #12288
+    mov w4, #0
+    mov w5, #100
+    mov w6, #10
+    mov w15, #10
+Lidt_loop:
+    udiv w7, w4, w5
+    msub w8, w7, w5, w4
+    udiv w9, w8, w6
+    msub w10, w9, w6, w8
+    add w11, w7, #48
+    add w12, w9, #48
+    add w13, w10, #48
+    mov w14, #46
+    orr w14, w14, w11, lsl #8
+    orr w14, w14, w12, lsl #16
+    orr w14, w14, w13, lsl #24
+    str w14, [x1, x4, lsl #2]
+    orr w14, w11, w12, lsl #8
+    orr w14, w14, w13, lsl #16
+    orr w14, w14, w15, lsl #24
+    str w14, [x2, x4, lsl #2]
+    cbnz w7, Lidt_3
+    cbnz w9, Lidt_2
+    orr w14, w13, #0x01000000
+    b Lidt_store
+Lidt_2:
+    orr w14, w12, w13, lsl #8
+    orr w14, w14, #0x02000000
+    b Lidt_store
+Lidt_3:
+    orr w14, w11, w12, lsl #8
+    orr w14, w14, w13, lsl #16
+    orr w14, w14, #0x03000000
+Lidt_store:
+    str w14, [x0, x4, lsl #2]
+    cmp w4, #100
+    b.hs Lidt_next
+    mov w14, #0x2e30
+    orr w14, w14, w12, lsl #16
+    orr w14, w14, w13, lsl #24
+    str w14, [x3, x4, lsl #2]
+Lidt_next:
+    add w4, w4, #1
+    cmp w4, #1000
+    b.lo Lidt_loop
+    ret
+
 put_uint:
     address x4, x28, SCRATCH+1024
     mov w8, #10
@@ -67,16 +120,21 @@ nn_build:
     area x11, PA_C
     area x19, PV_X
     area x20, PV_Y
+    area x5, NN_X0
+    area x6, NN_Y0
+    area x7, NN_X1
+    area x15, NN_Y1
+    area x16, NN_ID
+    ldr w3, [x28, #TC.npath]
     mov w1, #0
 Lnn_build_path:
-    ldr w13, [x28, #TC.npath]
-    cmp w1, w13
+    cmp w1, w3
     b.hs Lnn_build_done
     ldr w2, [x9, x1, lsl #2]
     mov w14, #1
     lsl w14, w14, w2
-    and w12, w0, w14
-    cbz w12, Lnn_build_next
+    tst w0, w14
+    b.eq Lnn_build_next
     ldr w2, [x10, x1, lsl #2]
     ldr w4, [x11, x1, lsl #2]
     add w4, w4, w2
@@ -89,58 +147,46 @@ Lnn_build_path:
     scvtf s4, w12
     ldr w12, [x20, x4, lsl #2]
     scvtf s6, w12
-    area x5, 510857984
     str s0, [x5, x8, lsl #2]
-    area x5, 511910976
-    str s2, [x5, x8, lsl #2]
-    area x5, 512963968
-    str s4, [x5, x8, lsl #2]
-    area x5, 514016960
-    str s6, [x5, x8, lsl #2]
-    area x5, NN_ID
-    str w1, [x5, x8, lsl #2]
+    str s2, [x6, x8, lsl #2]
+    str s4, [x7, x8, lsl #2]
+    str s6, [x15, x8, lsl #2]
+    str w1, [x16, x8, lsl #2]
     add w8, w8, #1
 Lnn_build_next:
     add w1, w1, #1
     b Lnn_build_path
 Lnn_build_done:
     str w8, [x28, #TC.nn_n]
-    mov w0, w8
     ldr w13, [x28, #TC.nn_first]
-    sub w0, w0, w13
-    area x5, 510857984
-    area x4, 512963968
+    sub w0, w8, w13
     mov w1, #16
-    add x16, x24, #far_away
-    ld1r {v0.4s}, [x16]
+    movz w12, #0x7fc0, lsl #16
 Lnn_build_pad:
-    str s0, [x5, x8, lsl #2]
-    str s0, [x4, x8, lsl #2]
+    str w12, [x5, x8, lsl #2]
+    str w12, [x7, x8, lsl #2]
     add w8, w8, #1
     subs w1, w1, #1
     b.ne Lnn_build_pad
     ret
 
 nn_find:
-    area x8, 510857984
-    area x9, 511910976
-    area x10, 512963968
-    area x11, 514016960
+    area x8, NN_X0
+    area x9, NN_Y0
+    area x10, NN_X1
+    area x11, NN_Y1
     ldr w12, [x28, #TC.posx]
     scvtf s0, w12
     ldr w12, [x28, #TC.posy]
     scvtf s2, w12
     dup v0.4s, v0.s[0]
-    mov v1.16b, v0.16b
     dup v2.4s, v2.s[0]
-    mov v3.16b, v2.16b
     add x16, x24, #plus_inf
     ld1r {v4.4s}, [x16]
     mov v5.16b, v4.16b
     mov v6.16b, v4.16b
-    mov v7.16b, v5.16b
-    fmov s8, w0
-    dup v8.4s, v8.s[0]
+    mov v7.16b, v4.16b
+    dup v8.4s, w0
     mov v9.16b, v8.16b
     add x16, x24, #iota + 32
     ldp q26, q27, [x16]
@@ -151,16 +197,15 @@ nn_find:
     add v9.4s, v9.4s, v27.4s
     add x16, x24, #int_sixteen
     ld1r {v12.4s}, [x16]
-    mov v13.16b, v12.16b
 Lnn_find_scan:
     add x16, x8, x0, lsl #2
     ldp q26, q27, [x16]
     fsub v18.4s, v0.4s, v26.4s
-    fsub v19.4s, v1.4s, v27.4s
+    fsub v19.4s, v0.4s, v27.4s
     add x16, x9, x0, lsl #2
     ldp q26, q27, [x16]
     fsub v20.4s, v2.4s, v26.4s
-    fsub v21.4s, v3.4s, v27.4s
+    fsub v21.4s, v2.4s, v27.4s
     fmul v18.4s, v18.4s, v18.4s
     fmul v19.4s, v19.4s, v19.4s
     fmla v18.4s, v20.4s, v20.4s
@@ -168,11 +213,11 @@ Lnn_find_scan:
     add x16, x10, x0, lsl #2
     ldp q26, q27, [x16]
     fsub v22.4s, v0.4s, v26.4s
-    fsub v23.4s, v1.4s, v27.4s
+    fsub v23.4s, v0.4s, v27.4s
     add x16, x11, x0, lsl #2
     ldp q26, q27, [x16]
     fsub v24.4s, v2.4s, v26.4s
-    fsub v25.4s, v3.4s, v27.4s
+    fsub v25.4s, v2.4s, v27.4s
     fmul v22.4s, v22.4s, v22.4s
     fmul v23.4s, v23.4s, v23.4s
     fmla v22.4s, v24.4s, v24.4s
@@ -185,16 +230,14 @@ Lnn_find_scan:
     fminnm v5.4s, v19.4s, v5.4s
     bit v14.16b, v8.16b, v20.16b
     bit v15.16b, v9.16b, v21.16b
-    add v8.4s, v8.4s, v12.4s
-    add v9.4s, v9.4s, v13.4s
     add x16, x8, x0, lsl #2
     ldp q26, q27, [x16, #32]
     fsub v18.4s, v0.4s, v26.4s
-    fsub v19.4s, v1.4s, v27.4s
+    fsub v19.4s, v0.4s, v27.4s
     add x16, x9, x0, lsl #2
     ldp q26, q27, [x16, #32]
     fsub v20.4s, v2.4s, v26.4s
-    fsub v21.4s, v3.4s, v27.4s
+    fsub v21.4s, v2.4s, v27.4s
     fmul v18.4s, v18.4s, v18.4s
     fmul v19.4s, v19.4s, v19.4s
     fmla v18.4s, v20.4s, v20.4s
@@ -202,11 +245,11 @@ Lnn_find_scan:
     add x16, x10, x0, lsl #2
     ldp q26, q27, [x16, #32]
     fsub v22.4s, v0.4s, v26.4s
-    fsub v23.4s, v1.4s, v27.4s
+    fsub v23.4s, v0.4s, v27.4s
     add x16, x11, x0, lsl #2
     ldp q26, q27, [x16, #32]
     fsub v24.4s, v2.4s, v26.4s
-    fsub v25.4s, v3.4s, v27.4s
+    fsub v25.4s, v2.4s, v27.4s
     fmul v22.4s, v22.4s, v22.4s
     fmul v23.4s, v23.4s, v23.4s
     fmla v22.4s, v24.4s, v24.4s
@@ -219,23 +262,20 @@ Lnn_find_scan:
     fminnm v7.4s, v19.4s, v7.4s
     bit v16.16b, v10.16b, v20.16b
     bit v17.16b, v11.16b, v21.16b
+    add v8.4s, v8.4s, v12.4s
+    add v9.4s, v9.4s, v12.4s
     add v10.4s, v10.4s, v12.4s
-    add v11.4s, v11.4s, v13.4s
+    add v11.4s, v11.4s, v12.4s
     add w0, w0, #16
     cmp w0, w2
     b.lo Lnn_find_scan
     fminnm v0.4s, v4.4s, v6.4s
     fminnm v1.4s, v5.4s, v7.4s
-    mov v2.16b, v1.16b
-    fminnm v0.4s, v0.4s, v2.4s
-    ext v2.16b, v0.16b, v0.16b, #8
-    fminnm v0.4s, v0.4s, v2.4s
-    rev64 v2.4s, v0.4s
-    fminnm s0, s0, s2
+    fminnm v0.4s, v0.4s, v1.4s
+    fminnmv s0, v0.4s
     dup v2.4s, v0.s[0]
-    mov v3.16b, v2.16b
     fcmeq v4.4s, v4.4s, v2.4s
-    fcmeq v5.4s, v5.4s, v3.4s
+    fcmeq v5.4s, v5.4s, v2.4s
     xtn v26.4h, v4.4s
     xtn2 v26.8h, v5.4s
     xtn v26.8b, v26.8h
@@ -245,7 +285,7 @@ Lnn_find_scan:
     lsr x0, x12, #56
     cbnz w0, Lnn_find_pick
     fcmeq v6.4s, v6.4s, v2.4s
-    fcmeq v7.4s, v7.4s, v3.4s
+    fcmeq v7.4s, v7.4s, v2.4s
     xtn v26.4h, v6.4s
     xtn2 v26.8h, v7.4s
     xtn v26.8b, v26.8h
@@ -258,9 +298,7 @@ Lnn_find_scan:
 Lnn_find_pick:
     rbit w0, w0
     clz w0, w0
-    fmov s2, w0
-    fmov w12, s2
-    lsl w12, w12, #2
+    lsl w12, w0, #2
     mov w13, #0x01010101
     mul w12, w12, w13
     mov w13, #0x100
@@ -272,12 +310,12 @@ Lnn_find_pick:
     ret
 
 take_path:
-    area x8, NN_ID
-    ldr w1, [x8, x0, lsl #2]
-    area x8, 510857984
-    area x9, 511910976
-    area x10, 512963968
-    area x11, 514016960
+    area x14, NN_ID
+    ldr w1, [x14, x0, lsl #2]
+    area x8, NN_X0
+    area x9, NN_Y0
+    area x10, NN_X1
+    area x11, NN_Y1
     ldr w12, [x28, #TC.posx]
     scvtf s0, w12
     ldr w12, [x28, #TC.posy]
@@ -297,28 +335,22 @@ take_path:
     mov w2, #0
     fcmp s8, s4
     cset w2, lt
-    ldr w19, [x8, x4, lsl #2]
-    str w19, [x8, x0, lsl #2]
-    ldr w19, [x9, x4, lsl #2]
-    str w19, [x9, x0, lsl #2]
-    ldr w19, [x10, x4, lsl #2]
-    str w19, [x10, x0, lsl #2]
-    ldr w19, [x11, x4, lsl #2]
-    str w19, [x11, x0, lsl #2]
-    add x16, x28, x4, lsl #2
-    movz x17, #0x5800, lsl #0
-    movk x17, #0x1eb3, lsl #16
-    add x16, x16, x17
-    ldr w19, [x16]
-    add x16, x28, x0, lsl #2
-    movz x17, #0x5800, lsl #0
-    movk x17, #0x1eb3, lsl #16
-    add x16, x16, x17
-    str w19, [x16]
-    add x16, x24, #far_away
-    ldr s0, [x16]
-    str s0, [x8, x4, lsl #2]
-    str s0, [x10, x4, lsl #2]
+    cmp w0, w3
+    b.eq Ltake_path_nan
+    ldr w12, [x8, x3, lsl #2]
+    str w12, [x8, x0, lsl #2]
+    ldr w12, [x9, x3, lsl #2]
+    str w12, [x9, x0, lsl #2]
+    ldr w12, [x10, x3, lsl #2]
+    str w12, [x10, x0, lsl #2]
+    ldr w12, [x11, x3, lsl #2]
+    str w12, [x11, x0, lsl #2]
+    ldr w12, [x14, x3, lsl #2]
+    str w12, [x14, x0, lsl #2]
+Ltake_path_nan:
+    movz w12, #0x7fc0, lsl #16
+    str w12, [x8, x3, lsl #2]
+    str w12, [x10, x3, lsl #2]
     b emit_path
 
 measure:
@@ -329,39 +361,82 @@ measure:
     area x10, PA_R
     area x11, PV_X
     area x19, PV_Y
+    ldr w3, [x28, #TC.npath]
+    add x5, x25, #role_speed
+    ldp q26, q27, [x24]
     mov w1, #0
 Lmeasure_path:
-    ldr w13, [x28, #TC.npath]
-    cmp w1, w13
+    cmp w1, w3
     b.hs Lmeasure_done
     ldr w2, [x8, x1, lsl #2]
     ldr w4, [x9, x1, lsl #2]
     sub w4, w4, #1
-    add x16, x28, x1
-    movz x17, #0xbb80, lsl #0
-    movk x17, #0x1dae, lsl #16
-    add x16, x16, x17
-    ldrb w12, [x16]
+    area x16, PA_SPLIT
+    ldrb w12, [x16, x1]
     cbnz w12, Lmeasure_split
+    cmp w4, #1
+    b.ne Lmeasure_multi
+    add x16, x11, x2, lsl #2
+    ldp w12, w13, [x16]
+    add x16, x19, x2, lsl #2
+    ldp w14, w15, [x16]
+    sub w13, w13, w12
+    sub w15, w15, w14
+    scvtf d0, w13
+    scvtf d1, w15
+    fmul d0, d0, d0
+    fmadd d0, d1, d1, d0
+    fsqrt d0, d0
+    b Lmeasure_add_time
+Lmeasure_multi:
+    cmp w4, #4
+    b.hi Lmeasure_long
+    dup v10.4s, w4
+    cmgt v10.4s, v10.4s, v26.4s
+    add x16, x11, x2, lsl #2
+    ldr q4, [x16, #4]
+    ldr q24, [x16]
+    sub v4.4s, v4.4s, v24.4s
+    add x16, x19, x2, lsl #2
+    ldr q6, [x16, #4]
+    ldr q24, [x16]
+    sub v6.4s, v6.4s, v24.4s
+    sxtl2 v5.2d, v4.4s
+    sxtl v4.2d, v4.2s
+    scvtf v4.2d, v4.2d
+    scvtf v5.2d, v5.2d
+    sxtl2 v7.2d, v6.4s
+    sxtl v6.2d, v6.2s
+    scvtf v6.2d, v6.2d
+    scvtf v7.2d, v7.2d
+    fmul v4.2d, v4.2d, v4.2d
+    fmul v5.2d, v5.2d, v5.2d
+    fmla v4.2d, v6.2d, v6.2d
+    fmla v5.2d, v7.2d, v7.2d
+    fsqrt v0.2d, v4.2d
+    fsqrt v1.2d, v5.2d
+    sxtl2 v9.2d, v10.4s
+    sxtl v8.2d, v10.2s
+    and v0.16b, v0.16b, v8.16b
+    and v1.16b, v1.16b, v9.16b
+    fadd v0.2d, v0.2d, v1.2d
+    faddp v0.2d, v0.2d, v0.2d
+    b Lmeasure_add_time
+Lmeasure_long:
     movi v14.2d, #0
     movi v15.2d, #0
     movi v16.2d, #0
     movi v17.2d, #0
 Lmeasure_segment:
-    fmov s10, w4
-    dup v10.4s, v10.s[0]
-    mov v11.16b, v10.16b
-    ldp q24, q25, [x24]
-    cmgt v10.4s, v10.4s, v24.4s
-    cmgt v11.4s, v11.4s, v25.4s
+    dup v10.4s, w4
+    cmgt v11.4s, v10.4s, v27.4s
+    cmgt v10.4s, v10.4s, v26.4s
     add x16, x11, x2, lsl #2
     ldr q4, [x16, #4]
-    add x16, x19, x2, lsl #2
-    ldr q6, [x16, #4]
-    add x16, x11, x2, lsl #2
     ldr q24, [x16]
     sub v4.4s, v4.4s, v24.4s
     add x16, x19, x2, lsl #2
+    ldr q6, [x16, #4]
     ldr q24, [x16]
     sub v6.4s, v6.4s, v24.4s
     sxtl2 v5.2d, v4.4s
@@ -380,12 +455,10 @@ Lmeasure_segment:
     fsqrt v1.2d, v5.2d
     add x16, x11, x2, lsl #2
     ldr q4, [x16, #20]
-    add x16, x19, x2, lsl #2
-    ldr q6, [x16, #20]
-    add x16, x11, x2, lsl #2
     ldr q24, [x16, #16]
     sub v4.4s, v4.4s, v24.4s
     add x16, x19, x2, lsl #2
+    ldr q6, [x16, #20]
     ldr q24, [x16, #16]
     sub v6.4s, v6.4s, v24.4s
     sxtl2 v5.2d, v4.4s
@@ -404,13 +477,12 @@ Lmeasure_segment:
     fsqrt v3.2d, v5.2d
     sxtl2 v9.2d, v10.4s
     sxtl v8.2d, v10.2s
-    mov v10.16b, v11.16b
-    sxtl2 v11.2d, v10.4s
-    sxtl v10.2d, v10.2s
+    sxtl2 v10.2d, v11.4s
+    sxtl v11.2d, v11.2s
     and v0.16b, v0.16b, v8.16b
     and v1.16b, v1.16b, v9.16b
-    and v2.16b, v2.16b, v10.16b
-    and v3.16b, v3.16b, v11.16b
+    and v2.16b, v2.16b, v11.16b
+    and v3.16b, v3.16b, v10.16b
     fadd v14.2d, v14.2d, v0.2d
     fadd v15.2d, v15.2d, v1.2d
     fadd v16.2d, v16.2d, v2.2d
@@ -420,12 +492,11 @@ Lmeasure_segment:
     b.gt Lmeasure_segment
     fadd v0.2d, v14.2d, v16.2d
     fadd v1.2d, v15.2d, v17.2d
-    mov v2.16b, v1.16b
-    fadd v0.2d, v0.2d, v2.2d
+    fadd v0.2d, v0.2d, v1.2d
     faddp v0.2d, v0.2d, v0.2d
+Lmeasure_add_time:
     ldr w0, [x10, x1, lsl #2]
-    add x4, x25, #role_speed
-    ldr d24, [x4, x0, lsl #3]
+    ldr d24, [x5, x0, lsl #3]
     fdiv d0, d0, d24
     fadd d18, d18, d0
 Lmeasure_next:
@@ -443,9 +514,7 @@ Lmeasure_split:
     add x20, x25, #role_speed
 Lmeasure_piece:
     add x16, x28, x2
-    movz x17, #0xaa40, lsl #0
-    movk x17, #0x1d8e, lsl #16
-    add x16, x16, x17
+    area_add x16, x16, PV_ROLE
     ldrb w0, [x16]
     add w2, w2, #1
     ldr s2, [x11, x2, lsl #2]
@@ -644,7 +713,7 @@ Lemit_layer_begin:
     mov w13, #-1
     str w13, [x28, #TC.last_width]
     mov w13, #1
-    str w13, [x28]
+    str w13, [x28, #TC.save]
     movi v0.2d, #0
     movi v1.2d, #0
     str d0, [x28, #TC.filament]
@@ -699,6 +768,8 @@ Lemit_layer_walls:
     mov w0, #2
     invoke nn_build
     str w0, [x28, #TC.save + 8]
+    ldr w0, [x28, #TC.nn_n]
+    str w0, [x28, #TC.save + 16]
     mov w0, #257
     invoke nn_build
     str w0, [x28, #TC.save + 12]
@@ -712,7 +783,7 @@ Lemit_layer_wall:
     ldr w12, [x28, #TC.save + 8]
     cbz w12, Lemit_layer_no_inner
     mov w0, #0
-    ldr w2, [x28, #TC.save + 8]
+    ldr w2, [x28, #TC.save + 16]
     invoke nn_find
     mov w20, w0
     fsqrt s30, s0
@@ -736,10 +807,11 @@ Lemit_layer_no_outer:
     b.gt Lemit_layer_outer
     ldr w12, [x28, #TC.save + 8]
     cbz w12, Lemit_layer_outer
-    ldr w12, [x28, #TC.save + 8]
     sub w12, w12, #1
     str w12, [x28, #TC.save + 8]
-    ldr w4, [x28, #TC.save + 8]
+    ldr w3, [x28, #TC.save + 16]
+    sub w3, w3, #1
+    str w3, [x28, #TC.save + 16]
     mov w0, w20
     invoke take_path
     b Lemit_layer_wall
@@ -747,10 +819,9 @@ Lemit_layer_outer:
     ldr w12, [x28, #TC.save + 12]
     sub w12, w12, #1
     str w12, [x28, #TC.save + 12]
-    ldr w12, [x28, #TC.nn_n]
-    sub w12, w12, #1
-    str w12, [x28, #TC.nn_n]
-    ldr w4, [x28, #TC.nn_n]
+    ldr w3, [x28, #TC.nn_n]
+    sub w3, w3, #1
+    str w3, [x28, #TC.nn_n]
     mov w0, w19
     invoke take_path
     b Lemit_layer_wall
@@ -761,7 +832,7 @@ Lemit_layer_walls_done:
     ldr x1, [x25, #layer_filament]
     ldr d0, [x28, #TC.filament]
     str d0, [x1, x0, lsl #3]
-    mov w14, #136
+    mov w14, #LAYER_size
     mul w0, w0, w14
     ldr x13, [x25, #layers]
     add x0, x0, x13
@@ -783,10 +854,9 @@ Lemit_group_rest:
     cbz w2, Lemit_group_finished
     mov w0, #0
     invoke nn_find
-    ldr w12, [x28, #TC.nn_n]
-    sub w12, w12, #1
-    str w12, [x28, #TC.nn_n]
-    ldr w4, [x28, #TC.nn_n]
+    ldr w3, [x28, #TC.nn_n]
+    sub w3, w3, #1
+    str w3, [x28, #TC.nn_n]
     invoke take_path
     b Lemit_group_rest
 Lemit_group_finished:
@@ -802,9 +872,7 @@ emit_path:
     area x8, PA_W
     ldr s24, [x8, x1, lsl #2]
     add x16, x28, x1
-    movz x17, #0xbb80, lsl #0
-    movk x17, #0x1dae, lsl #16
-    add x16, x16, x17
+    area_add x16, x16, PA_SPLIT
     ldrb w0, [x16]
     str x0, [sp, #-16]!
     str x19, [sp, #-16]!
@@ -823,9 +891,7 @@ Lemit_path_selected:
     ldr x0, [sp], #16
     cbz w0, emit_span
     add x10, x28, x4
-    movz x17, #0xaa40, lsl #0
-    movk x17, #0x1d8e, lsl #16
-    add x10, x10, x17
+    area_add x10, x10, PV_ROLE
     area x0, MD_X
     cmp x8, x0
     b.ne Lemit_path_run
@@ -874,8 +940,73 @@ emit_span:
     mov v21.16b, v20.16b
     area x10, UMX
     area x11, UMY
+    cmp w21, #2
+    b.ne Lemit_path_multi
+    fcmp s24, #0.0
+    b.eq Lemit_path_multi
+    ldr d0, [x8]
+    ldr d2, [x9]
+    cbz w2, Lemit_p2_fwd
+    rev64 v0.2s, v0.2s
+    rev64 v2.2s, v2.2s
+Lemit_p2_fwd:
+    umov w12, v0.s[1]
+    str w12, [x28, #TC.posx]
+    umov w12, v2.s[1]
+    str w12, [x28, #TC.posy]
+    sxtl v0.2d, v0.2s
+    sxtl v2.2d, v2.2s
+    scvtf v0.2d, v0.2d
+    scvtf v2.2d, v2.2d
+    fmul v0.2d, v0.2d, v20.2d
+    fmul v2.2d, v2.2d, v20.2d
+    fcvtns v0.2d, v0.2d
+    xtn v0.2s, v0.2d
+    fcvtns v2.2d, v2.2d
+    xtn v2.2s, v2.2d
+    str d0, [x10]
+    str d2, [x11]
+    ldr d26, [x28, #TC.flow]
+    ldr d28, [x28, #TC.loss]
+    cmp w22, #15
+    b.eq Lemit_p2_bead
+    cmp w22, #13
+    b.lo Lemit_p2_bead
+    ldr d18, [x24, #half]
+    fmul d26, d26, d18
+    fmul d28, d28, d18
+Lemit_p2_bead:
+    str wzr, [x28, #TC.save + 40]
+    fcvt d25, s24
+    fsub d25, d25, d28
+    fmul d25, d25, d26
+    area x8, UMC
+    str d25, [x8]
+    fmov w12, s0
+    umov w13, v0.s[1]
+    sub w13, w13, w12
+    fmov w14, s2
+    umov w15, v2.s[1]
+    sub w15, w15, w14
+    scvtf d4, w13
+    scvtf d6, w15
+    fmul d4, d4, d4
+    fmadd d4, d6, d6, d4
+    fsqrt d0, d4
+    fmul d18, d0, d25
+    fcvtns w12, d18
+    area x8, UME
+    str w12, [x8]
+    movi v20.2d, #0
+    movi v21.2d, #0
+    movi v22.2d, #0
+    movi v23.2d, #0
+    fmov d20, d0
+    mov w19, #1
+    b Lemit_path_len_done
+Lemit_path_multi:
     mov w1, #0
-    cbnz w2, Lemit_span_reversed
+    cbnz w2, Lemit_path_reversed
     mov w0, w21
     sub w0, w0, #1
     ldr w0, [x8, x0, lsl #2]
@@ -884,7 +1015,7 @@ emit_span:
     sub w0, w0, #1
     ldr w0, [x9, x0, lsl #2]
     str w0, [x28, #TC.posy]
-Lemit_span_forward:
+Lemit_path_forward:
     add x16, x8, x1, lsl #2
     ldr q0, [x16]
     sxtl2 v1.2d, v0.4s
@@ -915,15 +1046,15 @@ Lemit_span_forward:
     str q2, [x16]
     add w1, w1, #4
     cmp w1, w21
-    b.lo Lemit_span_forward
-    b Lemit_span_converted
-Lemit_span_reversed:
+    b.lo Lemit_path_forward
+    b Lemit_path_converted
+Lemit_path_reversed:
     ldr w0, [x8]
     str w0, [x28, #TC.posx]
     ldr w0, [x9]
     str w0, [x28, #TC.posy]
     mov w0, w21
-Lemit_span_backward:
+Lemit_path_backward:
     sxtw x19, w0
     add x16, x8, x19, lsl #2
     ldr q12, [x16, #-16]
@@ -960,8 +1091,8 @@ Lemit_span_backward:
     sub w0, w0, #4
     add w1, w1, #4
     cmp w1, w21
-    b.lo Lemit_span_backward
-Lemit_span_converted:
+    b.lo Lemit_path_backward
+Lemit_path_converted:
     add x16, x28, #TC.flow
     ld1r {v26.2d}, [x16]
     mov v27.16b, v26.16b
@@ -969,9 +1100,9 @@ Lemit_span_converted:
     ld1r {v28.2d}, [x16]
     mov v29.16b, v28.16b
     cmp w22, #15
-    b.eq Lemit_span_bead
+    b.eq Lemit_path_bead
     cmp w22, #13
-    b.lo Lemit_span_bead
+    b.lo Lemit_path_bead
     add x16, x24, #half
     ld1r {v18.2d}, [x16]
     mov v19.16b, v18.16b
@@ -979,13 +1110,13 @@ Lemit_span_converted:
     fmul v27.2d, v27.2d, v19.2d
     fmul v28.2d, v28.2d, v18.2d
     fmul v29.2d, v29.2d, v19.2d
-Lemit_span_bead:
+Lemit_path_bead:
     area x20, UMC
     str wzr, [x28, #TC.save + 40]
     movi v0.2d, #0
     movi v1.2d, #0
     fcmp s24, s0
-    b.ne Lemit_span_constant
+    b.ne Lemit_path_constant
     area x8, PV_W
     add x8, x8, x4, lsl #2
     mov w13, #1
@@ -993,14 +1124,14 @@ Lemit_span_bead:
     mov w1, #0
     mov w0, w21
     ldr s24, [x8]
-Lemit_span_widths:
-    cbnz w2, Lemit_span_widths_back
+Lemit_path_widths:
+    cbnz w2, Lemit_path_widths_back
     add x16, x8, x1, lsl #2
     ldr q0, [x16]
     fcvtl2 v1.2d, v0.4s
     fcvtl v0.2d, v0.2s
-    b Lemit_span_widths_store
-Lemit_span_widths_back:
+    b Lemit_path_widths_store
+Lemit_path_widths_back:
     sxtw x19, w0
     add x16, x8, x19, lsl #2
     ldr q12, [x16, #-16]
@@ -1009,7 +1140,7 @@ Lemit_span_widths_back:
     fcvtl2 v1.2d, v0.4s
     fcvtl v0.2d, v0.2s
     sub w0, w0, #4
-Lemit_span_widths_store:
+Lemit_path_widths_store:
     fsub v0.2d, v0.2d, v28.2d
     fsub v1.2d, v1.2d, v29.2d
     fmul v0.2d, v0.2d, v26.2d
@@ -1018,12 +1149,12 @@ Lemit_span_widths_store:
     stp q0, q1, [x16]
     add w1, w1, #4
     cmp w1, w21
-    b.lo Lemit_span_widths
+    b.lo Lemit_path_widths
     mov w1, #0
     add x16, x24, #half
     ld1r {v18.2d}, [x16]
     mov v19.16b, v18.16b
-Lemit_span_average:
+Lemit_path_average:
     add x16, x20, x1, lsl #3
     ldp q0, q1, [x16]
     add x16, x20, x1, lsl #3
@@ -1037,22 +1168,15 @@ Lemit_span_average:
     stp q0, q1, [x16]
     add w1, w1, #4
     cmp w1, w21
-    b.lo Lemit_span_average
-    b Lemit_span_flow
-Lemit_span_constant:
+    b.lo Lemit_path_average
+    b Lemit_path_flow
+Lemit_path_constant:
     fcvt d0, s24
     fsub d0, d0, d28
     fmul d0, d0, d26
-    dup v0.2d, v0.d[0]
-    mov v1.16b, v0.16b
-    mov w1, #0
-Lemit_span_fill_flow:
-    add x16, x20, x1, lsl #3
-    stp q0, q1, [x16]
-    add w1, w1, #4
-    cmp w1, w21
-    b.lo Lemit_span_fill_flow
-Lemit_span_flow:
+    dup v25.2d, v0.d[0]
+    str d0, [x20]
+Lemit_path_flow:
     area x8, UME
     sub w19, w21, #1
     movi v20.2d, #0
@@ -1065,16 +1189,71 @@ Lemit_span_flow:
     movi v17.2d, #0
     movi v14.2d, #0
     movi v15.2d, #0
+    ldr w6, [x28, #TC.save + 40]
+    ldp q30, q31, [x24]
+    cmp w19, #4
+    b.hi Lemit_path_len_init
+    ldr q4, [x10, #4]
+    ldr q12, [x10]
+    sub v4.4s, v4.4s, v12.4s
+    ldr q6, [x11, #4]
+    ldr q12, [x11]
+    sub v6.4s, v6.4s, v12.4s
+    sxtl2 v5.2d, v4.4s
+    sxtl v4.2d, v4.2s
+    scvtf v4.2d, v4.2d
+    scvtf v5.2d, v5.2d
+    sxtl2 v7.2d, v6.4s
+    sxtl v6.2d, v6.2s
+    scvtf v6.2d, v6.2d
+    scvtf v7.2d, v7.2d
+    fmul v4.2d, v4.2d, v4.2d
+    fmul v5.2d, v5.2d, v5.2d
+    fmla v4.2d, v6.2d, v6.2d
+    fmla v5.2d, v7.2d, v7.2d
+    fsqrt v0.2d, v4.2d
+    fsqrt v1.2d, v5.2d
+    dup v10.4s, w19
+    cmgt v10.4s, v10.4s, v30.4s
+    sxtl2 v9.2d, v10.4s
+    sxtl v8.2d, v10.2s
+    and v20.16b, v0.16b, v8.16b
+    and v21.16b, v1.16b, v9.16b
+    cbnz w6, Lemit_p4_var
+    fmul v0.2d, v0.2d, v25.2d
+    fmul v1.2d, v1.2d, v25.2d
+    b Lemit_p4_mask
+Lemit_p4_var:
+    ldp q12, q13, [x20]
+    fmul v0.2d, v0.2d, v12.2d
+    fmul v1.2d, v1.2d, v13.2d
+Lemit_p4_mask:
+    and v0.16b, v0.16b, v8.16b
+    and v1.16b, v1.16b, v9.16b
+    ext v5.16b, v0.16b, v1.16b, #8
+    ext v4.16b, v1.16b, v0.16b, #8
+    ins v4.d[0], v14.d[0]
+    fadd v0.2d, v0.2d, v4.2d
+    fadd v1.2d, v1.2d, v5.2d
+    fadd v1.2d, v1.2d, v0.2d
+    ext v18.16b, v1.16b, v1.16b, #8
+    fcvtns v0.2d, v0.2d
+    xtn v0.2s, v0.2d
+    fcvtns v1.2d, v1.2d
+    xtn2 v0.4s, v1.2d
+    ext v4.16b, v17.16b, v0.16b, #12
+    sub v4.4s, v0.4s, v4.4s
+    str q4, [x8]
+    b Lemit_path_len_done
+Lemit_path_len_init:
     mov w1, #0
-Lemit_span_lengths:
+Lemit_path_lengths:
     add x16, x10, x1, lsl #2
     ldr q4, [x16, #4]
-    add x16, x11, x1, lsl #2
-    ldr q6, [x16, #4]
-    add x16, x10, x1, lsl #2
     ldr q12, [x16]
     sub v4.4s, v4.4s, v12.4s
     add x16, x11, x1, lsl #2
+    ldr q6, [x16, #4]
     ldr q12, [x16]
     sub v6.4s, v6.4s, v12.4s
     sxtl2 v5.2d, v4.4s
@@ -1093,12 +1272,10 @@ Lemit_span_lengths:
     fsqrt v1.2d, v5.2d
     add x16, x10, x1, lsl #2
     ldr q4, [x16, #20]
-    add x16, x11, x1, lsl #2
-    ldr q6, [x16, #20]
-    add x16, x10, x1, lsl #2
     ldr q12, [x16, #16]
     sub v4.4s, v4.4s, v12.4s
     add x16, x11, x1, lsl #2
+    ldr q6, [x16, #20]
     ldr q12, [x16, #16]
     sub v6.4s, v6.4s, v12.4s
     sxtl2 v5.2d, v4.4s
@@ -1115,67 +1292,62 @@ Lemit_span_lengths:
     fmla v5.2d, v7.2d, v7.2d
     fsqrt v2.2d, v4.2d
     fsqrt v3.2d, v5.2d
-    mov w0, w19
-    sub w0, w0, w1
-    fmov s10, w0
-    dup v10.4s, v10.s[0]
-    mov v11.16b, v10.16b
-    ldp q12, q13, [x24]
-    cmgt v10.4s, v10.4s, v12.4s
-    cmgt v11.4s, v11.4s, v13.4s
+    sub w0, w19, w1
+    dup v10.4s, w0
+    cmgt v11.4s, v10.4s, v31.4s
+    cmgt v10.4s, v10.4s, v30.4s
     sxtl2 v9.2d, v10.4s
     sxtl v8.2d, v10.2s
-    mov v10.16b, v11.16b
-    sxtl2 v11.2d, v10.4s
-    sxtl v10.2d, v10.2s
+    sxtl2 v10.2d, v11.4s
+    sxtl v11.2d, v11.2s
     and v4.16b, v0.16b, v8.16b
     and v5.16b, v1.16b, v9.16b
-    and v6.16b, v2.16b, v10.16b
-    and v7.16b, v3.16b, v11.16b
+    and v6.16b, v2.16b, v11.16b
+    and v7.16b, v3.16b, v10.16b
     fadd v20.2d, v20.2d, v4.2d
     fadd v21.2d, v21.2d, v5.2d
     fadd v22.2d, v22.2d, v6.2d
     fadd v23.2d, v23.2d, v7.2d
+    cbnz w6, Lemit_path_len_var
+    fmul v0.2d, v0.2d, v25.2d
+    fmul v1.2d, v1.2d, v25.2d
+    fmul v2.2d, v2.2d, v25.2d
+    fmul v3.2d, v3.2d, v25.2d
+    b Lemit_path_len_mask
+Lemit_path_len_var:
     add x16, x20, x1, lsl #3
     ldp q12, q13, [x16]
     fmul v0.2d, v0.2d, v12.2d
     fmul v1.2d, v1.2d, v13.2d
-    add x16, x20, x1, lsl #3
     ldp q12, q13, [x16, #32]
     fmul v2.2d, v2.2d, v12.2d
     fmul v3.2d, v3.2d, v13.2d
+Lemit_path_len_mask:
     and v0.16b, v0.16b, v8.16b
     and v1.16b, v1.16b, v9.16b
-    and v2.16b, v2.16b, v10.16b
-    and v3.16b, v3.16b, v11.16b
+    and v2.16b, v2.16b, v11.16b
+    and v3.16b, v3.16b, v10.16b
     ext v5.16b, v0.16b, v1.16b, #8
     ext v4.16b, v1.16b, v0.16b, #8
     ext v7.16b, v2.16b, v3.16b, #8
     ext v6.16b, v3.16b, v2.16b, #8
     dup v8.2d, v1.d[1]
-    mov v9.16b, v8.16b
     ins v4.d[0], v14.d[0]
     ins v6.d[0], v8.d[0]
     fadd v0.2d, v0.2d, v4.2d
     fadd v1.2d, v1.2d, v5.2d
     fadd v2.2d, v2.2d, v6.2d
     fadd v3.2d, v3.2d, v7.2d
-    mov v4.16b, v14.16b
-    mov v5.16b, v0.16b
-    mov v6.16b, v1.16b
-    mov v7.16b, v2.16b
-    fadd v0.2d, v0.2d, v4.2d
-    fadd v1.2d, v1.2d, v5.2d
-    fadd v2.2d, v2.2d, v6.2d
-    fadd v3.2d, v3.2d, v7.2d
+    fadd v3.2d, v3.2d, v2.2d
+    fadd v2.2d, v2.2d, v1.2d
+    fadd v1.2d, v1.2d, v0.2d
     fadd v2.2d, v2.2d, v0.2d
     fadd v3.2d, v3.2d, v1.2d
     fadd v0.2d, v0.2d, v18.2d
-    fadd v1.2d, v1.2d, v19.2d
+    fadd v1.2d, v1.2d, v18.2d
     fadd v2.2d, v2.2d, v18.2d
-    fadd v3.2d, v3.2d, v19.2d
+    fadd v3.2d, v3.2d, v18.2d
     dup v18.2d, v3.d[1]
-    mov v19.16b, v18.16b
     fcvtns v0.2d, v0.2d
     xtn v0.2s, v0.2d
     fcvtns v1.2d, v1.2d
@@ -1184,51 +1356,47 @@ Lemit_span_lengths:
     xtn v2.2s, v2.2d
     fcvtns v3.2d, v3.2d
     xtn2 v2.4s, v3.2d
-    mov v1.16b, v2.16b
-    mov v4.16b, v17.16b
-    mov v5.16b, v0.16b
-    ext v4.16b, v4.16b, v0.16b, #12
-    ext v5.16b, v5.16b, v1.16b, #12
+    ext v4.16b, v17.16b, v0.16b, #12
+    ext v5.16b, v0.16b, v2.16b, #12
     sub v4.4s, v0.4s, v4.4s
-    sub v5.4s, v1.4s, v5.4s
-    mov v16.16b, v0.16b
-    mov v17.16b, v1.16b
+    sub v5.4s, v2.4s, v5.4s
+    mov v17.16b, v2.16b
     add x16, x8, x1, lsl #2
     stp q4, q5, [x16]
     add w1, w1, #8
     cmp w1, w19
-    b.lo Lemit_span_lengths
+    b.lo Lemit_path_lengths
+Lemit_path_len_done:
     frintn d18, d18
     ldr d12, [x28, #TC.filament]
     fadd d0, d18, d12
     str d0, [x28, #TC.filament]
     mov w20, w19
-    area x4, UMX
-    area x11, UMY
-    area x23, UME
+    mov x4, x10
+    mov x23, x8
     ldr w0, [x4]
     ldr w2, [x11]
     invoke travel
     ldr w13, [x28, #TC.last_role]
     cmp w22, w13
-    b.eq Lemit_span_same_role
+    b.eq Lemit_path_same_role
     ldr w0, [x28, #TC.last_role]
     str w22, [x28, #TC.last_role]
     cmp w22, #15
-    b.eq Lemit_span_full_height
+    b.eq Lemit_path_full_height
     cmp w22, #13
-    b.hs Lemit_span_half_height
-Lemit_span_full_height:
+    b.hs Lemit_path_half_height
+Lemit_path_full_height:
     cmp w0, #15
-    b.eq Lemit_span_role
+    b.eq Lemit_path_role
     cmp w0, #13
-    b.lt Lemit_span_role
+    b.lt Lemit_path_role
     ldr w0, [x28, #TC.height]
-    b Lemit_span_change_height
-Lemit_span_half_height:
+    b Lemit_path_change_height
+Lemit_path_half_height:
     ldr w0, [x28, #TC.height]
     lsr w0, w0, #1
-Lemit_span_change_height:
+Lemit_path_change_height:
     str x4, [sp, #-16]!
     sub x5, x5, #1
     add x16, x24, #text_height
@@ -1238,7 +1406,7 @@ Lemit_span_change_height:
     invoke put_fixed
     invoke put_nl
     ldr x4, [sp], #16
-Lemit_span_role:
+Lemit_path_role:
     add x8, x24, #role_text
     lsl w0, w22, #5
     add x16, x8, x0
@@ -1247,16 +1415,16 @@ Lemit_span_role:
     add x16, x8, x0
     ldrb w0, [x16, #31]
     add x5, x5, x0
-Lemit_span_same_role:
+Lemit_path_same_role:
     ldr w12, [x28, #TC.save + 40]
-    cbnz w12, Lemit_span_same_width
+    cbnz w12, Lemit_path_same_width
     add x16, x24, #thousand_s
     ldr s12, [x16]
     fmul s0, s24, s12
     fcvtns w0, s0
     ldr w13, [x28, #TC.last_width]
     cmp w0, w13
-    b.eq Lemit_span_same_width
+    b.eq Lemit_path_same_width
     str w0, [x28, #TC.last_width]
     str x0, [sp, #-16]!
     add x16, x24, #text_width
@@ -1270,7 +1438,7 @@ Lemit_span_same_role:
     mov w13, #10
     strb w13, [x5]
     add x5, x5, #1
-Lemit_span_same_width:
+Lemit_path_same_width:
     movz w13, #0x3147, lsl #0
     movk w13, #0x4620, lsl #16
     str w13, [x5]
@@ -1284,23 +1452,23 @@ Lemit_span_same_width:
     ldr d12, [x8, x22, lsl #3]
     fminnm d0, d0, d12
     ldr w12, [x28, #TC.layer]
-    cbnz w12, Lemit_span_fast
+    cbnz w12, Lemit_path_fast
     ldr d12, [x25, #first_speed]
     fminnm d0, d0, d12
-Lemit_span_fast:
+Lemit_path_fast:
     ldr d12, [x24, #sixty]
     fmul d0, d0, d12
     area x8, UMC
     ldr d2, [x8]
     ldr w12, [x28, #TC.save + 40]
-    cbz w12, Lemit_span_limit
+    cbz w12, Lemit_path_limit
     mov w1, w20
-Lemit_span_widest:
+Lemit_path_widest:
     sub w1, w1, #1
     ldr d12, [x8, x1, lsl #3]
     fmaxnm d2, d2, d12
-    cbnz w1, Lemit_span_widest
-Lemit_span_limit:
+    cbnz w1, Lemit_path_widest
+Lemit_path_limit:
     ldr d4, [x25, #flow_limit]
     fdiv d4, d4, d2
     frintm d4, d4
@@ -1324,93 +1492,166 @@ Lemit_span_limit:
     invoke put_uint
     ldr x4, [sp], #16
     mov w13, #10
-    strb w13, [x5]
-    add x5, x5, #1
+    strb w13, [x5], #1
     mov w8, #0
-Lemit_span_line:
+    str x27, [sp, #-16]!
+    adrp x19, Ldec_tbl@PAGE
+    add x19, x19, Ldec_tbl@PAGEOFF
+    add x6, x19, #4096
+    add x7, x19, #8192
+    add x21, x19, #12288
+    movz w22, #0xb589, lsl #0
+    movk w22, #0x14f8, lsl #16
+    movz w27, #0x86a0, lsl #0
+    movk w27, #0x0001, lsl #16
+    movz w14, #0x3147, lsl #0
+    movk w14, #0x5820, lsl #16
+    movz x15, #0x5920, lsl #32
+    movz x17, #0x4520, lsl #32
+    ldr w12, [x28, #TC.save + 40]
+    cbnz w12, Lemit_path_line_var
+    movz w1, #0x4dd3, lsl #0
+    movk w1, #0x1062, lsl #16
+    mov w3, #1000
+    ldr w9, [x4], #4
+    ldr w10, [x11], #4
+Lemit_path_line_const:
+    ldr w0, [x4, x8, lsl #2]
+    ldr w2, [x11, x8, lsl #2]
+    cmp w0, w9
+    ccmp w2, w10, #0, eq
+    b.eq Lemit_path_lc_next
+    mov w9, w0
+    mov w10, w2
+    ldr w16, [x23, x8, lsl #2]
+    umull x12, w0, w1
+    umull x13, w2, w1
+    lsr x12, x12, #38
+    lsr x13, x13, #38
+    msub w0, w12, w3, w0
+    msub w2, w13, w3, w2
+    ldr w12, [x19, x12, lsl #2]
+    ldr w0, [x6, x0, lsl #2]
+    orr x0, x0, x15
+    orr x12, x14, x12, lsl #32
+    str x12, [x5]
+    add x5, x5, x12, lsr #56
+    str x0, [x5, #4]
+    ldr w13, [x19, x13, lsl #2]
+    ldr w2, [x6, x2, lsl #2]
+    orr x2, x2, x17
+    str w13, [x5, #10]
+    add x5, x5, x13, lsr #24
+    str x2, [x5, #10]
+    cmp w16, w27
+    b.hs Lemit_path_lc_big_e
+    umull x13, w16, w1
+    lsr x13, x13, #38
+    msub w0, w13, w3, w16
+    ldr w13, [x21, x13, lsl #2]
+    ldr w0, [x7, x0, lsl #2]
+    orr x13, x13, x0, lsl #32
+    str x13, [x5, #16]
+    add x5, x5, #24
+Lemit_path_lc_next:
+    add w8, w8, #1
+    cmp w8, w20
+    b.lo Lemit_path_line_const
+    ldr x27, [sp], #16
+    ldr x20, [sp], #16
+    ldr x19, [sp], #16
+    ret
+Lemit_path_lc_big_e:
+    add x5, x5, #16
+    umull x12, w16, w22
+    lsr x12, x12, #45
+    msub w0, w12, w27, w16
+    ldr w12, [x19, x12, lsl #2]
+    umull x13, w0, w1
+    lsr x13, x13, #38
+    msub w0, w13, w3, w0
+    str w12, [x5]
+    add x5, x5, x12, lsr #24
+    ldr w13, [x21, x13, lsl #2]
+    lsr w13, w13, #8
+    ldr w0, [x7, x0, lsl #2]
+    orr x13, x13, x0, lsl #24
+    str x13, [x5]
+    add x5, x5, #7
+    b Lemit_path_lc_next
+Lemit_path_line_var:
     add x16, x4, x8, lsl #2
     ldr w0, [x16, #4]
     add x16, x11, x8, lsl #2
     ldr w2, [x16, #4]
     ldr w13, [x4, x8, lsl #2]
     cmp w0, w13
-    b.ne Lemit_span_moves
+    b.ne Lemit_path_tag_width
     ldr w13, [x11, x8, lsl #2]
     cmp w2, w13
-    b.eq Lemit_span_line_next
-Lemit_span_moves:
-    ldr w12, [x28, #TC.save + 40]
-    cbnz w12, Lemit_span_tag_width
-Lemit_span_tagged:
-    fmov s0, w0
-    ins v0.s[1], w2
-    add x16, x23, x8, lsl #2
-    ld1 {v0.s}[2], [x16]
-    invoke decimal
-    fmov x0, d0
-    umov x2, v0.d[1]
-    movz w13, #0x3147, lsl #0
-    movk w13, #0x5820, lsl #16
-    str w13, [x5]
-    add x5, x5, #4
-    mov w1, #7
-    uxtb w12, w0
-    cmp w12, #48
-    b.ne Lloc368_write
-    lsr x0, x0, #8
-    sub w1, w1, #1
-    uxtb w12, w0
-    cmp w12, #48
-    b.ne Lloc368_write
-    lsr x0, x0, #8
-    sub w1, w1, #1
-Lloc368_write:
-    str x0, [x5]
-    add x5, x5, x1
-    mov w13, #22816
-    strh w13, [x5]
-    add x5, x5, #2
-    mov w1, #7
-    uxtb w12, w2
-    cmp w12, #48
-    b.ne Lloc369_write
-    lsr x2, x2, #8
-    sub w1, w1, #1
-    uxtb w12, w2
-    cmp w12, #48
-    b.ne Lloc369_write
-    lsr x2, x2, #8
-    sub w1, w1, #1
-Lloc369_write:
-    str x2, [x5]
-    add x5, x5, x1
-    mov w13, #17696
-    strh w13, [x5]
-    add x5, x5, #2
-    mov v0.16b, v1.16b
-    fmov x0, d0
-    uxtb w12, w0
-    cmp w12, #48
-    b.ne Lloc367_two
-    lsr x0, x0, #8
-    str x0, [x5]
-    add x5, x5, #7
-    b Lloc367_end
-Lloc367_two:
-    str x0, [x5]
-    add x5, x5, #8
-Lloc367_end:
-    mov w13, #10
-    strb w13, [x5]
-    add x5, x5, #1
-Lemit_span_line_next:
+    b.eq Lemit_path_line_next
+    b Lemit_path_tag_width
+Lemit_path_tagged:
+    movz w1, #0x4dd3, lsl #0
+    movk w1, #0x1062, lsl #16
+    mov w3, #1000
+    ldr w16, [x23, x8, lsl #2]
+    umull x12, w0, w1
+    umull x13, w2, w1
+    lsr x12, x12, #38
+    lsr x13, x13, #38
+    msub w0, w12, w3, w0
+    msub w2, w13, w3, w2
+    ldr w12, [x19, x12, lsl #2]
+    ldr w0, [x6, x0, lsl #2]
+    orr x0, x0, x15
+    orr x12, x14, x12, lsl #32
+    str x12, [x5]
+    add x5, x5, x12, lsr #56
+    str x0, [x5, #4]
+    ldr w13, [x19, x13, lsl #2]
+    ldr w2, [x6, x2, lsl #2]
+    orr x2, x2, x17
+    str w13, [x5, #10]
+    add x5, x5, x13, lsr #24
+    str x2, [x5, #10]
+    cmp w16, w27
+    b.hs Lemit_path_lv_big_e
+    umull x13, w16, w1
+    lsr x13, x13, #38
+    msub w0, w13, w3, w16
+    ldr w13, [x21, x13, lsl #2]
+    ldr w0, [x7, x0, lsl #2]
+    orr x13, x13, x0, lsl #32
+    str x13, [x5, #16]
+    add x5, x5, #24
+Lemit_path_line_next:
     add w8, w8, #1
     cmp w8, w20
-    b.lo Lemit_span_line
+    b.lo Lemit_path_line_var
+    ldr x27, [sp], #16
     ldr x20, [sp], #16
     ldr x19, [sp], #16
     ret
-Lemit_span_tag_width:
+Lemit_path_lv_big_e:
+    add x5, x5, #16
+    umull x12, w16, w22
+    lsr x12, x12, #45
+    msub w0, w12, w27, w16
+    ldr w12, [x19, x12, lsl #2]
+    umull x13, w0, w1
+    lsr x13, x13, #38
+    msub w0, w13, w3, w0
+    str w12, [x5]
+    add x5, x5, x12, lsr #24
+    ldr w13, [x21, x13, lsl #2]
+    lsr w13, w13, #8
+    ldr w0, [x7, x0, lsl #2]
+    orr x13, x13, x0, lsl #24
+    str x13, [x5]
+    add x5, x5, #7
+    b Lemit_path_line_next
+Lemit_path_tag_width:
     area x1, UMC
     ldr d0, [x1, x8, lsl #3]
     fdiv d0, d0, d26
@@ -1423,7 +1664,7 @@ Lemit_span_tag_width:
     sub w9, w9, w13
     add w9, w9, #10
     cmp w9, #20
-    b.ls Lemit_span_tagged
+    b.ls Lemit_path_tagged
     str w1, [x28, #TC.last_width]
     str x0, [sp, #-16]!
     str x2, [sp, #-16]!
@@ -1443,14 +1684,14 @@ Lemit_span_tag_width:
     ldr x4, [sp], #16
     ldr x2, [sp], #16
     ldr x0, [sp], #16
-    b Lemit_span_tagged
+    b Lemit_path_tagged
 
 travel:
     str x4, [sp, #-16]!
     str x11, [sp, #-16]!
     str w0, [x28, #TC.save + 24]
     str w2, [x28, #TC.save + 28]
-    ldr w12, [x28]
+    ldr w12, [x28, #TC.save]
     cbz w12, Ltravel_again
     ldr x1, [x28, #TC.save + 24]
     str x1, [x28, #TC.first_xy]
@@ -1492,7 +1733,7 @@ Ltravel_no_hop:
     ldr w0, [x28, #TC.save + 24]
     ldr w2, [x28, #TC.save + 28]
     mov w13, #1
-    str w13, [x28]
+    str w13, [x28, #TC.save]
 Ltravel_move:
     fmov s0, w0
     ins v0.s[1], w2
@@ -1506,15 +1747,15 @@ Ltravel_move:
     mov w1, #7
     uxtb w12, w0
     cmp w12, #48
-    b.ne Lloc372_write
+    b.ne Lloc368_write
     lsr x0, x0, #8
     sub w1, w1, #1
     uxtb w12, w0
     cmp w12, #48
-    b.ne Lloc372_write
+    b.ne Lloc368_write
     lsr x0, x0, #8
     sub w1, w1, #1
-Lloc372_write:
+Lloc368_write:
     str x0, [x5]
     add x5, x5, x1
     mov w13, #22816
@@ -1523,15 +1764,15 @@ Lloc372_write:
     mov w1, #7
     uxtb w12, w2
     cmp w12, #48
-    b.ne Lloc373_write
+    b.ne Lloc369_write
     lsr x2, x2, #8
     sub w1, w1, #1
     uxtb w12, w2
     cmp w12, #48
-    b.ne Lloc373_write
+    b.ne Lloc369_write
     lsr x2, x2, #8
     sub w1, w1, #1
-Lloc373_write:
+Lloc369_write:
     str x2, [x5]
     add x5, x5, x1
     add x16, x24, #text_speed
@@ -1541,9 +1782,9 @@ Lloc373_write:
     ldr w0, [x25, #travel_f]
     invoke put_uint
     invoke put_nl
-    ldr w12, [x28]
+    ldr w12, [x28, #TC.save]
     cbz w12, Ltravel_stay
-    str wzr, [x28]
+    str wzr, [x28, #TC.save]
     ldr w12, [x25, #hop_um]
     cbz w12, Ltravel_prime
     ldr w0, [x28, #TC.layer_z]
@@ -1609,7 +1850,7 @@ write_header:
 
 write_footer:
     str x30, [sp, #-16]!
-    ldr x5, [x25, #out_buffers]
+    address x5, x28, FOOTER
     add x16, x24, #text_stop
     ldp q0, q1, [x16]
     stp q0, q1, [x5]
@@ -1667,7 +1908,7 @@ Lwrite_footer_sum:
     fadd d12, d12, d29
     ldr d10, [x19, #LAYER.end]
 Lwrite_footer_next:
-    add x19, x19, #136
+    add x19, x19, #LAYER_size
     add x4, x4, #8
     subs w1, w1, #1
     b.ne Lwrite_footer_sum
@@ -1743,7 +1984,7 @@ Lwrite_footer_printed:
     add x4, x24, #set_pattern
     mov w1, #27
     bl copy_bytes
-    add x4, x24, #pattern_names
+    address x4, x24, pattern_names
     ldr w1, [x25, #pattern]
 Lwrite_footer_pattern:
     cbz w1, Lwrite_footer_name
@@ -1813,7 +2054,7 @@ Lwrite_footer_named:
     add x4, x24, #set_rest
     mov w1, #74
     bl copy_bytes
-    add x4, x24, #set_hotend
+    address x4, x24, set_hotend
     mov w1, #23
     bl copy_bytes
     ldr d0, [x25, #hotend]
@@ -1821,7 +2062,7 @@ Lwrite_footer_named:
     fmul d0, d0, d29
     fcvtns w0, d0
     bl put_fixed
-    add x4, x24, #set_bed
+    address x4, x24, set_bed
     mov w1, #21
     bl copy_bytes
     ldr d0, [x25, #bed_temp]
@@ -1829,7 +2070,7 @@ Lwrite_footer_named:
     fmul d0, d0, d29
     fcvtns w0, d0
     bl put_fixed
-    add x4, x24, #set_retract
+    address x4, x24, set_retract
     mov w1, #23
     bl copy_bytes
     ldr d0, [x25, #retract]
@@ -1837,7 +2078,7 @@ Lwrite_footer_named:
     fmul d0, d0, d29
     fcvtns w0, d0
     bl put_fixed
-    add x4, x24, #set_retract_speed
+    address x4, x24, set_retract_speed
     mov w1, #22
     bl copy_bytes
     ldr d0, [x25, #retract_speed]
@@ -1845,7 +2086,7 @@ Lwrite_footer_named:
     fmul d0, d0, d29
     fcvtns w0, d0
     bl put_fixed
-    add x4, x24, #set_hop
+    address x4, x24, set_hop
     mov w1, #11
     bl copy_bytes
     ldr d0, [x25, #hop]
@@ -1853,7 +2094,7 @@ Lwrite_footer_named:
     fmul d0, d0, d29
     fcvtns w0, d0
     bl put_fixed
-    add x4, x24, #set_width
+    address x4, x24, set_width
     mov w1, #16
     bl copy_bytes
     ldr d0, [x25, #width_inner]
@@ -1861,10 +2102,10 @@ Lwrite_footer_named:
     fmul d0, d0, d29
     fcvtns w0, d0
     bl put_fixed
-    add x4, x24, #set_end
+    address x4, x24, set_end
     mov w1, #56
     bl copy_bytes
-    ldr x4, [x25, #out_buffers]
+    address x4, x28, FOOTER
     mov x2, x5
     sub x2, x2, x4
     ldr x30, [sp], #16

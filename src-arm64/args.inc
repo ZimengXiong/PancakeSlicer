@@ -1,8 +1,9 @@
 thread_setup:
-    movz x0, #0x22e0, lsl #16
-    add x0, x0, x28
+    area x0, SEGS
+    str x0, [x28, #TC.spare]
+    area x0, PERSIST_OFF
     str x0, [x28, #TC.persist]
-    address x0, x28, A_X
+    area x0, A_X
     str x0, [x28, #TC.setA + SET.x]
     area x0, A_Y
     str x0, [x28, #TC.setA + SET.y]
@@ -18,21 +19,21 @@ thread_setup:
     str x0, [x28, #TC.setE + SET.cs]
     address x0, x28, E_CN
     str x0, [x28, #TC.setE + SET.cn]
-    area x0, 47902528
+    area x0, N0_X
     str x0, [x28, #TC.setN0 + SET.x]
-    area x0, 56291456
+    area x0, N0_Y
     str x0, [x28, #TC.setN0 + SET.y]
-    address x0, x28, 3801152
+    address x0, x28, N0_CS
     str x0, [x28, #TC.setN0 + SET.cs]
-    address x0, x28, 4329856
+    address x0, x28, N0_CN
     str x0, [x28, #TC.setN0 + SET.cn]
-    area x0, 64684480
+    area x0, N1_X
     str x0, [x28, #TC.setN1 + SET.x]
-    area x0, 73077504
+    area x0, N1_Y
     str x0, [x28, #TC.setN1 + SET.y]
-    address x0, x28, 4858560
+    address x0, x28, N1_CS
     str x0, [x28, #TC.setN1 + SET.cs]
-    address x0, x28, 5387264
+    address x0, x28, N1_CN
     str x0, [x28, #TC.setN1 + SET.cn]
     area x0, RAW_X
     str x0, [x28, #TC.setRaw + SET.x]
@@ -54,7 +55,7 @@ Lparse_args_option:
     ldr x4, [x19]
     cbz x4, Lparse_args_check
     add x19, x19, #8
-    add x8, x24, #option_table
+    address x8, x24, option_table
 Lparse_args_match:
     ldr w2, [x8]
     cbz w2, Lparse_args_usage
@@ -80,11 +81,11 @@ Lparse_args_value:
     ldr x5, [x19]
     cbz x5, Lparse_args_usage
     add x19, x19, #8
-    add x10, x24, #pattern_names
+    address x10, x24, pattern_names
     add x0, x25, #pattern
     cmp x2, x0
     b.eq Lparse_args_enum
-    add x10, x24, #seam_names
+    address x10, x24, seam_names
     add x0, x25, #seam
     cmp x2, x0
     b.eq Lparse_args_enum
@@ -146,6 +147,8 @@ Lparse_args_check:
     fcmp d0, d29
     b.ne Lparse_args_range
     str w0, [x25, #opt_top]
+    add w0, w0, #1
+    str w0, [x25, #reach_up]
     ldr d29, [x25, #arg_bottom]
     fcvtns w0, d29
     scvtf d0, w0
@@ -153,6 +156,9 @@ Lparse_args_check:
     fcmp d0, d29
     b.ne Lparse_args_range
     str w0, [x25, #opt_bottom]
+    cmp w0, #1
+    csinc w0, w0, wzr, hs
+    str w0, [x25, #reach_down]
     ldr d29, [x25, #arg_threads]
     fcvtns w0, d29
     scvtf d0, w0
