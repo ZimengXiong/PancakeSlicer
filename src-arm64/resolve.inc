@@ -1589,7 +1589,8 @@ Lshort_edges_edges:
     mov w21, #255
     mov w12, #-1
     lsl w12, w12, w2
-    cmp w2, #32
+    uxtb w13, w2
+    cmp w13, #32
     csel w12, w12, wzr, lo
     bic w21, w21, w12
     tst w4, w21

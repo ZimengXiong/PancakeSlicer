@@ -687,13 +687,22 @@ Lraw_offset_corner:
     and w0, w0, w2
     cmp w0, w2
     b.ne Lraw_offset_mixed
+    movi v2.4s, #128, lsl #24
+    fcmeq v0.2d, v24.2d, v24.2d
     fcvtns v24.2d, v24.2d
+    bif v24.16b, v2.16b, v0.16b
     xtn v24.2s, v24.2d
+    fcmeq v0.2d, v25.2d, v25.2d
     fcvtns v25.2d, v25.2d
+    bif v25.16b, v2.16b, v0.16b
     xtn2 v24.4s, v25.2d
+    fcmeq v0.2d, v26.2d, v26.2d
     fcvtns v26.2d, v26.2d
+    bif v26.16b, v2.16b, v0.16b
     xtn v26.2s, v26.2d
+    fcmeq v0.2d, v27.2d, v27.2d
     fcvtns v27.2d, v27.2d
+    bif v27.16b, v2.16b, v0.16b
     xtn2 v26.4s, v27.2d
     mov w0, w4
     ldr w13, [x28, #TC.seed]
@@ -886,11 +895,17 @@ Lraw_offset_store:
     lsr w0, w0, w1
     ldr w13, [x28, #TC.jitter + 8]
     and w0, w0, w13
+    fcmp d0, d0
     fcvtns w1, d0
+    mov w12, #0x80000000
+    csel w1, w1, w12, vc
     add w2, w2, w1
     ldr w13, [x28, #TC.jitter + 12]
     sub w2, w2, w13
+    fcmp d2, d2
     fcvtns w1, d2
+    mov w12, #0x80000000
+    csel w1, w1, w12, vc
     add w0, w0, w1
     ldr w13, [x28, #TC.jitter + 12]
     sub w0, w0, w13
