@@ -153,7 +153,7 @@ spike_cos: dq -0.5
 base_eps: dq 800.0
 base_eps2: dq 640000.0
 base_area: dq 400000000.0
-base_grow: dq 4900.0
+base_grow: dq 2000.0
 wall_eps: dq 300.0
 wall_eps2: dq 90000.0
 wall_area: dq 10000000.0

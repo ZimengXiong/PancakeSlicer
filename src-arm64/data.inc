@@ -230,7 +230,7 @@ Lbase_area:
     .double 400000000.0
 .set base_grow, 2384
 Lbase_grow:
-    .double 4900.0
+    .double 2000.0
 .set wall_eps, 2392
 Lwall_eps:
     .double 300.0
