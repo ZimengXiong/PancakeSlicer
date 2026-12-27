@@ -626,6 +626,9 @@ phase_ribs:
     jz phase_ribs
     mov r12, rbx
     mov rbx, [r12 + LAYER.ribs]
+    mov eax, [cell_step]
+    cmp eax, [support_margin]
+    sbb r14, r14
 .test:
     cmp rbx, [r12 + LAYER.limit]
     jae phase_ribs
@@ -640,6 +643,7 @@ phase_ribs:
     imul r11d, [cell_step]
     cmp r10d, r11d
     sbb r11d, r11d
+    and r11d, r14d
     sub eax, 1
     sub eax, r8d
     cmp esi, 1
@@ -650,12 +654,15 @@ phase_ribs:
     add ecx, r11d
     mov r11d, eax
     and r11d, 7
+    mov r9d, r14d
+    and r9d, 8
+    or r9d, 7
 .column:
     mov edx, eax
     shr edx, 3
     movzx edx, word [rdi + rdx]
     shrx edx, edx, r11d
-    test edx, 15
+    test edx, r9d
     jnz .foot
     add eax, r8d
     cmp eax, ecx
@@ -680,7 +687,9 @@ phase_ribs:
     mov rax, [rdi]
     or rax, [rdi + rsi]
     or rax, [r8]
-    or rax, [r8 + rsi]
+    mov r9, [r8 + rsi]
+    and r9, r14
+    or rax, r9
     and rax, r11
     cmp ecx, 64
     jb .tail
@@ -1148,6 +1157,14 @@ ground_ribs:
     mov r12, [layers]
     mov ebp, 1
     mov r13d, [rib_reach]
+    mov eax, [cell_step]
+    cmp eax, [support_margin]
+    jb .layer
+    imul eax, r13d, 6
+    xor edx, edx
+    mov ecx, 5
+    div ecx
+    mov r13d, eax
 .layer:
     cmp ebp, [nlayers]
     jae .done
@@ -1214,7 +1231,31 @@ ground_ribs:
     mov ecx, [rax + 4]
     add ecx, r13d
     cmp r10d, ecx
+    jg .miss
+    cmp r13d, [rib_reach]
+    je .keep
+    mov ecx, [rax]
+    sub ecx, r10d
+    jg .corner
+    mov ecx, r10d
+    sub ecx, [rax + 4]
     jle .keep
+.corner:
+    mov eax, [rax + 8]
+    sub eax, [rbx]
+    jl .distance
+    add eax, [rbx]
+    sub eax, [rbx + 4]
+    jle .keep
+.distance:
+    cdqe
+    imul rax, rax
+    imul rcx, rcx
+    add rax, rcx
+    mov ecx, r13d
+    imul rcx, rcx
+    cmp rax, rcx
+    jbe .keep
 .miss:
     mov edx, [T + RAW_X + rdx * 4]
     test edx, edx

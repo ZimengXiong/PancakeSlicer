@@ -1085,6 +1085,9 @@ Lphase_contacts:
     ldr w8, [x25, #raster_stride]
     lsl w8, w8, #3
     ldr w14, [x24, #cell_step]
+    ldr w12, [x25, #support_margin]
+    cmp w14, w12
+    csetm x23, lo
 Lphase_contact:
     ldp w10, w12, [x19, #8]
     cmp w12, #14
@@ -1095,6 +1098,7 @@ Lphase_contact:
     mul w13, w13, w14
     cmp w10, w13
     cset w3, lo
+    and w3, w3, w23
     sub w0, w0, #1
     sub w0, w0, w8
     cmp w4, #1
@@ -1104,11 +1108,13 @@ Lphase_contact:
     add w1, w1, w8
     sub w1, w1, w3
     and w11, w0, #7
+    and w12, w23, #8
+    orr w12, w12, #7
 Lphase_contact_column:
     lsr w2, w0, #3
     ldrh w2, [x5, x2]
     lsr w2, w2, w11
-    tst w2, #15
+    tst w2, w12
     b.ne Lphase_contact_foot
     add w0, w0, w8
     cmp w0, w1
@@ -1133,6 +1139,7 @@ Lphase_contact_word:
     ldr x2, [x6], #8
     ldr x3, [x7], #8
     ldr x4, [x9], #8
+    and x4, x4, x23
     orr x0, x0, x2
     orr x3, x3, x4
     orr x0, x0, x3
@@ -1649,6 +1656,14 @@ ground_ribs:
     ldr x21, [x25, #layers]
     mov w20, #1
     ldr w22, [x25, #rib_reach]
+    ldr w0, [x24, #cell_step]
+    ldr w1, [x25, #support_margin]
+    cmp w0, w1
+    b.lo Lground_ribs_layer
+    mov w0, #6
+    mul w0, w22, w0
+    mov w1, #5
+    udiv w22, w0, w1
 Lground_ribs_layer:
     ldr w13, [x25, #nlayers]
     cmp w20, w13
@@ -1723,7 +1738,27 @@ Lground_ribs_scan:
     ldp w0, w1, [x4]
     cmp w0, w7
     ccmp w6, w1, #0, le
+    b.gt Lground_ribs_skip
+    ldr w13, [x25, #rib_reach]
+    cmp w22, w13
+    b.eq Lground_ribs_keep
+    subs w0, w0, w10
+    b.gt Lground_ribs_corner
+    subs w0, w10, w1
     b.le Lground_ribs_keep
+Lground_ribs_corner:
+    ldr w1, [x4, #8]
+    ldp w3, w13, [x19]
+    subs w3, w1, w3
+    b.lt Lground_ribs_distance
+    subs w3, w1, w13
+    b.le Lground_ribs_keep
+Lground_ribs_distance:
+    smull x0, w0, w0
+    smaddl x0, w3, w3, x0
+    umull x1, w22, w22
+    cmp x0, x1
+    b.ls Lground_ribs_keep
 Lground_ribs_skip:
     ldr w2, [x14, x2, lsl #2]
     cbnz w2, Lground_ribs_scan
