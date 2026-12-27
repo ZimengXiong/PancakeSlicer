@@ -326,20 +326,6 @@ winding:
     mov eax, edx
     ret
 
-%macro ADD_EVENTS 0
-    mov eax, [T + SCRATCH + 528]
-    mov ecx, [T + SCRATCH + 532]
-    mov edi, [T + HEAD + rax * 4]
-    mov [T + HEAD + rax * 4], edx
-    mov [T + EV_NEXT + rdx * 4], edi
-    mov edi, [T + HEAD + rcx * 4]
-    lea eax, [rdx + 1]
-    mov [T + HEAD + rcx * 4], eax
-    mov [T + EV_NEXT + rdx * 4 + 4], edi
-    vunpcklpd xmm0, xmm0, xmm1
-    vmovupd [T + EV_T + rdx * 8], xmm0
-%endmacro
-
 order_events:
     push rax
     push rcx
@@ -737,14 +723,11 @@ find_crossings:
     tzcnt ecx, r13d
     blsr r13d, r13d
     lea eax, [rsi + rcx]
-    vpbroadcastd zmm12, [r8 + rax * 4]
-    vpbroadcastd zmm13, [r8 + rax * 4 + 4]
-    vpbroadcastd zmm14, [r9 + rax * 4]
-    vpbroadcastd zmm15, [r9 + rax * 4 + 4]
-    vpminsd zmm16, zmm12, zmm13
-    vpmaxsd zmm17, zmm12, zmm13
-    vpminsd zmm18, zmm14, zmm15
-    vpmaxsd zmm19, zmm14, zmm15
+    vpbroadcastd zmm12, ecx
+    vpermd zmm16, zmm12, zmm24
+    vpermd zmm17, zmm12, zmm26
+    vpermd zmm18, zmm12, zmm25
+    vpermd zmm19, zmm12, zmm27
     vpcmpd k3{k6}, zmm17, zmm8, GE
     vpcmpd k3{k3}, zmm16, zmm9, LE
     vpcmpd k3{k3}, zmm19, zmm10, GE
@@ -802,9 +785,29 @@ find_crossings:
     vpminsd zmm25, zmm2, zmm3
     vpmaxsd zmm26, zmm0, zmm1
     vpmaxsd zmm27, zmm2, zmm3
+    mov edx, eax
     mov r11d, ebp
+    cmp edx, 3
+    jbe .monotone
+    kmovw k6, edx
+    vpcmpd k2{k6}, zmm1, zmm0, GT
+    vpcmpd k3{k6}, zmm1, zmm0, LT
+    vpcmpd k4{k6}, zmm3, zmm2, GT
+    vpcmpd k5{k6}, zmm3, zmm2, LT
+%assign m 2
+%rep 4
+    ktestw k%+m, k6
+    jc .monotone
+%assign m m+1
+%endrep
+    jmp .compare
+.monotone:
+    inc r11d
+    cmp r11d, r10d
+    jae .outer_next
+.compare:
+    mov ecx, r11d
     and r11d, -16
-    mov ecx, ebp
     and ecx, 15
     mov edx, 0xFFFF
     shl edx, cl
@@ -844,14 +847,11 @@ find_crossings:
     tzcnt ecx, r13d
     blsr r13d, r13d
     lea eax, [rsi + rcx]
-    vpbroadcastd zmm12, [r8 + rax * 4]
-    vpbroadcastd zmm13, [r8 + rax * 4 + 4]
-    vpbroadcastd zmm14, [r9 + rax * 4]
-    vpbroadcastd zmm15, [r9 + rax * 4 + 4]
-    vpminsd zmm16, zmm12, zmm13
-    vpmaxsd zmm17, zmm12, zmm13
-    vpminsd zmm18, zmm14, zmm15
-    vpmaxsd zmm19, zmm14, zmm15
+    vpbroadcastd zmm12, ecx
+    vpermd zmm16, zmm12, zmm24
+    vpermd zmm17, zmm12, zmm26
+    vpermd zmm18, zmm12, zmm25
+    vpermd zmm19, zmm12, zmm27
     vpcmpd k3{k6}, zmm17, zmm8, GE
     vpcmpd k3{k3}, zmm16, zmm9, LE
     vpcmpd k3{k3}, zmm19, zmm10, GE
@@ -883,6 +883,8 @@ find_crossings:
     jb .outer
     ret
 
+%endif
+
 test_edges:
     blsr edi, edx
     jnz .multi
@@ -890,18 +892,19 @@ test_edges:
     add ecx, r14d
     jmp .pair
 .multi:
-    mov [T + SCRATCH + 516], eax
-    mov [T + SCRATCH + 512], edx
+    push rsi
+    push rax
+    mov esi, edx
 .mloop:
-    mov edx, [T + SCRATCH + 512]
-    tzcnt ecx, edx
-    blsr edx, edx
-    mov [T + SCRATCH + 512], edx
+    tzcnt ecx, esi
+    blsr esi, esi
     add ecx, r14d
-    mov eax, [T + SCRATCH + 516]
+    mov eax, [rsp]
     call .pair
-    cmp dword [T + SCRATCH + 512], 0
+    test esi, esi
     jnz .mloop
+    pop rax
+    pop rsi
     ret
 .pair:
     mov edi, eax
@@ -910,42 +913,25 @@ test_edges:
     cmova ecx, edi
     vmovq xmm0, [r8 + rax * 4]
     vmovq xmm1, [r9 + rax * 4]
-    vmovq xmm2, [r8 + rcx * 4]
-    vmovq xmm3, [r9 + rcx * 4]
-    vcvtdq2pd xmm0, xmm0
-    vcvtdq2pd xmm1, xmm1
-    vcvtdq2pd xmm2, xmm2
-    vcvtdq2pd xmm3, xmm3
-    vmovddup xmm13, xmm0
-    vunpckhpd xmm14, xmm0, xmm0
-    vsubsd xmm14, xmm14, xmm13
-    vmovddup xmm14, xmm14
-    vmovddup xmm16, xmm1
-    vunpckhpd xmm17, xmm1, xmm1
-    vsubsd xmm17, xmm17, xmm16
-    vmovddup xmm17, xmm17
-    vsubpd xmm18, xmm2, xmm13
-    vsubpd xmm19, xmm3, xmm16
-    vmulpd xmm28, xmm14, xmm19
-    vfnmadd231pd xmm28, xmm17, xmm18
-    vmovddup xmm15, xmm2
-    vunpckhpd xmm29, xmm2, xmm2
-    vsubsd xmm29, xmm29, xmm15
-    vmovddup xmm29, xmm29
-    vmovddup xmm12, xmm3
-    vunpckhpd xmm2, xmm3, xmm3
-    vsubsd xmm2, xmm2, xmm12
-    vmovddup xmm2, xmm2
-    vsubpd xmm0, xmm0, xmm15
-    vsubpd xmm1, xmm1, xmm12
-    vmulpd xmm29, xmm29, xmm1
-    vfnmadd231pd xmm29, xmm2, xmm0
-    vpxorq xmm31, xmm31, xmm31
-    vcmppd k1, xmm28, xmm31, 14
-    vcmppd k2, xmm29, xmm31, 14
-    kmovb edi, k1
-    kmovb edx, k2
-    lea edx, [rdx + rdi * 4]
+    vmovhps xmm0, xmm0, [r8 + rcx * 4]
+    vmovhps xmm1, xmm1, [r9 + rcx * 4]
+    vcvtdq2pd ymm0, xmm0
+    vcvtdq2pd ymm1, xmm1
+    vmovddup ymm12, ymm0
+    vmovddup ymm13, ymm1
+    vunpckhpd ymm2, ymm0, ymm0
+    vunpckhpd ymm3, ymm1, ymm1
+    vperm2f128 ymm14, ymm0, ymm0, 1
+    vperm2f128 ymm15, ymm1, ymm1, 1
+    vsubpd ymm2, ymm2, ymm12
+    vsubpd ymm3, ymm3, ymm13
+    vsubpd ymm14, ymm14, ymm12
+    vsubpd ymm15, ymm15, ymm13
+    vmulpd ymm15, ymm2, ymm15
+    vfnmadd231pd ymm15, ymm3, ymm14
+    vxorpd xmm0, xmm0, xmm0
+    vcmppd ymm0, ymm15, ymm0, 14
+    vmovmskpd edx, ymm0
     mov edi, 0x0660
     bt edi, edx
     jnc .ret
@@ -956,45 +942,43 @@ test_edges:
     cmp edi, [r9 + rax * 4]
     je .ret
 .apart:
-    kmovb edx, k2
-    vunpckhpd xmm0, xmm29, xmm29
-    vsubsd xmm0, xmm29, xmm0
-    vdivsd xmm0, xmm29, xmm0
-    vunpckhpd xmm1, xmm28, xmm28
-    vsubsd xmm1, xmm28, xmm1
-    vdivsd xmm1, xmm28, xmm1
-    vmovapd xmm2, xmm0
-    vfmadd213sd xmm2, xmm14, xmm13
-    vmovapd xmm3, xmm0
-    vfmadd213sd xmm3, xmm17, xmm16
-    vcvtsd2si edi, xmm2
-    mov [T + SCRATCH + 520], edi
-    vcvtsd2si edi, xmm3
-    mov [T + SCRATCH + 524], edi
-    mov [T + SCRATCH + 528], eax
-    mov [T + SCRATCH + 532], ecx
-    mov eax, [T + TC.nev]
-    cmp eax, NODES - 2
+    vextractf128 xmm14, ymm15, 1
+    vunpcklpd xmm0, xmm14, xmm15
+    vunpckhpd xmm1, xmm14, xmm15
+    vsubpd xmm1, xmm0, xmm1
+    vdivpd xmm0, xmm0, xmm1
+    vunpcklpd xmm2, xmm2, xmm3
+    vunpcklpd xmm12, xmm12, xmm13
+    vmovddup xmm1, xmm0
+    vfmadd213pd xmm1, xmm2, xmm12
+    vcvtpd2dq xmm1, xmm1
+    mov edi, [T + TC.nev]
+    cmp edi, NODES - 2
     jae too_complex
     inc dword [T + TC.nev]
-    mov edi, [T + SCRATCH + 520]
-    mov [T + NODE_X + rax * 4], edi
-    mov edi, [T + SCRATCH + 524]
-    mov [T + NODE_Y + rax * 4], edi
-    mov dword [T + NODE_OUT + rax * 4], 0
-    mov edi, edx
-    and edi, 2
-    dec edi
-    lea edx, [rax * 2]
-    mov [T + EV_SIGN + rdx * 4], edi
-    kmovb edi, k1
-    and edi, 2
-    dec edi
-    mov [T + EV_SIGN + rdx * 4 + 4], edi
-    ADD_EVENTS
+    vmovd [T + NODE_X + rdi * 4], xmm1
+    vpextrd [T + NODE_Y + rdi * 4], xmm1, 1
+    mov dword [T + NODE_OUT + rdi * 4], 0
+    add edi, edi
+    vmovupd [T + EV_T + rdi * 8], xmm0
+    vmovd xmm1, edx
+    and edx, 2
+    dec edx
+    mov [T + EV_SIGN + rdi * 4 + 4], edx
+    mov edx, [T + HEAD + rax * 4]
+    mov [T + HEAD + rax * 4], edi
+    mov [T + EV_NEXT + rdi * 4], edx
+    vmovd eax, xmm1
+    shr eax, 2
+    and eax, 2
+    dec eax
+    mov [T + EV_SIGN + rdi * 4], eax
+    mov edx, [T + HEAD + rcx * 4]
+    lea eax, [rdi + 1]
+    mov [T + HEAD + rcx * 4], eax
+    mov [T + EV_NEXT + rdi * 4 + 4], edx
 .ret:
     ret
-%endif
 
 loop_turns:
     push rbx
