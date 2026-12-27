@@ -1244,7 +1244,8 @@ Lfill_sized:
     cmp w1, w13
     b.lt Lfill_sub
 Lfill_cantilever:
-    ldr w13, [x24, #solid_least]
+    add x16, x24, #solid_least
+    ldr w13, [x16]
     cmp w1, w13
     b.lt Lfill_sub
     str x11, [sp, #-16]!
