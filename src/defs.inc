@@ -11,10 +11,12 @@ default rel
 %define SYS_clone 56
 %define SYS_writev 20
 %define SYS_exit 60
+%define SYS_getrlimit 97
 %define SYS_futex 202
 %define SYS_sched_getaffinity 204
 %define SYS_exit_group 231
 
+%define RLIMIT_AS 9
 %define FUTEX_WAIT_PRIVATE 128
 %define FUTEX_WAKE_PRIVATE 129
 %define THREAD_FLAGS 0x50F00

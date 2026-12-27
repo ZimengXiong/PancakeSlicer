@@ -947,8 +947,22 @@ make_arena:
     imul rsi, rax
     add rsi, 1 << 21
     mov r12, rsi
+    lea rsi, [rsp - 16]
+    mov edi, RLIMIT_AS
+    mov eax, SYS_getrlimit
+    syscall
+    mov rsi, r12
+    test eax, eax
+    js .reserve
+    mov rax, KEEP_BLOCKS * BLOCK_BYTES + 4 * OUT_BYTES + (1 << 30)
+    add rax, rsi
+    add rax, [stat_buf + 48]
+    cmp rax, [rsp - 16]
+    ja .single
+.reserve:
     call try_pages
     jb .ready
+.single:
     mov dword [nthreads], 1
     mov dword [ncpus], 1
     mov rsi, THREAD_BYTES + (1 << 21)
