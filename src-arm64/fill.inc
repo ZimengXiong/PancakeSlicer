@@ -382,7 +382,7 @@ Lput_solid_done:
 put_sparse:
     ldr w12, [x28, #TC.scoring]
     cbnz w12, Lput_sparse_done
-    ldr w12, [x25, #pattern]
+    ldr w12, [x28, #TC.pass]
     cmp w12, #1
     b.eq Lput_sparse_straight
     ldr w12, [x25, #opt_top]
@@ -394,8 +394,11 @@ put_sparse:
     movz w13, #0x1000, lsl #16
     cmp w12, w13
     b.hs Lput_sparse_base
-    ldrb w12, [x28, #TC.save + 24]
+    ldr w12, [x25, #pattern]
+    cmp w12, #1
     mov w13, #3
+    csinc w13, w13, wzr, ne
+    ldrb w12, [x28, #TC.save + 24]
     tst w12, w13
     cset w12, ne
     strb w12, [x28, #TC.save + 29]
