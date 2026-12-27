@@ -1,0 +1,806 @@
+add_loops:
+    mov [T + TC.save], ecx
+    mov r8, [rsi + SET.x]
+    mov r9, [rsi + SET.y]
+    mov r10, [rsi + SET.cs]
+    mov r11, [rsi + SET.cn]
+    mov r12d, [rsi + SET.nc]
+    lea rax, [role_width]
+    vcvtsd2ss xmm0, xmm0, [rax + rcx * 8]
+    vmovss [T + TC.save + 4], xmm0
+    xor ebx, ebx
+.contour:
+    cmp ebx, r12d
+    jae .done
+    mov r13d, [r10 + rbx * 4]
+    mov r14d, [r11 + rbx * 4]
+    add r14d, r13d
+    inc ebx
+    vpbroadcastd zmm0, [int_min]
+    mov ecx, r13d
+.high:
+    mov eax, r14d
+    sub eax, ecx
+    mov edx, 16
+    cmp eax, edx
+    cmova eax, edx
+    mov edx, 0xFFFF
+    bzhi edx, edx, eax
+    kmovw k1, edx
+    vpmaxsd zmm0{k1}, zmm0, [r9 + rcx * 4]
+    add ecx, 16
+    cmp ecx, r14d
+    jb .high
+    HMAXSD mm0, mm1
+    vpbroadcastd zmm0, xmm0
+    mov ecx, r13d
+.find:
+    vpcmpd k1, zmm0, [r9 + rcx * 4], EQ
+    kmovw eax, k1
+    test eax, eax
+    jnz .found
+    add ecx, 16
+    jmp .find
+.found:
+    tzcnt eax, eax
+    add ecx, eax
+    mov esi, [T + TC.npoint]
+    lea rdi, [T + PV_X]
+    lea rdi, [rdi + rsi * 4]
+    lea rbp, [T + PV_Y]
+    lea rbp, [rbp + rsi * 4]
+    mov eax, ecx
+.first:
+    vmovdqu32 zmm0, [r8 + rax * 4]
+    vmovdqu32 zmm1, [r9 + rax * 4]
+    vmovdqu32 [rdi], zmm0
+    vmovdqu32 [rbp], zmm1
+    add rdi, 64
+    add rbp, 64
+    add eax, 16
+    cmp eax, r14d
+    jb .first
+    mov edx, r14d
+    sub edx, eax
+    movsxd rdx, edx
+    lea rdi, [rdi + rdx * 4]
+    lea rbp, [rbp + rdx * 4]
+    mov eax, r13d
+.second:
+    vmovdqu32 zmm0, [r8 + rax * 4]
+    vmovdqu32 zmm1, [r9 + rax * 4]
+    vmovdqu32 [rdi], zmm0
+    vmovdqu32 [rbp], zmm1
+    add rdi, 64
+    add rbp, 64
+    add eax, 16
+    cmp eax, ecx
+    jbe .second
+    mov edx, r14d
+    sub edx, r13d
+    inc edx
+    mov ecx, [T + TC.save]
+    vmovss xmm0, [T + TC.save + 4]
+    call add_path
+    jmp .contour
+.done:
+    ret
+
+covered:
+    xor edx, edx
+    test rsi, rsi
+    jz .done
+    mov ecx, [T + TC.save + 24]
+    sub ecx, [rsi]
+    cmp ecx, [rsi + 4]
+    jae .done
+    mov edi, [rsi + 4]
+    lea rdi, [rsi + rdi * 4 + 12]
+    mov r8d, [rsi + rcx * 4 + 12]
+    mov ecx, [rsi + rcx * 4 + 8]
+.pair:
+    cmp ecx, r8d
+    jae .done
+    mov r9d, [rdi + rcx * 4]
+    mov r10d, [rdi + rcx * 4 + 4]
+    add ecx, 2
+    cmp r9d, eax
+    cmovl r9d, eax
+    cmp r10d, r11d
+    cmovg r10d, r11d
+    sub r10d, r9d
+    jle .pair
+    add edx, r10d
+    jmp .pair
+.done:
+    ret
+
+put_solid:
+    mov r11d, eax
+    mov eax, r8d
+    mov ecx, r11d
+    sub ecx, eax
+    cmp ecx, [solid_least]
+    jge .keep
+    ret
+.keep:
+    push rdi
+    push r8
+    push r9
+    push r10
+    mov ecx, [T + TC.nsolid]
+    cmp ecx, SLOTS - 65536
+    ja too_complex
+    lea rsi, [T + SO_A]
+    mov [rsi + rcx * 4], eax
+    lea rsi, [T + SO_B]
+    mov [rsi + rcx * 4], r11d
+    lea rsi, [T + SO_IA]
+    mov [rsi + rcx * 4], r9d
+    lea rsi, [T + SO_IB]
+    mov [rsi + rcx * 4], edx
+    lea rsi, [T + SO_J]
+    mov [rsi + rcx * 4], ebp
+    mov rsi, [T + TC.save + 40]
+    call covered
+    mov ecx, r11d
+    sub ecx, eax
+    lea edi, [rdx * 2]
+    cmp edi, ecx
+    mov edi, 1
+    jl .kind
+    mov rsi, [T + TC.save + 48]
+    call covered
+    mov ecx, r11d
+    sub ecx, eax
+    lea edi, [rdx * 2]
+    xor r8d, r8d
+    cmp edi, ecx
+    setl r8b
+    lea edi, [r8 * 2]
+.kind:
+    cmp dword [T + TC.layer], 0
+    jne .store
+    mov edi, 2
+.store:
+    mov ecx, [T + TC.nsolid]
+    lea rsi, [T + SO_KIND]
+    mov [rsi + rcx * 4], edi
+    inc ecx
+    mov [T + TC.nsolid], ecx
+    pop r10
+    pop r9
+    pop r8
+    pop rdi
+    ret
+
+put_sparse:
+    cmp dword [T + TC.save + 28], 0
+    jne .done
+    mov ecx, [T + TC.nsparse]
+    lea rsi, [T + SP_A]
+    mov [rsi + rcx * 4], eax
+    lea rsi, [T + SP_B]
+    mov [rsi + rcx * 4], r11d
+    lea rsi, [T + SP_IA]
+    mov [rsi + rcx * 4], r10d
+    lea rsi, [T + SP_IB]
+    mov [rsi + rcx * 4], edx
+    lea rsi, [T + SP_J]
+    mov [rsi + rcx * 4], ebp
+    lea rsi, [T + SP_KIND]
+    mov dword [rsi + rcx * 4], 0
+    inc ecx
+    mov [T + TC.nsparse], ecx
+.done:
+    ret
+
+fill:
+    cmp dword [rsi + SET.nc], 0
+    jne .some
+    ret
+.some:
+    mov [T + TC.src], rsi
+    mov eax, [T + TC.layer]
+    and eax, 1
+    call hatch
+    mov dword [T + TC.nsolid], 0
+    mov dword [T + TC.nsparse], 0
+    mov eax, [T + TC.layer]
+    mov rsi, [layers]
+    mov ecx, [T + TC.dir]
+    imul edx, eax, LAYER_BYTES
+    lea rsi, [rsi + rdx]
+    lea rsi, [rsi + rcx * 8 + LAYER.h0]
+    lea rdi, [T + SCRATCH]
+    xor r8d, r8d
+    xor r9d, r9d
+    mov qword [T + TC.save + 40], 0
+    mov qword [T + TC.save + 48], 0
+    mov ecx, 1
+.above:
+    lea edx, [rax + rcx]
+    cmp edx, [nlayers]
+    jae .above_out
+    imul edx, ecx, LAYER_BYTES
+    mov r10, [rsi + rdx]
+    cmp ecx, 1
+    jne .above_far
+    mov [T + TC.save + 40], r10
+.above_far:
+    cmp ecx, [opt_top]
+    ja .above_done
+    mov [rdi + r8 * 8], r10
+    inc r8d
+    inc ecx
+    jmp .above
+.above_out:
+    cmp ecx, [opt_top]
+    ja .above_done
+    inc r9d
+.above_done:
+    mov ecx, 1
+.below:
+    mov edx, eax
+    sub edx, ecx
+    js .below_out
+    imul edx, ecx, LAYER_BYTES
+    neg rdx
+    mov r10, [rsi + rdx]
+    cmp ecx, 1
+    jne .below_far
+    mov [T + TC.save + 48], r10
+.below_far:
+    cmp ecx, [opt_bottom]
+    ja .below_done
+    mov [rdi + r8 * 8], r10
+    inc r8d
+    inc ecx
+    jmp .below
+.below_out:
+    cmp ecx, [opt_bottom]
+    ja .below_done
+    inc r9d
+.below_done:
+    mov [T + TC.save + 56], r8d
+    mov [T + TC.save + 60], r9d
+    xor ebp, ebp
+.line:
+    cmp ebp, [T + TC.nlines]
+    jae .lines_done
+    mov eax, [T + TC.nsolid]
+    lea rsi, [T + LINE_SOLID]
+    mov [rsi + rbp * 4], eax
+    mov eax, [T + TC.nsparse]
+    lea rsi, [T + LINE_SPARSE]
+    mov [rsi + rbp * 4], eax
+    mov eax, [T + TC.jbase]
+    add eax, ebp
+    mov [T + TC.save + 24], eax
+    xor edx, edx
+    div dword [sparse_step]
+    mov [T + TC.save + 28], edx
+    lea rsi, [T + LINE_FIRST]
+    mov r12d, [rsi + rbp * 4]
+    mov r13d, [rsi + rbp * 4 + 4]
+    sub r13d, r12d
+    shr r13d, 1
+    jz .line_next
+    lea rsi, [T + CROSS_SORT]
+    lea r12, [rsi + r12 * 8]
+
+    lea r8, [T + IV_A]
+    lea r9, [T + IV_B]
+    lea r10, [T + IW_A]
+    lea r11, [T + IW_B]
+    xor ecx, ecx
+    xor ebx, ebx
+    cmp dword [T + TC.save + 60], 0
+    jne .inner_done
+    mov ebx, r13d
+.load:
+    mov rax, rcx
+    shl rax, 4
+    mov edx, [r12 + rax + 4]
+    mov [r8 + rcx * 4], edx
+    mov edx, [r12 + rax + 12]
+    mov [r9 + rcx * 4], edx
+    inc ecx
+    cmp ecx, ebx
+    jb .load
+    mov dword [T + TC.save + 64], 0
+.neighbour:
+    mov ecx, [T + TC.save + 64]
+    cmp ecx, [T + TC.save + 56]
+    jae .inner_done
+    inc dword [T + TC.save + 64]
+    mov rsi, [T + SCRATCH + rcx * 8]
+    mov ecx, [T + TC.save + 24]
+    sub ecx, [rsi]
+    cmp ecx, [rsi + 4]
+    jae .empty
+    mov edi, [rsi + 4]
+    lea rdi, [rsi + rdi * 4 + 12]
+    mov eax, [rsi + rcx * 4 + 12]
+    mov [T + TC.save + 68], eax
+    mov r14d, [rsi + rcx * 4 + 8]
+    xor ecx, ecx
+    xor esi, esi
+.cross:
+    cmp ecx, ebx
+    jae .crossed
+    cmp r14d, [T + TC.save + 68]
+    jae .crossed
+    mov eax, [r8 + rcx * 4]
+    mov edx, [rdi + r14 * 4]
+    cmp eax, edx
+    cmovl eax, edx
+    mov [r10 + rsi * 4], eax
+    mov edx, [r9 + rcx * 4]
+    cmp edx, [rdi + r14 * 4 + 4]
+    jl .own_ends
+    mov edx, [rdi + r14 * 4 + 4]
+    add r14d, 2
+    jmp .ends
+.own_ends:
+    inc ecx
+.ends:
+    mov [r11 + rsi * 4], edx
+    cmp edx, eax
+    setg al
+    movzx eax, al
+    add esi, eax
+    jmp .cross
+.crossed:
+    mov ebx, esi
+    xchg r8, r10
+    xchg r9, r11
+    test ebx, ebx
+    jnz .neighbour
+.empty:
+    xor ebx, ebx
+.inner_done:
+    mov [T + TC.save + 72], r8
+    mov [T + TC.save + 80], r9
+    mov [T + TC.save + 88], ebx
+    xor r14d, r14d
+.interval:
+    mov r8d, [r12 + 4]
+    mov r9d, [r12]
+    mov eax, [r12 + 12]
+    mov [T + TC.save + 92], eax
+    mov eax, [r12 + 8]
+    mov [T + TC.save + 96], eax
+    mov [T + TC.save + 100], r8d
+    add r12, 16
+.sub:
+    mov rdi, [T + TC.save + 72]
+    mov rsi, [T + TC.save + 80]
+    cmp r14d, [T + TC.save + 88]
+    jae .interval_end
+    mov eax, [rdi + r14 * 4]
+    cmp eax, [T + TC.save + 92]
+    jge .interval_end
+    mov r11d, [rsi + r14 * 4]
+    inc r14d
+.merge:
+    cmp r14d, [T + TC.save + 88]
+    jae .last_inner
+    mov ecx, [rdi + r14 * 4]
+    cmp ecx, [T + TC.save + 92]
+    jge .last_inner
+    sub ecx, r11d
+    cmp ecx, [shell_least]
+    jge .not_last
+    mov r11d, [rsi + r14 * 4]
+    inc r14d
+    jmp .merge
+.last_inner:
+    mov ecx, [T + TC.save + 92]
+    sub ecx, r11d
+    cmp ecx, [shell_least]
+    jge .not_last
+    mov r11d, [T + TC.save + 92]
+    mov edx, [T + TC.save + 96]
+    jmp .left
+.not_last:
+    sub r11d, [shell_anchor]
+    mov edx, -1
+.left:
+    mov r10d, -1
+    cmp r8d, [T + TC.save + 100]
+    jne .anchor_left
+    mov ecx, eax
+    sub ecx, r8d
+    cmp ecx, [shell_least]
+    jge .anchor_left
+    mov eax, r8d
+    mov r10d, r9d
+    jmp .sized
+.anchor_left:
+    add eax, [shell_anchor]
+.sized:
+    mov ecx, r11d
+    sub ecx, eax
+    cmp ecx, [sparse_least]
+    jl .sub
+    push r11
+    push rdx
+    call put_sparse
+    cmp eax, r8d
+    jle .no_solid
+    mov edx, -1
+    call put_solid
+.no_solid:
+    pop r9
+    pop r8
+    jmp .sub
+.interval_end:
+    mov eax, [T + TC.save + 92]
+    cmp eax, r8d
+    jle .interval_next
+    mov edx, [T + TC.save + 96]
+    call put_solid
+.interval_next:
+    dec r13d
+    jnz .interval
+.line_next:
+    inc ebp
+    jmp .line
+.lines_done:
+    mov eax, [T + TC.nsolid]
+    lea rsi, [T + LINE_SOLID]
+    mov [rsi + rbp * 4], eax
+    mov eax, [T + TC.nsparse]
+    lea rsi, [T + LINE_SPARSE]
+    mov [rsi + rbp * 4], eax
+    call link_solid
+    jmp link_sparse
+
+put_point:
+    mov eax, [T + TC.jbase]
+    add eax, ecx
+    imul eax, [line_step]
+    cmp dword [T + TC.dir], 0
+    jne .turned
+    lea ecx, [rdx + rax - BIAS]
+    sub edx, eax
+    lea eax, [rdx + BIAS]
+    jmp .store
+.turned:
+    lea ecx, [rax + rdx - BIAS]
+    sub eax, edx
+    add eax, BIAS
+.store:
+    sar eax, 1
+    sar ecx, 1
+    mov edx, [T + TC.save + 4]
+    lea rsi, [T + PV_X]
+    mov [rsi + rdx * 4], eax
+    lea rsi, [T + PV_Y]
+    mov [rsi + rdx * 4], ecx
+    inc edx
+    mov [T + TC.save + 4], edx
+    ret
+
+%macro LINKER 5
+%1:
+    xor ebx, ebx
+.start:
+    cmp ebx, [T + TC.%3]
+    jae .done
+    lea rsi, [T + %2_KIND]
+    cmp dword [rsi + rbx * 4], 0
+    jl .start_next
+    mov eax, [T + TC.npoint]
+    mov [T + TC.save + 4], eax
+    vpxor xmm0, xmm0, xmm0
+    vmovdqu [T + TC.save + 8], xmm0
+    mov ebp, ebx
+    xor r14d, r14d
+.walk:
+    lea rsi, [T + %2_KIND]
+    mov ecx, [rsi + rbp * 4]
+    mov dword [rsi + rbp * 4], -1
+    lea rsi, [T + %2_A]
+    lea rdi, [T + %2_B]
+    mov r12d, [rsi + rbp * 4]
+    mov r13d, [rdi + rbp * 4]
+    mov eax, r13d
+    sub eax, r12d
+    add [T + TC.save + 8 + rcx * 4], eax
+    test r14d, r14d
+    jz .forward
+    xchg r12d, r13d
+.forward:
+    lea rsi, [T + %2_J]
+    mov ecx, [rsi + rbp * 4]
+    push rcx
+    mov edx, r12d
+    call put_point
+    mov ecx, [rsp]
+    mov edx, r13d
+    call put_point
+    pop rcx
+    add ecx, [%5]
+    cmp ecx, [T + TC.nlines]
+    jae .finish
+    lea rsi, [T + %4]
+    mov edx, [rsi + rcx * 4]
+    mov r8d, [rsi + rcx * 4 + 4]
+    lea rsi, [T + %2_A]
+    lea rdi, [T + %2_B]
+    xor r14d, 1
+    cmovz rdi, rsi
+    lea rsi, [T + %2_KIND]
+    mov r9d, 0x7FFFFFFF
+    mov r10d, -1
+.candidate:
+    cmp edx, r8d
+    jae .picked
+    cmp dword [rsi + rdx * 4], 0
+    jl .candidate_next
+    mov eax, [rdi + rdx * 4]
+    sub eax, r13d
+    mov ecx, eax
+    neg ecx
+    cmovs ecx, eax
+    cmp ecx, r9d
+    cmovl r9d, ecx
+    cmovl r10d, edx
+.candidate_next:
+    inc edx
+    jmp .candidate
+.picked:
+    test r10d, r10d
+    js .finish
+%ifidn %2, SO
+    cmp r9d, [solid_reach]
+    jg .finish
+%else
+    cmp r9d, [sparse_reach]
+    jg .finish
+    lea rsi, [T + SP_IB]
+    lea rdi, [T + SP_IA]
+    test r14d, r14d
+    cmovz rsi, rdi
+    mov eax, [rsi + rbp * 4]
+    mov ecx, [rsi + r10 * 4]
+    call follow_edge
+    test eax, eax
+    jz .finish
+%endif
+    mov ebp, r10d
+    jmp .walk
+.finish:
+    mov esi, [T + TC.npoint]
+    mov edx, [T + TC.save + 4]
+    sub edx, esi
+%ifidn %2, SO
+    mov eax, [T + TC.save + 8]
+    mov ecx, ROLE_SOLID
+    mov edi, ROLE_TOP
+    cmp eax, [T + TC.save + 12]
+    cmovl ecx, edi
+    cmovl eax, [T + TC.save + 12]
+    mov edi, ROLE_BOTTOM
+    cmp eax, [T + TC.save + 16]
+    cmovl ecx, edi
+%else
+    mov ecx, ROLE_SPARSE
+%endif
+    lea rax, [role_width]
+    vcvtsd2ss xmm0, xmm0, [rax + rcx * 8]
+    call add_path
+.start_next:
+    inc ebx
+    jmp .start
+.done:
+    ret
+%endmacro
+
+LINKER link_solid, SO, nsolid, LINE_SOLID, int_one
+LINKER link_sparse, SP, nsparse, LINE_SPARSE, sparse_step
+
+follow_edge:
+    cmp eax, ecx
+    jne .apart
+    test eax, eax
+    js .fail
+    mov eax, 1
+    ret
+.apart:
+    test eax, eax
+    js .fail
+    test ecx, ecx
+    js .fail
+    push rbx
+    push rbp
+    push r12
+    push r13
+    push r14
+    push r10
+    mov r12d, eax
+    mov r13d, ecx
+    lea rsi, [T + SP_J]
+    mov eax, [rsi + rbp * 4]
+    add eax, [T + TC.jbase]
+    imul eax, [line_step]
+    vcvtsi2sd xmm6, xmm31, eax
+    mov eax, [sparse_step]
+    imul eax, [line_step]
+    vcvtsi2sd xmm7, xmm31, eax
+    vaddsd xmm7, xmm7, xmm6
+    vsubsd xmm6, xmm6, [band_slack]
+    vaddsd xmm7, xmm7, [band_slack]
+    vmovsd [T + TC.band_lo], xmm6
+    vmovsd [T + TC.band_hi], xmm7
+    mov rsi, [T + TC.src]
+    mov r8, [rsi + SET.x]
+    mov r9, [rsi + SET.y]
+    mov r10, [rsi + SET.cs]
+    mov r11, [rsi + SET.cn]
+    xor ebx, ebx
+    mov ebp, [rsi + SET.nc]
+.search:
+    lea edx, [rbp - 1]
+    cmp ebx, edx
+    jae .owner
+    lea edx, [rbx + rbp]
+    shr edx, 1
+    cmp [r10 + rdx * 4], r12d
+    cmova ebp, edx
+    cmovbe ebx, edx
+    jmp .search
+.owner:
+    mov r14d, [r10 + rbx * 4]
+    mov r11d, [r11 + rbx * 4]
+    add r11d, r14d
+    cmp r13d, r14d
+    jb .fail_pop
+    cmp r13d, r11d
+    jae .fail_pop
+
+    mov edx, [T + TC.save + 4]
+    lea rsi, [T + PV_X]
+    lea rdi, [T + PV_Y]
+    dec edx
+    LOADPT xmm5, rsi, rdi, rdx
+    vmovapd xmm0, xmm5
+    vxorpd xmm3, xmm3, xmm3
+    vxorpd xmm9, xmm9, xmm9
+    mov eax, r12d
+    xor ecx, ecx
+.ahead:
+    inc eax
+    cmp eax, r11d
+    cmove eax, r14d
+    LOADPT xmm1, r8, r9, rax
+    vsubpd xmm2, xmm1, xmm0
+    call .slope
+    vaddsd xmm3, xmm3, xmm2
+    vmovapd xmm0, xmm1
+    inc ecx
+    vucomisd xmm3, [follow_limit]
+    ja .ahead_far
+    cmp eax, r13d
+    jne .ahead
+    jmp .ahead_done
+.ahead_far:
+    vmovsd xmm3, [plus_inf_d]
+.ahead_done:
+    mov ebx, ecx
+    vmovapd xmm0, xmm5
+    vxorpd xmm4, xmm4, xmm4
+    vxorpd xmm9, xmm9, xmm9
+    mov eax, r12d
+    xor ecx, ecx
+    lea ebp, [r13 + 1]
+    cmp ebp, r11d
+    cmove ebp, r14d
+.back:
+    LOADPT xmm1, r8, r9, rax
+    vsubpd xmm2, xmm1, xmm0
+    call .slope
+    vaddsd xmm4, xmm4, xmm2
+    vmovapd xmm0, xmm1
+    inc ecx
+    vucomisd xmm4, [follow_limit]
+    ja .back_far
+    cmp eax, ebp
+    je .back_done
+    cmp eax, r14d
+    cmove eax, r11d
+    dec eax
+    jmp .back
+.back_far:
+    vmovsd xmm4, [plus_inf_d]
+.back_done:
+    vminsd xmm2, xmm3, xmm4
+    vucomisd xmm2, [follow_limit]
+    ja .fail_pop
+    mov edx, [T + TC.save + 4]
+    vucomisd xmm3, xmm4
+    ja .emit_back
+    mov eax, r12d
+.emit_ahead:
+    inc eax
+    cmp eax, r11d
+    cmove eax, r14d
+    mov ecx, [r8 + rax * 4]
+    mov [rsi + rdx * 4], ecx
+    mov ecx, [r9 + rax * 4]
+    mov [rdi + rdx * 4], ecx
+    inc edx
+    cmp eax, r13d
+    jne .emit_ahead
+    jmp .emitted
+.emit_back:
+    mov eax, r12d
+.emit_back_next:
+    mov ecx, [r8 + rax * 4]
+    mov [rsi + rdx * 4], ecx
+    mov ecx, [r9 + rax * 4]
+    mov [rdi + rdx * 4], ecx
+    inc edx
+    cmp eax, ebp
+    je .emitted
+    cmp eax, r14d
+    cmove eax, r11d
+    dec eax
+    jmp .emit_back_next
+.emitted:
+    mov [T + TC.save + 4], edx
+    mov eax, 1
+    jmp .out
+.fail_pop:
+    xor eax, eax
+.out:
+    pop r10
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+    ret
+.fail:
+    xor eax, eax
+    ret
+.slope:
+    vshufpd xmm6, xmm1, xmm1, 1
+    vaddsd xmm7, xmm6, xmm1
+    cmp dword [T + TC.dir], 0
+    jne .band
+    vsubsd xmm7, xmm6, xmm1
+    vaddsd xmm7, xmm7, [bias_d]
+.band:
+    vucomisd xmm7, [T + TC.band_lo]
+    jb .stray
+    vucomisd xmm7, [T + TC.band_hi]
+    ja .stray
+    vshufpd xmm6, xmm2, xmm2, 1
+    vaddsd xmm7, xmm2, xmm6
+    vsubsd xmm8, xmm6, xmm2
+    vandpd xmm7, xmm7, [abs_mask]
+    vandpd xmm8, xmm8, [abs_mask]
+    cmp dword [T + TC.dir], 0
+    je .sloped
+    vmovapd xmm6, xmm7
+    vmovapd xmm7, xmm8
+    vmovapd xmm8, xmm6
+.sloped:
+    vmulpd xmm2, xmm2, xmm2
+    vhaddpd xmm2, xmm2, xmm2
+    vsqrtsd xmm2, xmm2, xmm2
+    vmulsd xmm7, xmm7, [flat_ratio]
+    vucomisd xmm8, xmm7
+    jae .steep
+    vaddsd xmm9, xmm9, xmm2
+    vucomisd xmm9, [flat_limit]
+    jbe .steep
+    vaddsd xmm2, xmm2, [follow_limit]
+.steep:
+    ret
+.stray:
+    vmovsd xmm2, [plus_inf_d]
+    ret

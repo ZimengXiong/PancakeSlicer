@@ -1,0 +1,308 @@
+section .rodata align=64
+
+iota: dd 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15
+bbox_ref: dd 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 0, 0, 0, 0, 0, 0
+bbox_a: dd 0, 1, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+bbox_b1: dd 4, 5, 3, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+bbox_c1: dd 8, 6, 7, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+bbox_b2: dd 5, 3, 4, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+bbox_c2: dd 7, 8, 6, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+pick_z: dd 2, 5, 8, 8, 2, 5, 8, 8, 2, 5, 8, 8, 2, 5, 8, 8
+backwards: dd 7, 6, 5, 4, 3, 2, 1, 0
+
+%macro CUT 4
+    db %1 * 3, %1 * 3 + 1, %1 * 3, %1 * 3 + 1, %2 * 3, %2 * 3 + 1, %1 * 3, %1 * 3 + 1
+    db %3 * 3, %3 * 3 + 1, %2 * 3, %2 * 3 + 1, %3 * 3, %3 * 3 + 1, %3 * 3, %3 * 3 + 1
+    times 4 db %1 * 3 + 2
+    times 2 db %2 * 3 + 2
+    times 2 db %1 * 3 + 2
+    times 2 db %3 * 3 + 2
+    times 2 db %2 * 3 + 2
+    times 4 db %3 * 3 + 2
+    dd %4
+    times 28 db 0
+%endmacro
+align 64
+cut_table:
+    CUT 0, 1, 2, 0
+    CUT 1, 0, 2, 1
+    CUT 0, 2, 1, 1
+    CUT 0, 1, 2, 0
+    CUT 0, 1, 2, 0
+    CUT 1, 2, 0, 0
+    CUT 2, 0, 1, 0
+    CUT 2, 1, 0, 1
+cut_order:
+    dd 0, 1, 2, 3
+    dd 0, 1, 4, 5
+    dd 2, 3, 0, 1
+    dd 4, 5, 0, 1
+
+align 64
+reciprocals:
+    dq 45035997, 450359963, 4503599628, 45035996274
+    dq 450359962738, 4503599627371, 45035996273705, 450359962737050
+line_order:
+    db 1, 2, 3, 4, 16, 24, 32, 5, 40, 48, 56, 3, 6
+    db 80, 88, 96, 5, 104, 112, 120, 3, 7
+    db 0, 0, 5, 0, 0, 0, 0, 0, 9
+    times 64 - ($ - line_order) db 0
+travel_order:
+    db 1, 0, 3, 4, 16, 24, 32, 5, 40, 48, 56, 3, 6
+    db 80, 88, 96, 5, 104, 112, 120
+    times 64 - ($ - travel_order) db 0
+e_order:
+    times 22 db 0
+    db 8, 16, 0, 24, 32, 40, 48, 56
+    times 64 - ($ - e_order) db 0
+leading: dd 100000, 10000, 100000, 10000, 1000000, 0, 0, 0
+ascii_x: db "0G1 X.YE", "0", 10, 0, 0, 0, 0, 0, 0
+abs_mask: dq 0x7FFFFFFFFFFFFFFF, 0x7FFFFFFFFFFFFFFF
+sign_both: dq 0x8000000000000000, 0x8000000000000000
+abs_mask_s: dd 0x7FFFFFFF, 0x7FFFFFFF, 0x7FFFFFFF, 0x7FFFFFFF
+two_lo: dq 2.0, 0.0
+half: dq 0.5, 0.5
+units: dq 100000.0, 100000.0
+minus_half: dq -0.5
+minus_one: dq -1.0
+zero: dq 0.0
+one: dq 1.0
+two: dq 2.0
+ten_d: dq 10.0
+sixty: dq 60.0
+hundred: dq 100.0
+thousand: dq 1000.0
+root2: dq 1.4142135623730951
+tolerance: dq 0.000001
+tiny: dq 0.000000000001
+per_unit: dq 0.00001
+per_hundred: dq 0.01
+plus_inf_d: dq __?Infinity?__
+round_loss: dq 0.21460183660255172
+per_filament: dq 41.57517012216413
+width_outer: dq 0.42
+width_inner: dq 0.45
+wall_overlap: dq 0.25
+gap_limit2: dq 40000000000.0
+gap_share2: dq 0.25
+bevel_cos: dq -0.02
+spike_cos: dq -0.5
+base_eps: dq 800.0
+base_eps2: dq 640000.0
+base_area: dq 400000000.0
+base_grow: dq 4900.0
+wall_eps: dq 300.0
+wall_eps2: dq 90000.0
+wall_area: dq 10000000.0
+core_eps: dq 50.0
+core_eps2: dq 2500.0
+core_area: dq 10000.0
+tie_reach: dq 1000.0
+tie_near: dq 2000.0
+margin_wall: dq 13000.0
+margin_fill: dq 20000.0
+thin_least: dq 15000.0
+gap_least: dq 15000.0
+gap_width: dq 0.2
+thin_width: dq 0.3
+medial_step: dq 30000.0
+medial_space: dq 15000.0
+turn_limit: dq 1.3
+corner_inset: dq 200.0
+band_slack: dq 300.0
+bias_d: dq 40000000.0
+flat_ratio: dq 0.36
+flat_limit: dq 120000.0
+drop_margin: dq 2500.0
+short_limit2: dq 400.0
+medial_tiny2: dq 40000.0
+medial_jump2: dq 6400000000.0
+medial_near: dq 0.6
+medial_reach: dq 20000.0
+medial_join2: dq 6400000000.0
+medial_flat2: dq 10000.0
+medial_least: dq 25000.0
+dot_area: dq 200000000.0
+dot_size: dq 100000.0
+dot_width: dq 30000.0
+dot_length: dq 20000.0
+follow_limit: dq 1200000.0
+layer_seconds: dq 6.0
+slowest: dq 15.0
+first_speed: dq 50.0
+role_speed: dq 120.0, 200.0, 100.0, 100.0, 200.0, 100.0, 200.0
+ten_q: dq 10
+ascii_zero: dq '0'
+retract_least2: dq 2250000
+plus_inf: dd __?Infinity?__
+minus_inf: dd -__?Infinity?__
+far_away: dd 1.0e30
+inner_first: dd 120000.0
+thousand_s: dd 1000.0
+width_step: dd 0.015
+one_s: dd 1.0
+half_s: dd 0.5
+minus_half_s: dd -0.5
+int_max: dd 0x7FFFFFFF
+int_min: dd 0x80000000
+int_one: dd 1
+int_three: dd 3
+int_seven: dd 7
+int_sixteen: dd 16
+int_bias: dd BIAS
+jitter_table: dd 29, 26, 7, 3, 25, 18, 127, 63
+jitter_mul: dd 0x9E3779B1
+leading_line: dd 0x00406030
+shell_least: dd 70711
+shell_anchor: dd 113137
+sparse_least: dd 212132
+solid_least: dd 14142
+solid_reach: dd 141421
+sparse_reach: dd 1414214
+
+%macro STRING 2+
+%1: db %2
+%1_len equ $ - %1
+%endmacro
+%macro ROLE 1
+%%start: db ";TYPE:", %1, 10
+%%len equ $ - %%start
+    times 31 - %%len db 0
+    db %%len
+%endmacro
+role_text:
+    ROLE "Outer wall"
+    ROLE "Inner wall"
+    ROLE "Gap infill"
+    ROLE "Bottom surface"
+    ROLE "Internal solid infill"
+    ROLE "Top surface"
+    ROLE "Sparse infill"
+
+STRING text_layer, ";LAYER_CHANGE", 10, ";Z:"
+STRING text_height, 10, ";HEIGHT:"
+STRING text_retract, "G1 E-0.8 F1800", 10
+STRING text_prime, "G1 E0.8 F1800", 10
+STRING text_lift, "G0 Z"
+STRING text_lift_speed, " F720", 10
+STRING text_travel_speed, " F21000", 10
+STRING text_fan, "M106 S255", 10
+STRING text_width, ";WIDTH:"
+STRING text_head, "; generated by panasm", 10, "; filament_diameter: 1.75", 10, "; total layer number: "
+STRING text_start, 10, "M107", 10, "M140 S60", 10, "M104 S220", 10, "G28", 10, "M190 S60", 10, "M109 S220", 10, "G21", 10, "G90", 10, "M83", 10, "G92 E0", 10
+STRING text_end, ";TYPE:Custom", 10, "G1 E-0.8 F1800", 10, "G91", 10, "G0 Z5 F720", 10, "G90", 10, "M104 S0", 10, "M140 S0", 10, "M107", 10, "M84", 10, 10, "; filament used [mm] = "
+STRING set_height, 10, "; layer_height = "
+STRING set_first, 10, "; initial_layer_print_height = "
+STRING set_walls, 10, "; wall_loops = "
+STRING set_top, 10, "; top_shell_layers = "
+STRING set_bottom, 10, "; bottom_shell_layers = "
+STRING set_infill, 10, "; sparse_infill_pattern = rectilinear", 10, "; sparse_infill_density = "
+STRING set_area, "%", 10, "; printable_area = "
+STRING set_rest, 10, "; printable_height = 400", 10, "; nozzle_diameter = 0.4", 10, "; filament_diameter = 1.75", 10, "; filament_type = PLA", 10, "; nozzle_temperature = 220", 10, "; use_relative_e_distances = 1", 10, "; retraction_length = 0.8", 10, "; gcode_flavor = marlin", 10
+
+%macro OPTION 4
+    dq %1, %2, %3, %4
+%endmacro
+name_height: db "--layer-height", 0
+name_walls: db "--walls", 0
+name_infill: db "--infill", 0
+name_top: db "--top", 0
+name_bottom: db "--bottom", 0
+name_scale: db "--scale", 0
+name_bed: db "--bed", 0
+name_threads: db "--threads", 0
+align 8
+option_table:
+    OPTION name_height, arg_height, 0.05, 0.32
+    OPTION name_walls, arg_walls, 1.0, 20.0
+    OPTION name_infill, arg_infill, 0.0, 100.0
+    OPTION name_top, arg_top, 0.0, 100.0
+    OPTION name_bottom, arg_bottom, 0.0, 100.0
+    OPTION name_scale, arg_scale, 0.001, 1000.0
+    OPTION name_bed, arg_bed, 10.0, 399.0
+    OPTION name_threads, arg_threads, 0.0, 64.0
+    dq 0
+
+section .data align=64
+next_tri: dd 0
+align 64
+count_chunk: dd 0
+align 64
+cut_chunk: dd 0
+align 64
+next_contour: dd 0
+align 64
+next_path: dd 0
+align 64
+bar_cnt: dd 0
+align 64
+bar_gen: dd 0
+align 64
+free_buffers: dq -1
+write_gen: dd 0
+write_lock: dd 0
+write_next: dd 0
+full_waiters: dd 0
+align 64
+arg_height: dq 0.2
+arg_walls: dq 2.0
+arg_infill: dq 15.0
+arg_top: dq 4.0
+arg_bottom: dq 4.0
+arg_scale: dq 1.0
+arg_bed: dq 350.0
+arg_threads: dq 0.0
+
+section .bss align=64
+nthreads:
+nthreads_q: resq 1
+ncpus: resd 1
+small_mesh: resd 1
+late_start: resd 1
+opt_walls: resd 1
+opt_top: resd 1
+opt_bottom: resd 1
+opt_threads: resd 1
+ntri: resd 1
+nlayers: resd 1
+flip: resd 1
+height_um: resd 1
+sparse_step: resd 1
+line_step: resd 1
+count_stride: resd 1
+chunk_size: resd 1
+nchunks: resd 1
+out_fd: resd 1
+stat_retries: resd 1
+stat_broken: resd 1
+in_path: resq 1
+out_path: resq 1
+tris: resq 1
+arena: resq 1
+counts: resq 1
+layers: resq 1
+layer_first: resq 1
+layer_bytes: resq 1
+layer_buffer: resq 1
+layer_filament: resq 1
+segments: resq 1
+out_buffers: resq 1
+shift_xy: resq 2
+units_per: resq 1
+levels_per: resq 1
+level_shift: resq 1
+space_outer: resq 1
+space_inner: resq 1
+space_fill: resq 1
+cap_loss: resq 1
+line_step_d: resq 1
+line_inverse: resq 1
+flow_per_width: resq 1
+step_first: resq 1
+step_second: resq 1
+step_fill: resq 1
+role_width: resq ROLES
+stat_buf: resb 144
+cpu_mask: resb 1024
+stat_text: resb 256
+marks: resq 16
