@@ -32,6 +32,11 @@ Lmedial_work:
     ldr d29, [x24, #tie_reach]
     fadd d0, d0, d29
     str d0, [x28, #TC.md_rmax]
+    ldr w12, [x28, #TC.med_role]
+    cmp w12, #2
+    b.ne Lmedial_tie
+    ldr d2, [x28, #TC.save + 128]
+Lmedial_tie:
     str d2, [x28, #TC.md_tie]
     str wzr, [x28, #TC.nblocks_core]
     str wzr, [x28, #TC.contour]
@@ -1663,6 +1668,8 @@ Lball_no:
     ret
 
 near_core:
+    ldr w12, [x28, #TC.setE + SET.nc]
+    cbz w12, Lball_no
     stp x19, x20, [sp, #-16]!
     stp x21, x22, [sp, #-16]!
     stp x23, x30, [sp, #-16]!
@@ -1694,6 +1701,15 @@ Lnear_core_ready:
     ldr d12, [x28, #TC.cy]
     fcvtns w1, d12
     ldr d12, [x24, #tie_near]
+    ldr w12, [x28, #TC.med_role]
+    cmp w12, #2
+    b.ne Lnear_core_reach
+    ldr d12, [x28, #TC.span]
+    ldr d29, [x24, #half]
+    fmul d12, d12, d29
+    ldr d29, [x28, #TC.save + 136]
+    fadd d12, d12, d29
+Lnear_core_reach:
     fcvtns w2, d12
     sub w20, w0, w2
     add w22, w0, w2
@@ -1707,8 +1723,7 @@ Lnear_core_ready:
     add w1, w23, #1
     dup v18.4s, w0
     dup v19.4s, w1
-    add x16, x24, #tie_near
-    ld1r {v28.2d}, [x16]
+    dup v28.2d, v12.d[0]
     fmul v28.2d, v28.2d, v28.2d
     add x16, x24, #one
     ld1r {v30.2d}, [x16]
@@ -2463,6 +2478,8 @@ Lflush_medial_last:
     ldr w12, [x28, #TC.med_role]
     cmp w12, #2
     b.ne Lflush_medial_thin
+    ldr d29, [x24, #corner_inset]
+    fsub d18, d18, d29
     ldr d29, [x24, #units]
     fcmp d18, d29
     b.lt Lflush_medial_drop

@@ -33,13 +33,13 @@
     vbroadcastsd ymm13, [T + TC.cy]
     vcvtsd2si eax, [T + TC.cx]
     vcvtsd2si ecx, [T + TC.cy]
-    vcvtsd2si edx, [tie_near]
+    vcvtsd2si edx, xmm6
     SEARCH_BOX
     vmovdqa [T + SCRATCH], ymm8
     vmovdqa [T + SCRATCH + 32], ymm9
     vmovdqa [T + SCRATCH + 64], ymm10
     vmovdqa [T + SCRATCH + 96], ymm11
-    vbroadcastsd ymm14, [tie_near]
+    vbroadcastsd ymm14, xmm6
     vmulpd ymm14, ymm14, ymm14
     vbroadcastsd ymm15, [one]
     vxorpd xmm7, xmm7, xmm7

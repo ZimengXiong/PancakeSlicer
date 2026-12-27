@@ -19,6 +19,10 @@ medial:
     vsubsd xmm1, xmm0, [tie_reach]
     vaddsd xmm0, xmm0, [tie_reach]
     vmovsd [T + TC.md_rmax], xmm0
+    cmp dword [T + TC.med_role], ROLE_GAP
+    jne .tie
+    vmovsd xmm1, [T + TC.save + 128]
+.tie:
     vmovsd [T + TC.md_tie], xmm1
     mov dword [T + TC.nblocks_core], 0
     mov dword [T + TC.contour], 0
@@ -837,6 +841,8 @@ ball:
 %endmacro
 %endif
 near_core:
+    cmp dword [T + TC.setE + SET.nc], 0
+    je .clear
     lea rbx, [T + RAW_BLOCKS]
     cmp dword [T + TC.nblocks_core], 0
     jne .ready
@@ -858,6 +864,13 @@ near_core:
     pop r13
     pop r12
 .ready:
+    vmovsd xmm6, [tie_near]
+    cmp dword [T + TC.med_role], ROLE_GAP
+    jne .reach
+    vmovsd xmm6, [T + TC.span]
+    vmulsd xmm6, xmm6, [half]
+    vaddsd xmm6, xmm6, [T + TC.save + 136]
+.reach:
     lea r8, [T + E_X]
     lea r9, [T + E_Y]
 %ifdef AVX2
@@ -867,7 +880,7 @@ near_core:
     vbroadcastsd zmm17, [T + TC.cy]
     vcvtsd2si eax, [T + TC.cx]
     vcvtsd2si ecx, [T + TC.cy]
-    vcvtsd2si edx, [tie_near]
+    vcvtsd2si edx, xmm6
     lea edi, [rax + rdx]
     sub eax, edx
     mov [T + SCRATCH + 160], eax
@@ -876,12 +889,13 @@ near_core:
     sub ecx, edx
     mov [T + SCRATCH + 168], ecx
     mov [T + SCRATCH + 172], edi
-    vbroadcastsd zmm18, [tie_near]
+    vbroadcastsd zmm18, xmm6
     vmulpd zmm18, zmm18, zmm18
     vbroadcastsd zmm19, [one]
     vpxorq zmm20, zmm20, zmm20
 %endif
     WALK_GROUPS CORE_GROUPS, core_groups, NEAR_BLOCK
+.clear:
     mov eax, 1
     ret
 .touching:
@@ -1333,6 +1347,7 @@ flush_medial:
     vaddsd xmm9, xmm9, xmm8
     cmp dword [T + TC.med_role], ROLE_GAP
     jne .thin
+    vsubsd xmm9, xmm9, [corner_inset]
     vucomisd xmm9, [units]
     jb .drop
 .thin:
