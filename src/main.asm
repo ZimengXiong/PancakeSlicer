@@ -876,7 +876,7 @@ map_input:
 .bad:
     FAIL "panasm: the input is not a binary STL"
 
-map_pages:
+try_pages:
     xor edi, edi
     mov edx, 3
     mov r10d, 0x4022
@@ -885,10 +885,14 @@ map_pages:
     mov eax, SYS_mmap
     syscall
     cmp rax, -4096
-    jae .fail
     ret
-.fail:
+
+map_pages:
+    call try_pages
+    jb .ok
     FAIL "panasm: out of memory"
+.ok:
+    ret
 
 map_small:
     push rsi
@@ -931,7 +935,14 @@ make_arena:
     imul rsi, rax
     add rsi, 1 << 21
     mov r12, rsi
+    call try_pages
+    jb .ready
+    mov dword [nthreads], 1
+    mov dword [ncpus], 1
+    mov rsi, THREAD_BYTES + (1 << 21)
+    mov r12, rsi
     call map_pages
+.ready:
     mov r13, rax
     lea r14, [r13 + (1 << 21) - 1]
     and r14, -(1 << 21)

@@ -398,6 +398,7 @@ warm_ready: dd 0
 top_raster: dd 0
 align 64
 free_chunks: times OUT_CHUNKS / 64 dq -1
+last_chunk: dd OUT_CHUNKS - 1
 align 64
 held_layers: dd 0
 layer_pool: dd 0

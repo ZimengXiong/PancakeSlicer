@@ -1363,7 +1363,7 @@ free_chunk:
     tzcnt rcx, rax
     shl edx, 6
     or ecx, edx
-    cmp ecx, OUT_CHUNKS - 1
+    cmp ecx, [last_chunk]
     je .last
 .take:
     lock btr [r8], ecx
@@ -1661,8 +1661,25 @@ map_buffers:
 .ready:
     mov [contour_lead], ecx
     mov rsi, OUT_BYTES * OUT_CHUNKS
-    call map_small
+    call try_pages
+    jb .mapped
+    lea rdi, [free_chunks]
+    mov ecx, OUT_CHUNKS / 64
+    xor eax, eax
+    rep stosq
+    mov dword [free_chunks], 15
+    mov dword [last_chunk], 3
+    mov esi, 4 * OUT_BYTES
+    call map_pages
+.mapped:
     mov [out_buffers], rax
+    cmp dword [ncpus], 1
+    je .done
+    mov rdi, rax
+    mov edx, MADV_NOHUGEPAGE
+    mov eax, SYS_madvise
+    syscall
+.done:
     ret
 
 write_header:
