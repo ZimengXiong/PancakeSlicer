@@ -227,6 +227,7 @@ mark_overhangs:
     lea eax, [rcx + r10]
     cmp eax, SLOTS - 32
     ja too_complex
+    mov [T + RAW_X + rsi * 4], eax
     vmulpd xmm4, xmm2, xmm9
     test ecx, 1
     jz .pairs
@@ -246,7 +247,6 @@ mark_overhangs:
     adc r13d, 0
     or r11d, edx
     mov [T + RAW_SRC + r10 * 4 + %1], edx
-    mov [T + RAW_X + r10 * 4 + %1], esi
 %endmacro
     WALL_SAMPLE 0
     inc r10d
@@ -294,19 +294,49 @@ mark_overhangs:
     pop rdi
     xor ecx, ecx
     mov edx, [T + RAW_SRC + r10 * 4 - 4]
+    mov [T + RAW_SRC - 4], edx
+    vpxor xmm0, xmm0, xmm0
 .pair:
-    mov eax, [T + RAW_SRC + rcx * 4]
+%ifdef AVX2
+    vmovdqu ymm1, [T + RAW_SRC + rcx * 4 - 4]
+    vmovdqu ymm2, [T + RAW_SRC + rcx * 4]
+    vpcmpeqd ymm3, ymm1, ymm2
+    vpcmpeqd ymm1, ymm1, ymm0
+    vpcmpeqd ymm2, ymm2, ymm0
+    vpor ymm1, ymm1, ymm2
+    vpor ymm1, ymm1, ymm3
+    vmovmskps eax, ymm1
+    xor eax, 255
+%else
+    vmovdqu32 zmm1, [T + RAW_SRC + rcx * 4 - 4]
+    vmovdqu32 zmm2, [T + RAW_SRC + rcx * 4]
+    vptestmd k1, zmm1, zmm1
+    vptestmd k2, zmm2, zmm2
+    vpcmpd k3{k1}, zmm1, zmm2, 4
+    kandw k2, k2, k3
+    kmovw eax, k2
+%endif
+    mov edx, r10d
+    sub edx, ecx
+    cmp edx, 16
+    jae .full
+    bzhi eax, eax, edx
+.full:
     test eax, eax
     jz .next_pair
-    test edx, edx
-    jz .next_pair
-    cmp eax, edx
-    je .next_pair
-    mov qword [r13 + rcx - 6], -1
-    mov dword [r13 + rcx + 2], -1
+.mark:
+    tzcnt edx, eax
+    add edx, ecx
+    mov qword [r13 + rdx - 6], -1
+    mov dword [r13 + rdx + 2], -1
+    blsr eax, eax
+    jnz .mark
 .next_pair:
-    mov edx, eax
-    inc ecx
+%ifdef AVX2
+    add ecx, 8
+%else
+    add ecx, 16
+%endif
     cmp ecx, r10d
     jb .pair
     mov rax, [r13 - 8]
@@ -317,29 +347,32 @@ mark_overhangs:
     mov ebp, [T + TC.npoint]
     mov r11d, ebp
     xor ecx, ecx
-    mov dword [T + RAW_X + r10 * 4], -1
     mov eax, [r8 + rsi * 4]
     mov [r8 + rbp * 4], eax
     mov eax, [r9 + rsi * 4]
     mov [r9 + rbp * 4], eax
 .group:
-    mov esi, [T + RAW_X + rcx * 4]
-    mov edx, ecx
-.count:
-    inc edx
-    cmp esi, [T + RAW_X + rdx * 4]
-    je .count
-    mov eax, ecx
-    push rax
+    inc esi
+    mov edx, [T + RAW_X + rsi * 4]
+    mov edi, ecx
 .part:
-    mov al, [r13 + rcx]
-    inc ecx
+    vmovdqu ymm0, [r13 + rcx]
+    vpmovmskb eax, ymm0
+    mov r12d, eax
+    add eax, eax
+    xor eax, r12d
+    and eax, -2
+    tzcnt eax, eax
+    add ecx, eax
     cmp ecx, edx
-    je .vertex
-    cmp al, [r13 + rcx]
-    je .part
+    jae .vertex
+    cmp eax, 32
+    jne .split
+    dec ecx
+    jmp .part
+.split:
     mov eax, edx
-    sub eax, [rsp]
+    sub eax, edi
     vcvtsi2sd xmm0, xmm0, eax
     vmovddup xmm0, xmm0
     LOADPT xmm1, r8, r9, rsi
@@ -349,13 +382,14 @@ mark_overhangs:
     vsubpd xmm3, xmm1, xmm2
     vdivpd xmm3, xmm3, xmm0
     mov eax, ecx
-    sub eax, [rsp]
+    sub eax, edi
     vcvtsi2sd xmm0, xmm0, eax
     vmovddup xmm0, xmm0
     vfmadd213pd xmm0, xmm3, xmm2
     vcvtpd2dq xmm0, xmm0
     jmp .store
 .vertex:
+    mov ecx, edx
     vmovd xmm0, [r8 + rsi * 4]
     vpinsrd xmm0, xmm0, [r9 + rsi * 4], 1
 .store:
@@ -372,7 +406,6 @@ mark_overhangs:
     vpextrd [r9 + rbp * 4], xmm0, 1
     cmp ecx, edx
     jb .part
-    pop rax
     cmp ecx, r10d
     jb .group
     inc ebp
@@ -380,6 +413,7 @@ mark_overhangs:
     sub ebp, r11d
     mov [T + PA_S + rbx * 4 - 4], r11d
     mov [T + PA_C + rbx * 4 - 4], ebp
+    xor r12d, r12d
     mov byte [T + PA_SPLIT + rbx - 1], 1
     jmp .path
 .done:
