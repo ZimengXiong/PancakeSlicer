@@ -359,6 +359,7 @@ plan_layers:
     mov rbp, r8
     lea rsi, [r12 + r13 + 4096]
     lea rsi, [rsi + rbp * 4]
+    add rsi, rbp
     call map_pages
     mov [counts], rax
     add rax, r12
@@ -373,6 +374,9 @@ plan_layers:
     mov [layer_buffer], rax
     add rax, rbp
     mov [layer_filament], rax
+    add rax, rbp
+    mov [plane_bias], rax
+    call plan_bias
     call plan_beads
     jmp plan_raster
 .large:
@@ -495,28 +499,68 @@ plan_beads:
     cmova edx, eax
 %endmacro
 
+plan_bias:
+    mov r8, rax
+    mov rdi, rax
+    mov ecx, [nlayers]
+    add ecx, 2
+    mov rax, [tolerance]
+    rep stosq
+    mov edx, [nlayers]
+    dec edx
+    jz .done
+    mov ecx, [ntri]
+    mov rsi, [tris]
+    vmovsd xmm6, [levels_per]
+    vmovsd xmm7, [level_shift]
+    vmovsd xmm8, [tiny]
+    vxorpd xmm8, xmm8, [sign_both]
+.next:
+    vmovss xmm0, [rsi + 8]
+    vmovss xmm1, [rsi + 20]
+    vmovss xmm2, [rsi + 32]
+    vminss xmm3, xmm0, xmm1
+    vmaxss xmm4, xmm0, xmm1
+    vminss xmm3, xmm3, xmm2
+    vmaxss xmm4, xmm4, xmm2
+    vucomiss xmm3, xmm4
+    je .advance
+    vcvtss2sd xmm3, xmm3, xmm3
+    vfmadd213sd xmm3, xmm6, xmm7
+    vcvtsd2si eax, xmm3
+    cmp eax, edx
+    jae .advance
+    vcvtsi2sd xmm4, xmm4, eax
+    test eax, eax
+    jnz .plane
+    vmovsd xmm4, [first_plane]
+.plane:
+    vsubsd xmm3, xmm3, xmm4
+    vandpd xmm3, xmm3, [abs_mask]
+    vucomisd xmm3, [tolerance]
+    ja .advance
+    vmovsd [r8 + rax * 8], xmm8
+.advance:
+    add rsi, 50
+    dec ecx
+    jnz .next
+.done:
+    ret
+
 phase_count:
-    mov eax, [nlayers]
-    dec eax
-    vcvtsi2sd xmm10, xmm10, eax
-    jnz .last
-    vmovsd xmm10, [first_plane]
-.last:
+    mov r10, [plane_bias]
 %ifdef AVX2
-    vbroadcastsd ymm10, xmm10
+    vpxor xmm10, xmm10, xmm10
     vbroadcastsd ymm15, [levels_per]
     vbroadcastsd ymm14, [level_shift]
     vbroadcastsd ymm13, [first_plane]
     vbroadcastsd ymm12, [one]
-    vbroadcastsd ymm11, [tolerance]
-    vbroadcastsd ymm9, [tiny]
 %else
-    vbroadcastsd zmm26, xmm10
+    vxorpd xmm26, xmm26, xmm26
     vbroadcastsd zmm31, [levels_per]
     vbroadcastsd zmm30, [level_shift]
     vbroadcastsd zmm29, [first_plane]
     vbroadcastsd zmm28, [one]
-    vbroadcastsd zmm27, [tolerance]
 %endif
 .claim:
     mov eax, 1
@@ -537,14 +581,16 @@ phase_count:
     vcvtps2pd ymm4, [rsi + 16]
     vfmadd213pd ymm3, ymm15, ymm14
     vfmadd213pd ymm4, ymm15, ymm14
-    vaddpd ymm5, ymm3, ymm11
-    vaddpd ymm7, ymm4, ymm11
-    vsubpd ymm3, ymm3, ymm9
-    vsubpd ymm4, ymm4, ymm9
-    vcmppd ymm6, ymm5, ymm10, GE
-    vcmppd ymm8, ymm7, ymm10, GE
-    vblendvpd ymm3, ymm3, ymm5, ymm6
-    vblendvpd ymm4, ymm4, ymm7, ymm8
+    vmaxpd ymm5, ymm3, ymm10
+    vmaxpd ymm7, ymm4, ymm10
+    vcvtpd2dq xmm5, ymm5
+    vcvtpd2dq xmm7, ymm7
+    vpcmpeqd ymm6, ymm6, ymm6
+    vpcmpeqd ymm8, ymm8, ymm8
+    vgatherdpd ymm9, [r10 + xmm5 * 8], ymm6
+    vgatherdpd ymm11, [r10 + xmm7 * 8], ymm8
+    vaddpd ymm3, ymm3, ymm9
+    vaddpd ymm4, ymm4, ymm11
     vroundpd ymm5, ymm3, 9
     vroundpd ymm7, ymm4, 9
     vaddpd ymm5, ymm5, ymm12
@@ -565,14 +611,16 @@ phase_count:
     vcvtps2pd zmm4, [rsi + 32]
     vfmadd213pd zmm3, zmm31, zmm30
     vfmadd213pd zmm4, zmm31, zmm30
-    vaddpd zmm5, zmm3, zmm27
-    vaddpd zmm6, zmm4, zmm27
-    vcmppd k1, zmm5, zmm26, LT
-    vcmppd k2, zmm6, zmm26, LT
-    vsubpd zmm5{k1}, zmm3, [tiny]{1to8}
-    vsubpd zmm6{k2}, zmm4, [tiny]{1to8}
-    vmovapd zmm3, zmm5
-    vmovapd zmm4, zmm6
+    vmaxpd zmm5, zmm3, zmm26
+    vmaxpd zmm6, zmm4, zmm26
+    vcvtpd2dq ymm5, zmm5
+    vcvtpd2dq ymm6, zmm6
+    kxnorw k1, k1, k1
+    kxnorw k2, k2, k2
+    vgatherdpd zmm7{k1}, [r10 + ymm5 * 8]
+    vgatherdpd zmm8{k2}, [r10 + ymm6 * 8]
+    vaddpd zmm3, zmm3, zmm7
+    vaddpd zmm4, zmm4, zmm8
     vrndscalepd zmm5, zmm3, 9
     vrndscalepd zmm6, zmm4, 9
     vaddpd zmm5, zmm5, zmm28
@@ -981,13 +1029,8 @@ cut_layer:
     mov rsi, [rsi + rax * 8]
     shl rsi, 2
     add rsi, [crossed]
-    vmovsd xmm15, [tolerance]
-    lea edx, [rax + 1]
-    cmp edx, [nlayers]
-    je .final
-    vmovsd xmm15, [tiny]
-    vxorpd xmm15, xmm15, [sign_both]
-.final:
+    mov rdx, [plane_bias]
+    vmovsd xmm15, [rdx + rax * 8]
     CUT_CONSTANTS
     lea rdi, [T + SEGS]
     mov r8, [tris]

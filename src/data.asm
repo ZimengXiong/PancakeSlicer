@@ -535,6 +535,7 @@ layer_first: resq 1
 layer_ended: resq 1
 layer_buffer: resq 1
 layer_filament: resq 1
+plane_bias: resq 1
 crossed: resq 1
 chunk_spans: resq 512
 keep: resq 1

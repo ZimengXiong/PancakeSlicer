@@ -391,6 +391,7 @@ Lplan_layers_private:
     str x0, [x25, #span_at]
     add x0, x0, #3712
     str x0, [x25, #slots]
+    invoke plan_bias
     invoke plan_beads
     b plan_raster
 Lplan_layers_large:
@@ -518,6 +519,54 @@ Lplan_beads_single:
     str d18, [x25, #step_fill]
     ret
 
+plan_bias:
+    ldr x8, [x25, #layer_shift]
+    ldr w2, [x25, #nlayers]
+    ldr d5, [x24, #tolerance]
+    add w1, w2, #1
+Lplan_bias_init:
+    str d5, [x8, x1, lsl #3]
+    subs w1, w1, #1
+    b.ge Lplan_bias_init
+    subs w2, w2, #1
+    b.eq Lplan_bias_done
+    ldr w1, [x25, #ntri]
+    ldr x4, [x25, #tris]
+    ldr d6, [x25, #levels_per]
+    ldr d7, [x25, #level_shift]
+    ldr d8, [x24, #tiny]
+    fneg d8, d8
+    ldr d9, [x25, #first_plane]
+Lplan_bias_next:
+    ldr s0, [x4, #8]
+    ldr s1, [x4, #20]
+    ldr s2, [x4, #32]
+    fmin s3, s0, s1
+    fmax s4, s0, s1
+    fmin s3, s3, s2
+    fmax s4, s4, s2
+    fcmp s3, s4
+    b.eq Lplan_bias_advance
+    fcvt d3, s3
+    fmadd d3, d3, d6, d7
+    fcvtns w0, d3
+    cmp w0, w2
+    b.hs Lplan_bias_advance
+    scvtf d4, w0
+    cmp w0, #0
+    fcsel d4, d9, d4, eq
+    fsub d3, d3, d4
+    fabs d3, d3
+    fcmp d3, d5
+    b.gt Lplan_bias_advance
+    str d8, [x8, x0, lsl #3]
+Lplan_bias_advance:
+    add x4, x4, #50
+    subs w1, w1, #1
+    b.ne Lplan_bias_next
+Lplan_bias_done:
+    ret
+
 phase_count:
     mov w15, #0
     add x16, x25, #levels_per
@@ -528,15 +577,7 @@ phase_count:
     ld1r {v26.2d}, [x16]
     add x16, x24, #one
     ld1r {v24.2d}, [x16]
-    add x16, x24, #tolerance
-    ld1r {v25.2d}, [x16]
-    add x16, x24, #tiny
-    ld1r {v23.2d}, [x16]
-    ldr w13, [x25, #nlayers]
-    subs w13, w13, #1
-    scvtf d27, w13
-    fcsel d27, d26, d27, eq
-    dup v27.2d, v27.d[0]
+    ldr x19, [x25, #layer_shift]
 Lphase_count_claim:
     mov w0, #1
     add x16, x25, #count_chunk
@@ -593,22 +634,31 @@ Lphase_count_tri2:
     fmla v16.2d, v0.2d, v30.2d
     fmla v17.2d, v2.2d, v30.2d
     fmla v18.2d, v4.2d, v30.2d
-    fadd v20.2d, v16.2d, v25.2d
-    fsub v16.2d, v16.2d, v23.2d
-    fcmge v21.2d, v20.2d, v27.2d
-    bit v16.16b, v20.16b, v21.16b
+    fcvtnu v20.2d, v16.2d
+    fmov x12, d20
+    umov x13, v20.d[1]
+    ldr d20, [x19, x12, lsl #3]
+    ldr d21, [x19, x13, lsl #3]
+    ins v20.d[1], v21.d[0]
+    fadd v16.2d, v16.2d, v20.2d
     frintm v0.2d, v16.2d
     fadd v0.2d, v0.2d, v24.2d
-    fadd v20.2d, v17.2d, v25.2d
-    fsub v17.2d, v17.2d, v23.2d
-    fcmge v21.2d, v20.2d, v27.2d
-    bit v17.16b, v20.16b, v21.16b
+    fcvtnu v20.2d, v17.2d
+    fmov x12, d20
+    umov x13, v20.d[1]
+    ldr d20, [x19, x12, lsl #3]
+    ldr d21, [x19, x13, lsl #3]
+    ins v20.d[1], v21.d[0]
+    fadd v17.2d, v17.2d, v20.2d
     frintm v2.2d, v17.2d
     fadd v2.2d, v2.2d, v24.2d
-    fadd v20.2d, v18.2d, v25.2d
-    fsub v18.2d, v18.2d, v23.2d
-    fcmge v21.2d, v20.2d, v27.2d
-    bit v18.16b, v20.16b, v21.16b
+    fcvtnu v20.2d, v18.2d
+    fmov x12, d20
+    umov x13, v20.d[1]
+    ldr d20, [x19, x12, lsl #3]
+    ldr d21, [x19, x13, lsl #3]
+    ins v20.d[1], v21.d[0]
+    fadd v18.2d, v18.2d, v20.2d
     frintm v4.2d, v18.2d
     fadd v4.2d, v4.2d, v24.2d
     fcmge v6.2d, v16.2d, v26.2d
@@ -710,16 +760,22 @@ Lphase_count_tri1:
     mov v17.16b, v28.16b
     fmla v16.2d, v0.2d, v30.2d
     fmla v17.2d, v2.2d, v30.2d
-    fadd v20.2d, v16.2d, v25.2d
-    fsub v16.2d, v16.2d, v23.2d
-    fcmge v21.2d, v20.2d, v27.2d
-    bit v16.16b, v20.16b, v21.16b
+    fcvtnu v20.2d, v16.2d
+    fmov x12, d20
+    umov x13, v20.d[1]
+    ldr d20, [x19, x12, lsl #3]
+    ldr d21, [x19, x13, lsl #3]
+    ins v20.d[1], v21.d[0]
+    fadd v16.2d, v16.2d, v20.2d
     frintm v0.2d, v16.2d
     fadd v0.2d, v0.2d, v24.2d
-    fadd v20.2d, v17.2d, v25.2d
-    fsub v17.2d, v17.2d, v23.2d
-    fcmge v21.2d, v20.2d, v27.2d
-    bit v17.16b, v20.16b, v21.16b
+    fcvtnu v20.2d, v17.2d
+    fmov x12, d20
+    umov x13, v20.d[1]
+    ldr d20, [x19, x12, lsl #3]
+    ldr d21, [x19, x13, lsl #3]
+    ins v20.d[1], v21.d[0]
+    fadd v17.2d, v17.2d, v20.2d
     frintm v2.2d, v17.2d
     fadd v2.2d, v2.2d, v24.2d
     fcmge v6.2d, v16.2d, v26.2d
