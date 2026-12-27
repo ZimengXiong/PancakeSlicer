@@ -520,6 +520,7 @@ func (s *Server) sendJob(w http.ResponseWriter, r *http.Request) {
 		Override      []string    `json:"override"`
 		FlashforgeIFS *bool       `json:"flashforge_ifs"`
 		IFSSlots      map[int]int `json:"ifs_slots"`
+		QidiSlots     map[int]int `json:"qidi_slots"`
 	}
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4<<10))
 	if err != nil {
@@ -553,6 +554,12 @@ func (s *Server) sendJob(w http.ResponseWriter, r *http.Request) {
 				fail(w, 400, "flashforge_ifs_slot")
 				return
 			}
+		}
+	}
+	for tool, slot := range body.QidiSlots {
+		if !caps.qidiBox || tool < 0 || tool >= qidiBoxes*4 || slot < 0 || slot > qidiBoxes*4 {
+			fail(w, 400, "qidi_box_slot")
+			return
 		}
 	}
 	filename := j.DownloadName()
@@ -676,6 +683,7 @@ func (s *Server) sendJob(w http.ResponseWriter, r *http.Request) {
 	options := bambuOptions{bedLeveling: body.BedLeveling == nil && caps.bedLeveling || body.BedLeveling != nil && *body.BedLeveling, flowCali: body.FlowCali, timelapse: body.Timelapse, vibrationCali: body.VibrationCali == nil || *body.VibrationCali, amsMapping: amsMapping, amsMapping2: amsMapping2}
 	options.flashforgeIFS = body.FlashforgeIFS
 	options.ifsSlots = body.IFSSlots
+	options.qidiSlots = body.QidiSlots
 	for _, t := range amsMapping {
 		options.useAMS = options.useAMS || t >= 0
 	}
@@ -728,7 +736,7 @@ func (u *upload) done() string {
 
 type bambuOptions struct {
 	flashforgeIFS                                           *bool
-	ifsSlots                                                map[int]int
+	ifsSlots, qidiSlots                                     map[int]int
 	bedLeveling, flowCali, timelapse, vibrationCali, useAMS bool
 	amsMapping                                              []int
 	amsMapping2                                             []bambuTrayAddress

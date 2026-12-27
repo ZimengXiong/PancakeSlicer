@@ -66,7 +66,7 @@ func statusMoonraker(ctx context.Context, h *hostSession, base *url.URL) (Printe
 		} `json:"result"`
 	}
 	layout := moonrakerLayoutOf(ctx, h, base)
-	st.QidiBox = layout.qidiBox
+	st.QidiPrinter, st.QidiBox = layout.qidi, layout.qidiBox
 	objects := append([]string{"print_stats", "virtual_sdcard", "display_status", "extruder", "heater_bed"}, layout.extra()...)
 	if layout.exclude {
 		objects = append(objects, "exclude_object")
@@ -116,6 +116,7 @@ type moonrakerLayout struct {
 	chamberMax int
 	m141       bool
 	exclude    bool
+	qidi       bool
 	qidiBox    bool
 	fans       []string
 	at         time.Time
@@ -151,7 +152,9 @@ func moonrakerLayoutOf(ctx context.Context, h *hostSession, base *url.URL) *moon
 		case kind == "temperature_sensor" && chamber && (sensor == "" || strings.EqualFold(id, "chamber")):
 			sensor = name
 		case kind == "box_stepper":
-			layout.qidiBox = true
+			layout.qidi, layout.qidiBox = true, true
+		case name == "multi_color_controller":
+			layout.qidi = true
 		case name == "exclude_object":
 			layout.exclude = true
 		case strings.EqualFold(name, "gcode_macro M141"):

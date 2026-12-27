@@ -52,6 +52,7 @@ func fail(w http.ResponseWriter, status int, code string, args ...any) {
 var failureTexts = map[string]failureText{
 	"flashforge_lan_credentials":           {Text: "Those Flashforge options need a serial number and check code."},
 	"flashforge_ifs_slot":                  {Text: "IFS slots are 1–4."},
+	"qidi_box_slot":                        {Text: "QIDI Box slots are 1–16, or 0 for the external spool."},
 	"scope_required":                       {Text: "That needs a token with the %s scope."},
 	"outside_build_plate":                  {Text: "%s sticks out past the edge of the plate (%s).", Step: "Move it fully onto the print bed, then slice again."},
 	"tray_not_sent":                        {Text: "The tray change wasn't sent: %s", Step: "Check the printer and its Connection settings, then retry."},

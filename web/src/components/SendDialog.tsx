@@ -22,7 +22,7 @@ import { lineRead, loadedLine, tuningFor } from '../catalog/read';
 import { ConnectionEditor } from '../printers/ConnectionEditor';
 import { materialNote, slotOf } from '../printers/slots';
 import { setupOf } from '../printers/device-slots';
-import { connectionOf, connectionOutput, KIND_LABEL, presenceStatus, readSendPlan, readTrays, type SendPlanSlot, type Tray } from '../printers/connections';
+import { connectionOf, connectionOutput, KIND_LABEL, presenceStatus, readQidiSendPlan, readSendPlan, readTrays, type QidiSendPlan, type SendPlanSlot, type Tray } from '../printers/connections';
 import { printerCapabilities } from '../printers/capabilities';
 import { noticeSend, openDevice, sendOutcome } from '../printers/sendOutcome';
 import '../printers/printers.css';
@@ -30,6 +30,7 @@ import { slotFilaments } from '../profiles/slots';
 
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const errorText = (e: unknown) => sentence(e instanceof Error ? e.message : String(e));
+const qidiSlotNumber = (slot: QidiSendPlan['slots'][number]) => (slot.box - 1) * 4 + slot.slot;
 const setupName = (id: string) => profileInfo(getState(), 'machine', id).name || id;
 function useFilamentLines(products: string[]) {
   const [, bump] = useReducer((x: number) => x + 1, 0), key = products.join('\n');
@@ -99,6 +100,38 @@ function SendView({ close, printer, head, edit }: { close: () => void; printer: 
   const ad5x = flashforge && /ad5x|adventurer\s*5x/i.test(`${model} ${connection.model ?? ''}`);
   const [useIFS, setUseIFS] = useState(true);
   const [ifsSlots, setIFSSlots] = useState<Record<number, number>>({});
+  const qidi = kind === 'moonraker' && status?.online === true && status.qidi_printer === true;
+  const [qidiPlan, setQidiPlan] = useState<QidiSendPlan | null>(null);
+  const [qidiError, setQidiError] = useState('');
+  const [useQidiBox, setUseQidiBox] = useState(false);
+  const [qidiSlots, setQidiSlots] = useState<Record<number, number>>({});
+  useEffect(() => {
+    setQidiPlan(null); setQidiError(''); setQidiSlots({}); setUseQidiBox(false);
+    if (!qidi || !jobId || !jobReady || !fits) return;
+    let live = true;
+    readQidiSendPlan(jobId, printer).then((next) => {
+      if (!live) return;
+      const used = next.filaments ?? [], loaded = new Set(next.slots.map(qidiSlotNumber));
+      const external = used.length === 1 && !!next.external && used[0].tool + 1 === qidiSlotNumber(next.external);
+      setQidiSlots(Object.fromEntries(used.filter(({ tool }) => loaded.has(tool + 1)).map(({ tool }) => [tool, tool + 1])));
+      setUseQidiBox(next.connected && next.slots.length > 0 && !external);
+      setQidiPlan(next);
+    }, (e) => { if (live) setQidiError(errorText(e)); });
+    return () => { live = false; };
+  }, [qidi, jobId, jobReady, fits, printer]);
+  const qidiRows = (qidiPlan?.filaments ?? []).map((f) => ({ ...f, pick: useQidiBox ? qidiSlots[f.tool] : 0, slot: qidiPlan!.slots.find((slot) => qidiSlotNumber(slot) === qidiSlots[f.tool]) }));
+  const qidiBlocks = qidiRows.filter((row) => row.pick === undefined).map((row) => `Choose a QIDI Box slot for filament ${row.tool + 1}.`);
+  const qidiWarningsFor = ({ external, loaded }: QidiSendPlan) => {
+    if (useQidiBox) return qidiRows.filter((row) => row.slot && row.slot.type.toLowerCase() !== row.type.toLowerCase())
+      .map((row) => `Filament ${row.tool + 1}: slot ${row.pick} has ${row.slot!.type || 'an unknown material'}, the print expects ${row.type || 'another material'}.`);
+    const other = external && qidiRows.find((row) => row.type.toLowerCase() !== external.type.toLowerCase());
+    return [
+      ...(loaded === false ? ['No filament is loaded. Load the external spool on the printer before printing.'] : []),
+      ...(qidiRows.length > 1 ? [`This print uses ${qidiRows.length} filaments. Without the QIDI Box, all of it prints from the external spool.`] : []),
+      ...(other ? [`The external spool is set to ${external.type}, the print expects ${other.type || 'another material'}.`] : []),
+    ];
+  };
+  const qidiWarnings = qidiPlan ? qidiWarningsFor(qidiPlan) : [];
   const [leveling, setLeveling] = useState(kind !== 'elegoolink' && kind !== 'flashforge');
   const [flowCali, setFlowCali] = useState(false);
   const [vibration, setVibration] = useState(true);
@@ -162,14 +195,21 @@ function SendView({ close, printer, head, edit }: { close: () => void; printer: 
 
   const materials = bambu && record ? preprintMaterialChecks(record, status, filaments, shown, trays ?? []) : [];
   const materialNotes = listed.flatMap(({ f, i }) => { const tray = trays?.find((t) => t.id === shown[i]), note = tray && materialNote(tray.type, f.name || 'This filament', resolvedTypes[i]); return note ? [`Filament ${i + 1}: ${note}`] : []; });
-  const warnings = bambu && record ? [...preprintWarnings(record, machineConfig, status, filaments, shown, trays ?? []), ...materials.filter((row) => !row.blocked).map((row) => row.message), ...materialNotes] : [];
+  const warnings = bambu && record ? [...preprintWarnings(record, machineConfig, status, filaments, shown, trays ?? []), ...materials.filter((row) => !row.blocked).map((row) => row.message), ...materialNotes] : qidiWarnings;
   const materialBlocks = materials.filter((row) => row.blocked);
   const send = async (start: boolean) => {
     if (!jobId) return;
-    if (start && warnings.length && !await confirmDialog('Check printer setup', warnings.join('\n'), ['Print anyway', 'Cancel'])) return;
+    let checks = warnings;
+    if (start && qidi) {
+      try {
+        const next = await readQidiSendPlan(jobId, printer);
+        setQidiPlan(next); checks = qidiWarningsFor(next);
+      } catch (e) { setQidiError(errorText(e)); }
+    }
+    if (start && checks.length && !await confirmDialog('Check printer setup', checks.join('\n'), ['Print anyway', 'Cancel'])) return;
     if (start && mismatched.length && !await confirmDialog('Print from these trays?', mismatched.map((row) =>
       `Filament ${row.filament} (${where(row)}): ${row.reported!.type} loaded, print expects ${row.expected.type || 'another material'}.`).join('\n'), ['Print anyway', 'Cancel'])) return;
-    const options = flashforge ? { bed_leveling: leveling, ...(ad5x ? { flashforge_ifs: useIFS, ifs_slots: useIFS ? ifsSlots : {} } : {}) } : elegoo ? { bed_leveling: leveling, timelapse } : !bambu ? {} : { bed_leveling: leveling, flow_cali: flowCali, vibration_cali: vibration, timelapse: capabilities.timelapse && timelapse,
+    const options = flashforge ? { bed_leveling: leveling, ...(ad5x ? { flashforge_ifs: useIFS, ifs_slots: useIFS ? ifsSlots : {} } : {}) } : elegoo ? { bed_leveling: leveling, timelapse } : qidi ? start ? { qidi_slots: Object.fromEntries(qidiRows.map((row) => [row.tool, row.pick])) } : {} : !bambu ? {} : { bed_leveling: leveling, flow_cali: flowCali, vibration_cali: vibration, timelapse: capabilities.timelapse && timelapse,
       ...(start && mismatched.length ? { override: mismatched.map((row) => row.slot) } : {}) };
     await printerSend.submit(printer, jobId, { start, filename: exportFilename(), ...options });
   };
@@ -192,7 +232,7 @@ function SendView({ close, printer, head, edit }: { close: () => void; printer: 
     : !nozzleMap ? { error: true, text: "This slice doesn't say which nozzle each filament uses. Slice again." }
     : unmappedNozzle?.length ? { error: true, text: `Filament ${unmappedNozzle.join(', ')} ${unmappedNozzle.length > 1 ? "aren't" : "isn't"} assigned to a nozzle in this slice. Slice again.` } : null;
   const needsNozzleMap = !!nozzleNote;
-  const needsMap = needsNozzleMap || bambu && (!plan || unmapped.length > 0);
+  const needsMap = needsNozzleMap || bambu && (!plan || unmapped.length > 0) || qidi && (!qidiPlan?.filaments?.length || qidiBlocks.length > 0);
   const file = <p className="send-file" title={exportFilename()}><span>{exportFilename()}</span><span>Plate {plateIndex}</span></p>;
 
   if (outcome && (busy || sendState.value === 'sent' || mine?.state === 'failed' || mine?.state === 'cancelled')) {
@@ -251,6 +291,23 @@ function SendView({ close, printer, head, edit }: { close: () => void; printer: 
             onValueChange={(value) => setIFSSlots((slots) => ({ ...slots, [i]: Number(value) }))}
             options={[{ value: '0', label: 'Auto match' }, ...[1, 2, 3, 4].map((slot) => ({ value: String(slot), label: `Slot ${slot}` }))]} />
         </li>)}</ul>
+      </section>}
+      {qidi && fits && !blocked && <section className="send-section" aria-label="QIDI Box">
+        {qidiPlan ? <>
+          <label className="modal-check"><Check checked={useQidiBox} disabled={busy || !qidiPlan.connected || !qidiPlan.slots.length} onCheckedChange={setUseQidiBox} />Use QIDI Box</label>
+          {!qidiPlan.connected ? <p className="send-note">No QIDI Box connected.</p> : !qidiPlan.slots.length && <p className="send-note">The QIDI Box is empty.</p>}
+          <ul className="send-filaments">{qidiRows.map((row) => <li key={row.tool}>
+            <SlotChip n={row.tool + 1} colour={row.colour} /><span className="send-filament-name">{filaments[row.tool]?.name || row.type}</span>
+            {useQidiBox ? <>
+              {row.slot && <span className="ams-swatch" style={{ background: row.slot.colour }} aria-hidden />}
+              <Dropdown className="combo" aria-label={`QIDI Box slot for filament ${row.tool + 1}`} disabled={busy} value={row.pick}
+                onValueChange={(value) => setQidiSlots((slots) => ({ ...slots, [row.tool]: Number(value) }))}
+                options={qidiPlan.slots.map((slot) => ({ value: qidiSlotNumber(slot), label: `Slot ${qidiSlotNumber(slot)} · ${slot.name || slot.type}` }))} />
+            </> : <><span className="send-arrow" aria-hidden>→</span>{qidiPlan.external && <span className="ams-swatch" style={{ background: qidiPlan.external.colour }} aria-hidden />}External spool{qidiPlan.external && ` · ${qidiPlan.external.name || qidiPlan.external.type}`}</>}
+          </li>)}</ul>
+        </> : qidiError ? <p className="warning-text">{qidiError}</p> : <p className="send-note" role="status">Reading filaments from the printer…</p>}
+        {qidiBlocks.map((line) => <p key={line} className="warning-text">{line}</p>)}
+        {qidiPlan?.connected && <p className="send-note">Upload only doesn't send this choice. Make it on the printer when you start the print.</p>}
       </section>}
       {elegoo && fits && <div className="send-options" role="group" aria-label="Print options">
         <label className="modal-check"><Check checked={leveling} disabled={busy} onCheckedChange={setLeveling} />Bed leveling</label>

@@ -1,3 +1,4 @@
+import type { SpoolSlot } from './spool-sync';
 import { appUrl } from '../app-url';
 import { onLiveEvent } from '../live-events';
 import { mutation, responseError } from '../api/access';
@@ -25,6 +26,7 @@ export interface PrinterStatus {
   nozzle_temps?: (Temp & { id: number })[]; nozzle?: Temp; bed?: Temp; chamber?: Temp; nozzles?: NozzleStatus[]; fans?: Record<string, number>; trays?: Tray[]; at: string;
   controls?: { fans?: Record<string, { index: number; min: number; max: number; modern?: boolean }>; chamber?: { min: number; max: number } };
   cfs_connected?: boolean;
+  qidi_printer?: boolean;
   qidi_box_connected?: boolean;
   objects?: PrintObject[]; skipped_objects?: string[]; current_object?: string;
 }
@@ -101,6 +103,12 @@ export const unloadFilament = (printer: string) => call<{ trays?: Tray[] }>(path
 export interface SendPlanSlot {
   filament: number; slot: string; tray?: string; used: boolean; state?: 'unassigned' | 'assigned' | 'confirmed' | 'mismatch';
   expected: { type?: string; color?: string }; reported?: { type?: string; color?: string };
+}
+export interface QidiSendPlan { slots: SpoolSlot[]; external?: SpoolSlot; connected: boolean; loaded?: boolean; filaments?: { tool: number; type: string; colour: string }[] }
+export async function readQidiSendPlan(job: string, printer: string): Promise<QidiSendPlan> {
+  const r = await fetch(path(printer, `/qidi-box?job=${encodeURIComponent(job)}`), { cache: 'no-store' });
+  if (!r.ok) throw await responseError(r);
+  return await r.json() as QidiSendPlan;
 }
 export async function readSendPlan(job: string, printer: string): Promise<SendPlanSlot[]> {
   const r = await fetch(appUrl(`/api/jobs/${encodeURIComponent(job)}/send/plan?printer=${encodeURIComponent(printer)}`), { cache: 'no-store' });
