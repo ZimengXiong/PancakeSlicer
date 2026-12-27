@@ -201,7 +201,6 @@ retract_least2: dq 2250000
 plus_inf: dd __?Infinity?__
 minus_inf: dd -__?Infinity?__
 quiet_nan: dd 0x7FC00000
-slot_key: dd 0xFFF80000
 far_away: dd 1.0e30
 inner_first: dd 120000.0
 thousand_s: dd 1000.0
