@@ -505,6 +505,7 @@ struc TC
 .map resq 1
 .wave_axis resd 1
 .rows resd 1
+.wave_stride resd 1
 .wave_hi resd 1
 .wave_pitch resd 1
 .wave_s resq 1

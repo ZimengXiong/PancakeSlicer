@@ -165,46 +165,188 @@ gyroid:
     xor edx, edx
     div r12d
     sub eax, 2
-    mov r14d, eax
-    imul r14d, r12d
     mov r13d, eax
+    and eax, -2
+    sub eax, 2
+    imul eax, r12d
+    mov r14d, eax
+    mov ebp, [T + TC.nlines]
+    add ebp, 127
+    shr ebp, 6
+    shl ebp, 3
+    mov [T + TC.wave_stride], ebp
+    mov eax, [T + TC.wave_hi]
+    sub eax, r14d
+    xor edx, edx
+    div r12d
+    add eax, 4
+    imul eax, ebp
+    mov ecx, eax
+    shr ecx, 3
+    lea rdi, [T + LEN]
+    xor eax, eax
+    rep stosq
+    mov rax, -1
+    xor edx, edx
+    lea ecx, [r12 * 2]
+    div rcx
+    lea rdi, [rax + 1]
+    xor ebx, ebx
+.interval:
+    mov ecx, [T + SP_J + rbx * 4]
+    mov r8d, [T + SP_A + rbx * 4]
+    mov r9d, [T + SP_B + rbx * 4]
+    mov r11d, ecx
+    shr r11d, 6
+    lea r11, [T + LEN + r11 * 8]
+    mov r10d, 1
+    shl r10, cl
+%macro MAP_WAVES 2
+    mov esi, [T + %1 + rcx * 4]
+    add esi, r14d
+%if %2
+    add esi, r12d
+%endif
+    lea eax, [r8 - 1]
+    sub eax, esi
+    mul rdi
+    lea edx, [rdx * 2 + 2]
+    mov eax, edx
+    imul eax, r12d
+    add eax, esi
+    cmp eax, r9d
+    jg %%done
+%if %2
+    inc edx
+%endif
+    imul edx, ebp
+%%mark:
+    or [r11 + rdx], r10
+    lea eax, [rax + r12 * 2]
+    lea edx, [rdx + rbp * 2]
+    cmp eax, r9d
+    jle %%mark
+%%done:
+%endmacro
+    MAP_WAVES WAVE_A, 0
+    MAP_WAVES WAVE_B, 1
+    inc ebx
+    cmp ebx, [T + TC.nsparse]
+    jb .interval
+    mov eax, r13d
+    and eax, 1
+    add eax, 2
+    imul eax, ebp
+    lea r9, [T + LEN + rax]
+    mov r14d, r13d
+    imul r14d, r12d
 .wave:
     lea r8, [T + WAVE_A]
-    lea r9, [T + WAVE_B]
+    lea rax, [T + WAVE_B]
     test r13d, 1
-    cmovnz r8, r9
+    cmovnz r8, rax
     xor ebx, ebx
+.scan:
+    cmp ebx, [T + TC.nlines]
+    jae .next
+    mov eax, ebx
+    shr eax, 3
+    mov ecx, ebx
+    and ecx, 7
+    shrx rax, [r9 + rax], rcx
+    sub ebx, ecx
+    test rax, rax
+    jz .skip
+    tzcnt rax, rax
+    add ebx, ecx
+    add ebx, eax
+    mov r11d, ebx
+.end:
+    mov eax, r11d
+    shr eax, 3
+    mov ecx, r11d
+    and ecx, 7
+    mov rax, [r9 + rax]
+    not rax
+    shrx rax, rax, rcx
+    test rax, rax
+    jnz .found
+    sub r11d, ecx
+    add r11d, 64
+    jmp .end
+.skip:
+    add ebx, 64
+    jmp .scan
+.found:
+    tzcnt rax, rax
+    add r11d, eax
+    mov eax, r11d
+    sub eax, ebx
+    cmp eax, 5
+    jb .resume
     mov ebp, [T + TC.npoint]
-.sample:
     mov r10d, [r8 + rbx * 4]
     add r10d, r14d
-    mov edx, [T + LINE_SPARSE + rbx * 4]
-    mov ecx, [T + LINE_SPARSE + rbx * 4 + 4]
-.locate:
-    cmp edx, ecx
-    jae .outside
-    cmp r10d, [T + SP_A + rdx * 4]
-    jl .outside
-    cmp r10d, [T + SP_B + rdx * 4]
-    jle .inside
-    inc edx
-    jmp .locate
-.inside:
-    mov [T + TC.save + 104], edx
-    cmp ebp, [T + TC.npoint]
-    jne .regular
     test ebx, ebx
     jz .regular
     mov ecx, [r8 + rbx * 4 - 4]
     add ecx, r14d
     mov esi, -10000
-    call .clip
-    jmp .next
+    call .locate
+    jmp .inner
 .regular:
     xor esi, esi
     mov ecx, r10d
     call .point
-    jmp .next
+.inner:
+    add ebx, 3
+    lea eax, [rbx + 1]
+    cmp eax, r11d
+    jae .last
+    mov r10d, [r8 + rbx * 4]
+    add r10d, r14d
+    jmp .regular
+.last:
+    lea ebx, [r11 - 1]
+    mov r10d, [r8 + rbx * 4]
+    add r10d, r14d
+    cmp r11d, [T + TC.nlines]
+    jae .open
+    mov ecx, [r8 + r11 * 4]
+    add ecx, r14d
+    mov esi, 10000
+    call .locate
+    jmp .finish
+.open:
+    mov ecx, r10d
+    xor esi, esi
+    call .point
+.finish:
+    mov esi, [T + TC.npoint]
+    mov edx, ebp
+    sub edx, esi
+    mov ecx, ROLE_SPARSE
+    vcvtsd2ss xmm0, xmm0, [width_inner]
+    call add_path
+.resume:
+    lea ebx, [r11 + 1]
+    jmp .scan
+.next:
+    mov eax, [T + TC.wave_stride]
+    add r9, rax
+    inc r13d
+    add r14d, r12d
+    cmp r14d, [T + TC.wave_hi]
+    jl .wave
+.done:
+    ret
+.locate:
+    mov edx, [T + LINE_SPARSE + rbx * 4]
+    dec edx
+.seek:
+    inc edx
+    cmp r10d, [T + SP_B + rdx * 4]
+    jg .seek
 .clip:
     mov eax, [T + SP_A + rdx * 4]
     cmp ecx, eax
@@ -239,60 +381,4 @@ gyroid:
     mov [T + PV_X + rbp * 4], eax
     mov [T + PV_Y + rbp * 4], ecx
     inc ebp
-    ret
-.outside:
-    cmp ebp, [T + TC.npoint]
-    je .next
-    dec ebp
-    dec ebx
-    mov edx, [T + TC.save + 104]
-    mov ecx, r10d
-    mov r10d, [r8 + rbx * 4]
-    add r10d, r14d
-    mov esi, 10000
-    call .clip
-    inc ebx
-    call .finish
-.next:
-    inc ebx
-    cmp ebx, [T + TC.nlines]
-    jb .sample
-    call .finish
-    inc r13d
-    add r14d, r12d
-    cmp r14d, [T + TC.wave_hi]
-    jl .wave
-.done:
-    ret
-.finish:
-    mov esi, [T + TC.npoint]
-    mov edx, ebp
-    sub edx, esi
-    cmp edx, 5
-    jb .reset
-    mov edi, esi
-    mov ecx, esi
-.keep:
-    mov eax, [T + PV_X + rcx * 4]
-    mov [T + PV_X + rdi * 4], eax
-    mov eax, [T + PV_Y + rcx * 4]
-    mov [T + PV_Y + rdi * 4], eax
-    inc edi
-    mov eax, ecx
-    inc eax
-    cmp eax, ebp
-    jae .end
-    add ecx, 3
-    lea eax, [rbp - 1]
-    cmp ecx, eax
-    cmova ecx, eax
-    jmp .keep
-.end:
-    mov edx, edi
-    sub edx, esi
-    mov ecx, ROLE_SPARSE
-    vcvtsd2ss xmm0, xmm0, [width_inner]
-    call add_path
-.reset:
-    mov ebp, [T + TC.npoint]
     ret
