@@ -40,18 +40,18 @@ nearest_vertex:
 .copy:
     lea eax, [rsi + rbp]
     mov al, [T + PV_ROLE + rax]
-    mov [T + MD_W + rcx], al
+    mov [T + RAW_SRC + rcx], al
     mov eax, [r8 + rbp * 4]
-    mov [T + MD_X + rcx * 4], eax
+    mov [T + E_X + rcx * 4], eax
     mov eax, [r9 + rbp * 4]
-    mov [T + MD_Y + rcx * 4], eax
+    mov [T + E_Y + rcx * 4], eax
     inc ebp
     cmp ebp, ebx
     cmove ebp, edx
     inc ecx
     cmp ecx, r12d
     jb .copy
-    lea r8, [T + MD_X]
-    lea r9, [T + MD_Y]
+    lea r8, [T + E_X]
+    lea r9, [T + E_Y]
 .done:
     ret

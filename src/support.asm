@@ -27,6 +27,16 @@ plan_raster:
     and eax, -64
     mov [raster_size], rax
     mov ecx, [nlayers]
+    lea rdx, [free_rasters]
+.free:
+    dec ecx
+    bts [rdx], ecx
+    test ecx, ecx
+    jnz .free
+    mov ecx, [nlayers]
+    mov edx, MAX_THREADS
+    cmp ecx, edx
+    cmovb ecx, edx
     add ecx, 16
     imul rcx, rax
     lea rsi, [rcx * 2]
@@ -37,7 +47,7 @@ plan_raster:
     add rsi, 8192
 .alloc:
     mov rbx, rcx
-    call map_pages
+    call map_small
     mov rdx, [raster_size]
     lea rax, [rax + rdx * 8]
     mov [model_grid], rax
@@ -67,12 +77,9 @@ rasterize:
 .solid:
     lea rsi, [T + TC.setN0]
     mov eax, 4
-    call hatch
+    call hatch_cells
 .grid:
-    mov rdi, [raster_size]
-    mov eax, [T + TC.layer]
-    imul rdi, rax
-    add rdi, [model_grid]
+    call take_raster
     mov r14d, [raster_stride]
     lea r12, [T + CROSS_SORT]
     lea r13, [T + LINE_FIRST]
@@ -95,8 +102,7 @@ rasterize:
     lea eax, [r8 + 1]
     cmp eax, r9d
     jae .next
-    vmovd xmm0, [r12 + r8 * 8 + 4]
-    vpinsrd xmm0, xmm0, [r12 + r8 * 8 + 12], 1
+    vmovq xmm0, [r12 + r8 * 4]
     vcvtdq2pd xmm0, xmm0
     vmulpd xmm0, xmm0, xmm6
     vcvtpd2dq xmm0, xmm0
@@ -141,6 +147,8 @@ rasterize:
     lea r9, [T + PV_Y]
     xor ebx, ebx
     lea r12d, [r14 * 8]
+    mov r10d, 1
+    mov r13d, [raster_rows]
 .path:
     cmp ebx, [T + TC.npath]
     jae .done
@@ -159,24 +167,37 @@ rasterize:
     vunpckhpd xmm4, xmm3, xmm3
     vmaxsd xmm3, xmm3, xmm4
     vcvttsd2si ecx, xmm3
+    test ecx, ecx
+    jz .single
+    cmp ecx, 1
+    je .double
     inc ecx
     vcvtsi2sd xmm3, xmm3, ecx
     vmovddup xmm3, xmm3
     vdivpd xmm2, xmm2, xmm3
     inc ecx
+    jmp .point
+.double:
+    vmulpd xmm2, xmm2, [half]
+.single:
+    add ecx, 2
 .point:
     vcvtpd2dq xmm3, xmm0
     vpsubd xmm3, xmm3, xmm7
-    vmovd eax, xmm3
-    vpextrd edx, xmm3, 1
+    vaddpd xmm0, xmm0, xmm2
+    vmovq rdx, xmm3
+    mov eax, edx
+    shr rdx, 32
     cmp eax, r12d
     jae .skip
-    cmp edx, [raster_rows]
+    cmp edx, r13d
     jae .skip
     imul edx, r14d
-    bts [rdi + rdx], eax
+    shlx r11, r10, rax
+    shr eax, 6
+    add rdx, rdi
+    or [rdx + rax * 8], r11
 .skip:
-    vaddpd xmm0, xmm0, xmm2
     dec ecx
     jnz .point
     vmovapd xmm0, xmm1
@@ -229,54 +250,104 @@ rasterize:
 %endmacro
 
 phase_need:
-    mov r14d, [raster_stride]
-    mov r13, [raster_size]
-.claim:
     mov eax, 1
     lock xadd [next_need], eax
     inc eax
     cmp eax, [nlayers]
     jae .done
-    imul rax, r13
-    mov rsi, [model_grid]
-    mov rdi, [need_grid]
-    add rsi, rax
-    add rdi, rax
-    sub rsi, r13
+    mov [T + TC.layer], eax
+    imul ecx, eax, LAYER_BYTES
+    call need_layer
+    jmp phase_need
+.done:
+    ret
+
+need_layer:
+    mov r14d, [raster_stride]
+    mov r13, [raster_size]
+    mov eax, [T + TC.layer]
+    call need_map
+    mov [T + TC.map], rdi
+    imul ecx, eax, LAYER_BYTES
+    add rcx, [layers]
+    mov r11, [rcx + LAYER.raster]
+    mov rsi, [rcx - LAYER_BYTES + LAYER.raster]
     xor ebx, ebx
+    xor r10d, r10d
     mov r12d, [gap_steps]
-    dec r12d
-    jz .pitch
-    imul r12, r13
-    mov rdx, rsi
-    sub rdx, r12
+    cmp r12d, 1
+    je .loop_std
+    imul rdx, r13, -4
+    add rdx, [model_grid]
+    cmp eax, r12d
+    jb .fine
+    imul edx, r12d, LAYER_BYTES
+    sub rcx, rdx
+    mov rdx, [rcx + LAYER.raster]
 .fine:
-    mov r11, rdx
-    call box_1
+    vmovdqu64 zmm4, [r11 + rbx]
+    vptestmq k1, zmm4, zmm4
+    kortestb k1, k1
+    jz .fine_skip
+    BOX rdx, 1
     vporq zmm20, zmm20, [rsi]
-    add rdx, 64
-    jmp .write
-.pitch:
-    cmp dword [height_um], 300
-    jb .standard
-    mov r11, rsi
-    call box_2
-    jmp .write
-.standard:
-    mov r11, rsi
-    call box_1
-.write:
-    vpandnq zmm3, zmm20, [rsi + r13]
+    vpandnq zmm3, zmm20, zmm4
+    vptestmq k1, zmm3, zmm3
+    kortestb k1, k1
+    jz .fine_skip
     vmovdqu64 [rdi + rbx], zmm3
+    mov [T + NEED_LIST + r10 * 4], ebx
+    inc r10d
+.fine_skip:
+    add rdx, 64
     add rsi, 64
     add rbx, 64
     cmp rbx, r13
-    jae .claim
-    test r12, r12
-    jnz .fine
-    jmp .pitch
-.done:
-    ret
+    jb .fine
+    jmp .layer_done
+.loop_std:
+    cmp dword [height_um], 300
+    jae .thick
+.standard:
+    vmovdqu64 zmm4, [r11 + rbx]
+    vptestmq k1, zmm4, zmm4
+    kortestb k1, k1
+    jz .std_skip
+    BOX rsi, 1
+    vpandnq zmm3, zmm20, zmm4
+    vptestmq k1, zmm3, zmm3
+    kortestb k1, k1
+    jz .std_skip
+    vmovdqu64 [rdi + rbx], zmm3
+    mov [T + NEED_LIST + r10 * 4], ebx
+    inc r10d
+.std_skip:
+    add rsi, 64
+    add rbx, 64
+    cmp rbx, r13
+    jb .standard
+    jmp .layer_done
+.thick:
+    vmovdqu64 zmm4, [r11 + rbx]
+    vptestmq k1, zmm4, zmm4
+    kortestb k1, k1
+    jz .thick_skip
+    BOX rsi, 2
+    vpandnq zmm3, zmm20, zmm4
+    vptestmq k1, zmm3, zmm3
+    kortestb k1, k1
+    jz .thick_skip
+    vmovdqu64 [rdi + rbx], zmm3
+    mov [T + NEED_LIST + r10 * 4], ebx
+    inc r10d
+.thick_skip:
+    add rsi, 64
+    add rbx, 64
+    cmp rbx, r13
+    jb .thick
+.layer_done:
+    mov [T + TC.needs], r10d
+    jmp record_bridge_need
 
 phase_columns:
     mov r14d, [raster_stride]
@@ -426,7 +497,7 @@ phase_ribs:
     mov [T + TC.layer], eax
     imul ebx, eax, LAYER_BYTES
     add rbx, [layers]
-    mov rdx, [T + TC.persist]
+    mov rdx, [T + TC.overflow]
     mov [rbx + LAYER.ribs], rdx
     push rbx
     mov r14, [raster_size]
@@ -466,7 +537,7 @@ phase_ribs:
 .base:
     call .rows
     pop rbx
-    mov rax, [T + TC.persist]
+    mov rax, [T + TC.overflow]
     mov [rbx + LAYER.limit], rax
     jmp phase_ribs
 .rows:
@@ -632,7 +703,7 @@ phase_ribs:
     cmp ecx, eax
     jg .done
 .path:
-    mov rsi, [T + TC.persist]
+    mov rsi, [T + TC.overflow]
     mov rax, rsi
     sub rax, T
     mov rdi, THREAD_BYTES - 16
@@ -642,7 +713,7 @@ phase_ribs:
     mov [rsi + 4], edx
     mov [rsi + 8], ecx
     mov [rsi + 12], r11d
-    add qword [T + TC.persist], 16
+    add qword [T + TC.overflow], 16
     ret
 
 cross_support:

@@ -1,24 +1,7 @@
-    vbroadcastsd ymm12, [T + TC.cx]
-    vbroadcastsd ymm13, [T + TC.cy]
-    vcvtsd2si eax, [T + TC.cx]
-    vcvtsd2si ecx, [T + TC.cy]
-    vcvtsd2si edx, [tie_near]
-    SEARCH_BOX
-    vbroadcastsd ymm14, [tie_near]
-    vmulpd ymm14, ymm14, ymm14
-    vbroadcastsd ymm15, [one]
-    vxorpd xmm7, xmm7, xmm7
-    xor ecx, ecx
-.scan:
-    OVERLAP eax, rbx + rcx * 4, ymm8, ymm9, ymm10, ymm11, 255
-    jz .scan_next
-.block:
-    tzcnt edx, eax
-    blsr eax, eax
-    add edx, ecx
+%macro NEAR_BLOCK 0
     mov edi, [rbx + rdx * 4 + B_MASK]
     shl edx, 4
-.half:
+%%half:
     vcvtdq2pd ymm0, [r8 + rdx * 4]
     vcvtdq2pd ymm1, [r9 + rdx * 4]
     vcvtdq2pd ymm2, [r8 + rdx * 4 + 4]
@@ -44,8 +27,19 @@
     jnz .touching
     add edx, 4
     shr edi, 4
-    jnz .half
-    test eax, eax
-    jnz .block
-.scan_next:
-    add ecx, 8
+    jnz %%half
+%endmacro
+    vbroadcastsd ymm12, [T + TC.cx]
+    vbroadcastsd ymm13, [T + TC.cy]
+    vcvtsd2si eax, [T + TC.cx]
+    vcvtsd2si ecx, [T + TC.cy]
+    vcvtsd2si edx, [tie_near]
+    SEARCH_BOX
+    vmovdqa [T + SCRATCH], ymm8
+    vmovdqa [T + SCRATCH + 32], ymm9
+    vmovdqa [T + SCRATCH + 64], ymm10
+    vmovdqa [T + SCRATCH + 96], ymm11
+    vbroadcastsd ymm14, [tie_near]
+    vmulpd ymm14, ymm14, ymm14
+    vbroadcastsd ymm15, [one]
+    vxorpd xmm7, xmm7, xmm7

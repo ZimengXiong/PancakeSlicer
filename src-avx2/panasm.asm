@@ -1,10 +1,5 @@
 %define AVX2 1
 
-%macro SPLATD 2
-    vmovd x%1, %2
-    vpbroadcastd y%1, x%1
-%endmacro
-
 %macro REDUCE_D 3
     vextracti128 x%2, y%1, 1
     %3 x%1, x%1, x%2

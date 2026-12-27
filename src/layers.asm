@@ -3,6 +3,8 @@ phase_contours:
     lock xadd [next_contour], eax
     cmp eax, [nlayers]
     jae .done
+    lea rcx, [layer_order]
+    mov eax, [rcx + rax * 4]
     mov [T + TC.layer], eax
     call contour_layer
     jmp phase_contours
@@ -14,7 +16,121 @@ phase_contours:
     mov [T + TC.%1], rax
 %endmacro
 
+reserve:
+    cmp dword [T + TC.loose], 0
+    jne .spill
+    mov rdi, [T + TC.persist]
+    lea rdx, [rdi + rcx]
+    cmp rdx, [T + TC.persist_end]
+    ja .block
+    mov [T + TC.persist], rdx
+    ret
+.block:
+    cmp ecx, BLOCK_BYTES
+    ja .spill
+    push rcx
+    push rsi
+    call take_block
+    pop rsi
+    pop rcx
+    jnc reserve
+.spill:
+    mov rdi, [T + TC.overflow]
+    lea rdx, [rdi + rcx]
+    mov [T + TC.overflow], rdx
+    sub rdx, T
+    mov rax, THREAD_BYTES - 67108864
+    cmp rdx, rax
+    ja too_complex
+    ret
+
+take_block:
+    mov eax, [T + TC.layer]
+    imul eax, eax, LAYER_BYTES
+    add rax, [layers]
+    cmp dword [rax + LAYER.held], HELD_BLOCKS
+    jae .none
+    lea rdi, [free_blocks]
+    xor edx, edx
+.word:
+    mov rcx, [rdi + rdx * 8]
+    test rcx, rcx
+    jnz .some
+    inc edx
+    cmp edx, KEEP_BLOCKS / 64
+    jb .word
+.none:
+    stc
+    ret
+.some:
+    tzcnt rcx, rcx
+    lock btr qword [rdi + rdx * 8], rcx
+    jnc .word
+    shl edx, 6
+    add edx, ecx
+    push rax
+    push rdx
+    mov ecx, [T + TC.block]
+    call drop_block
+    pop rdx
+    pop rax
+    mov [T + TC.block], edx
+    lea rcx, [block_uses]
+    mov dword [rcx + rdx * 4], 2
+    mov ecx, [rax + LAYER.held]
+    mov [rax + LAYER.blocks + rcx * 2], dx
+    inc dword [rax + LAYER.held]
+    imul rdx, rdx, BLOCK_BYTES
+    add rdx, [keep]
+    mov [T + TC.persist], rdx
+    add rdx, BLOCK_BYTES
+    mov [T + TC.persist_end], rdx
+    clc
+    ret
+
+hold_block:
+    mov dword [T + TC.loose], 0
+    mov ecx, [T + TC.block]
+    test ecx, ecx
+    js .done
+    mov eax, [T + TC.layer]
+    imul eax, eax, LAYER_BYTES
+    add rax, [layers]
+    mov dword [rax + LAYER.held], 1
+    mov [rax + LAYER.blocks], cx
+    lea rdx, [block_uses]
+    lock inc dword [rdx + rcx * 4]
+.done:
+    ret
+
+drop_block:
+    test ecx, ecx
+    js .done
+    lea rdx, [block_uses]
+    lock dec dword [rdx + rcx * 4]
+    jnz .done
+    mov edx, ecx
+    shr edx, 6
+    and ecx, 63
+    lea rdi, [free_blocks]
+    lock bts qword [rdi + rdx * 8], rcx
+.done:
+    ret
+
+persist_array:
+    mov ecx, edx
+    lea ecx, [rcx * 4 + 127]
+    and ecx, -64
+    call reserve
+    mov rax, rdi
+    add ecx, ecx
+    shr ecx, 3
+    COPY_WORDS
+    ret
+
 contour_layer:
+    TRACE 1
+    call hold_block
     call chain_layer
     mov dword [T + TC.normalizing], 1
     PARAM eps, base_eps
@@ -58,35 +174,30 @@ contour_layer:
     mov [r12 + LAYER.nc], eax
     mov eax, [rbx + SET.ns]
     mov [r12 + LAYER.ns], eax
-    mov rdi, [T + TC.persist]
-%macro PERSIST 2
-    mov [r12 + LAYER.%1], rdi
-    mov rsi, [rbx + SET.%1]
-    mov ecx, [rbx + SET.%2]
-    lea ecx, [rcx * 4 + 63]
-    shr ecx, 6
-    lea rcx, [rcx + 1]
-    call .copy
+%macro PERSIST 4
+    mov rsi, [%3 + SET.%2]
+    mov edx, [%3 + SET.%4]
+    call persist_array
+    mov [r12 + LAYER.%1], rax
 %endmacro
-    PERSIST x, ns
-    PERSIST y, ns
-    PERSIST cs, nc
-    PERSIST cn, nc
-    mov [T + TC.persist], rdi
+    PERSIST x, x, rbx, ns
+    PERSIST y, y, rbx, ns
+    PERSIST cs, cs, rbx, nc
+    PERSIST cn, cn, rbx, nc
+    cmp dword [shell_only], 0
+    jne .prepared
     mov rsi, rbx
     push rbx
     push r12
     xor eax, eax
-    call hatch
-    call persist_hatch
+    call hatch_keep
     pop r12
     pop rbx
     mov [r12 + LAYER.h0], rax
     push r12
     mov rsi, rbx
     mov eax, 1
-    call hatch
-    call persist_hatch
+    call hatch_keep
     pop r12
     mov [r12 + LAYER.h1], rax
     cmp dword [pattern], 2
@@ -97,37 +208,15 @@ contour_layer:
     push r12
     mov rsi, r12
     mov eax, orientation
-    call hatch
-    call persist_hatch
+    call hatch_keep
     pop r12
     mov [r12 + LAYER.wave2 + (orientation - 2) * 8], rax
 %assign orientation orientation + 1
 %endrep
     mov dword [T + TC.pass], 0
 .prepared:
-    mov rax, [T + TC.persist]
-    sub rax, T
-    mov rcx, THREAD_BYTES - 67108864
-    cmp rax, rcx
-    ja too_complex
     call outer_layer
     jmp rasterize
-.copy:
-%ifdef AVX2
-    vmovdqu ymm0, [rsi]
-    vmovdqu ymm1, [rsi + 32]
-    vmovdqu [rdi], ymm0
-    vmovdqu [rdi + 32], ymm1
-%else
-    vmovdqu32 zmm0, [rsi]
-    vmovdqu32 [rdi], zmm0
-%endif
-    add rsi, 64
-    add rdi, 64
-    dec ecx
-    jnz .copy
-    ret
-
 outer_layer:
     mov dword [T + TC.npath], 0
     mov dword [T + TC.npoint], 0
@@ -160,11 +249,108 @@ outer_layer:
     mov dword [T + TC.med_role], ROLE_OUTER
     lea r12, [T + TC.setN0]
     call shrink
+    push r12
+    mov r13, r12
+    mov r12d, [T + TC.layer]
+    imul r12d, r12d, LAYER_BYTES
+    add r12, [layers]
+    mov eax, [r13 + SET.nc]
+    mov [r12 + LAYER.onc], eax
+    mov ecx, [r13 + SET.ns]
+    mov [r12 + LAYER.ons], ecx
+    test eax, eax
+    jz .no_outer_set
+    PERSIST ox, x, r13, ns
+    PERSIST oy, y, r13, ns
+    PERSIST ocs, cs, r13, nc
+    PERSIST ocn, cn, r13, nc
+.no_outer_set:
+    mov r8d, [T + TC.npath]
+    mov r9d, [T + TC.npoint]
+    mov [r12 + LAYER.onpath], r8d
+    mov [r12 + LAYER.onpoint], r9d
+    test r8d, r8d
+    jz .no_outer_med
+    lea eax, [r9 + r9 * 2]
+    lea ecx, [rax + r8 * 4]
+    lea ecx, [rcx * 4 + 127]
+    and ecx, -64
+    call reserve
+    mov [r12 + LAYER.om_ptr], rdi
+%macro PUT_WORDS 2
+    mov ecx, %2
+    lea rsi, [T + %1]
+    lea r10, [rdi + rcx * 4]
+    COPY_WORDS
+    mov rdi, r10
+%endmacro
+    PUT_WORDS PV_X, r9d
+    PUT_WORDS PV_Y, r9d
+    PUT_WORDS PV_W, r9d
+    PUT_WORDS PA_S, r8d
+    PUT_WORDS PA_C, r8d
+    PUT_WORDS PA_R, r8d
+    PUT_WORDS PA_W, r8d
+.no_outer_med:
+    pop r12
     mov rsi, r12
     mov ecx, ROLE_OUTER
     push r12
     call add_loops
     pop r12
+    ret
+
+load_outer:
+    mov eax, [T + TC.layer]
+    imul eax, eax, LAYER_BYTES
+    add rax, [layers]
+    lea r12, [T + TC.setB]
+    mov rcx, [rax + LAYER.ox]
+    mov [r12 + SET.x], rcx
+    mov rcx, [rax + LAYER.oy]
+    mov [r12 + SET.y], rcx
+    mov rcx, [rax + LAYER.ocs]
+    mov [r12 + SET.cs], rcx
+    mov rcx, [rax + LAYER.ocn]
+    mov [r12 + SET.cn], rcx
+    mov ecx, [rax + LAYER.onc]
+    mov [r12 + SET.nc], ecx
+    mov ecx, [rax + LAYER.ons]
+    mov [r12 + SET.ns], ecx
+    mov r8d, [rax + LAYER.onpath]
+    mov r9d, [rax + LAYER.onpoint]
+    mov [T + TC.npath], r8d
+    mov [T + TC.npoint], r9d
+    test r8d, r8d
+    jz .no_med
+    mov rsi, [rax + LAYER.om_ptr]
+    lea rdi, [T + PA_SPLIT]
+    mov ecx, r8d
+    xor eax, eax
+    rep stosb
+%macro GET_WORDS 2
+    mov ecx, %2
+    lea rdi, [T + %1]
+    lea r10, [rsi + rcx * 4]
+    COPY_WORDS
+    mov rsi, r10
+%endmacro
+    GET_WORDS PV_X, r9d
+    GET_WORDS PV_Y, r9d
+    GET_WORDS PV_W, r9d
+    GET_WORDS PA_S, r8d
+    GET_WORDS PA_C, r8d
+    GET_WORDS PA_R, r8d
+    GET_WORDS PA_W, r8d
+.no_med:
+    cmp dword [r12 + SET.nc], 0
+    je .done
+    mov rsi, r12
+    mov ecx, ROLE_OUTER
+    push r12
+    call add_loops
+    pop r12
+.done:
     ret
 
 inner_walls:
@@ -209,11 +395,11 @@ inner_walls:
     ret
 
 path_layer:
-    call outer_layer
+    call load_outer
     call inner_walls
     cmp dword [shell_only], 0
     je .core
-    call bridge_axis
+    call load_bridge
     jmp .finish
 .core:
     vmulsd xmm2, xmm2, [units]
@@ -232,13 +418,248 @@ path_layer:
     call other_set
     call shrink
     mov [T + TC.core], r12
-    call bridge_axis
+    call load_bridge
     mov rsi, [T + TC.core]
     call fill
 .finish:
+    cmp dword [T + TC.grounded], 0
+    jne .backed
     call mark_overhangs
+    cmp dword [supports], 0
+    jne .backed
+    mov eax, [T + TC.layer]
+    dec eax
+    call release_raster
+.backed:
     call adhesion
     jmp support_paths
+
+load_bridge:
+    mov eax, [T + TC.layer]
+    test eax, eax
+    jnz .nonzero
+    mov dword [T + TC.direction], 0
+    mov dword [T + TC.grounded], 1
+    ret
+.nonzero:
+    imul eax, eax, LAYER_BYTES
+    add rax, [layers]
+    mov ecx, [rax + LAYER.dir]
+    mov [T + TC.direction], ecx
+    mov ecx, [rax + LAYER.grounded]
+    mov [T + TC.grounded], ecx
+    mov r13d, [rax + LAYER.score]
+    ret
+
+need_map:
+    mov edi, eax
+    cmp dword [supports], 0
+    jne .shared
+    mov edi, [T + TC.tid]
+.shared:
+    imul rdi, [raster_size]
+    add rdi, [need_grid]
+    ret
+
+%ifdef AVX2
+%define NEED_BLOCK 32
+%macro CLEAR_NEED 1
+    vmovdqu %1, ymm0
+%endmacro
+%else
+%define NEED_BLOCK 64
+%macro CLEAR_NEED 1
+    vmovdqu64 %1, zmm0
+%endmacro
+%endif
+
+need_task:
+    TRACE 2
+    call need_layer
+    mov ecx, [T + TC.needs]
+    test ecx, ecx
+    jz .backed
+    mov rsi, [T + TC.map]
+    ZERO64
+.clean:
+    mov eax, [T + NEED_LIST + rcx * 4 - 4]
+    CLEAR_NEED [rsi + rax]
+    dec ecx
+    jnz .clean
+    jmp .released
+.backed:
+    mov eax, [T + TC.layer]
+    dec eax
+    call release_raster
+.released:
+    mov eax, [T + TC.layer]
+    call release_raster
+    mov ecx, [gap_steps]
+    cmp ecx, 1
+    je .done
+    mov eax, [T + TC.layer]
+    sub eax, ecx
+    jns release_raster
+.done:
+    ret
+
+arrive:
+    cmp eax, [nlayers]
+    jae .done
+    mov ecx, 1
+    mov edx, [gap_steps]
+    cmp edx, 1
+    je .two
+    cmp eax, edx
+    sbb ecx, -1
+.two:
+    imul r8d, eax, LAYER_BYTES
+    add r8, [layers]
+    mov edx, 1
+    lock xadd [r8 + LAYER.arrived], edx
+    cmp edx, ecx
+    jne .done
+    mov [T + TC.layer], eax
+    call need_task
+    jmp publish_layer
+.done:
+    ret
+
+finish_contour:
+    mov eax, [T + TC.layer]
+    push rax
+    test eax, eax
+    jnz .above_bed
+    call publish_layer
+    jmp .next
+.above_bed:
+    call arrive
+.next:
+    mov eax, [rsp]
+    inc eax
+    call arrive
+    pop rax
+    mov ecx, [gap_steps]
+    cmp ecx, 1
+    je .done
+    add eax, ecx
+    jmp arrive
+.done:
+    ret
+
+release_raster:
+    imul eax, eax, LAYER_BYTES
+    add rax, [layers]
+    lock dec dword [rax + LAYER.uses]
+    jnz .done
+    mov ecx, [rax + LAYER.slot]
+    mov eax, ecx
+    shr eax, 6
+    and ecx, 63
+    lea rdx, [free_rasters]
+    lock bts qword [rdx + rax * 8], rcx
+.done:
+    ret
+
+take_slot:
+    xor eax, eax
+.word:
+    mov rcx, [rdx + rax * 8]
+    test rcx, rcx
+    jnz .some
+    inc eax
+    cmp eax, MAX_LAYERS / 64
+    jb .word
+    pause
+    jmp take_slot
+.some:
+    tzcnt rcx, rcx
+    lock btr qword [rdx + rax * 8], rcx
+    jnc take_slot
+    shl eax, 6
+    add eax, ecx
+    ret
+
+settle_layer:
+    mov eax, [T + TC.layer]
+    lea rsi, [layer_settled]
+    mov ecx, 1
+    xchg [rsi + rax], cl
+.advance:
+    mov eax, [settled]
+    cmp eax, [nlayers]
+    jae .done
+    cmp byte [rsi + rax], 0
+    je .done
+    lea ecx, [rax + 1]
+    lock cmpxchg [settled], ecx
+    jne .advance
+    sub eax, [reach_down]
+    js .advance
+    imul eax, eax, LAYER_BYTES
+    add rax, [layers]
+    mov r8, rax
+.held:
+    mov eax, [r8 + LAYER.held]
+    dec eax
+    js .advance
+    mov [r8 + LAYER.held], eax
+    movzx ecx, word [r8 + LAYER.blocks + rax * 2]
+    call drop_block
+    jmp .held
+.done:
+    ret
+
+take_raster:
+    mov eax, [T + TC.layer]
+    imul r12d, eax, LAYER_BYTES
+    add r12, [layers]
+    cmp dword [supports], 0
+    jne .fixed
+    mov ecx, [nlayers]
+    sub ecx, eax
+    xor edx, edx
+    cmp edx, eax
+    adc edx, 0
+    cmp ecx, 2
+    cmc
+    adc edx, 0
+    mov esi, [gap_steps]
+    cmp esi, 1
+    je .counted
+    cmp esi, ecx
+    adc edx, 0
+.counted:
+    mov [r12 + LAYER.uses], edx
+    lea rdx, [free_rasters]
+    call take_slot
+    mov [r12 + LAYER.slot], eax
+    mov ecx, [top_raster]
+.higher:
+    cmp ecx, eax
+    jae .counted_top
+    xchg eax, ecx
+    lock cmpxchg [top_raster], ecx
+    xchg eax, ecx
+    jne .higher
+.counted_top:
+.fixed:
+    mov rdi, [raster_size]
+    imul rdi, rax
+    add rdi, [model_grid]
+    mov [r12 + LAYER.raster], rdi
+    cmp dword [supports], 0
+    jne .done
+    mov rcx, rdi
+    mov rdx, [raster_size]
+    ZERO64
+.clear:
+    CLEAR64 rcx
+    add rcx, 64
+    sub rdx, 64
+    jnz .clear
+.done:
+    ret
 
 other_set:
     lea rax, [T + TC.setN0]

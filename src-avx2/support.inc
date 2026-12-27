@@ -30,54 +30,98 @@
 %endmacro
 
 phase_need:
-    mov r14d, [raster_stride]
-    mov r13, [raster_size]
-.claim:
     mov eax, 1
     lock xadd [next_need], eax
     inc eax
     cmp eax, [nlayers]
     jae .done
-    imul rax, r13
-    mov rsi, [model_grid]
-    mov rdi, [need_grid]
-    add rsi, rax
-    add rdi, rax
-    sub rsi, r13
+    mov [T + TC.layer], eax
+    imul ecx, eax, LAYER_BYTES
+    call need_layer
+    jmp phase_need
+.done:
+    ret
+
+need_layer:
+    mov r14d, [raster_stride]
+    mov r13, [raster_size]
+    mov eax, [T + TC.layer]
+    call need_map
+    mov [T + TC.map], rdi
+    imul ecx, eax, LAYER_BYTES
+    add rcx, [layers]
+    mov r11, [rcx + LAYER.raster]
+    mov rsi, [rcx - LAYER_BYTES + LAYER.raster]
     xor ebx, ebx
+    xor r10d, r10d
     mov r12d, [gap_steps]
-    dec r12d
-    jz .pitch
-    imul r12, r13
-    mov rdx, rsi
-    sub rdx, r12
+    cmp r12d, 1
+    je .loop_std
+    imul rdx, r13, -4
+    add rdx, [model_grid]
+    cmp eax, r12d
+    jb .fine
+    imul edx, r12d, LAYER_BYTES
+    sub rcx, rdx
+    mov rdx, [rcx + LAYER.raster]
 .fine:
-    mov r11, rdx
-    call box_1
+    vmovdqu ymm4, [r11 + rbx]
+    vptest ymm4, ymm4
+    jz .fine_skip
+    BOX rdx, 1
     vpor ymm10, ymm10, [rsi]
-    add rdx, 32
-    jmp .write
-.pitch:
-    cmp dword [height_um], 300
-    jb .standard
-    mov r11, rsi
-    call box_2
-    jmp .write
-.standard:
-    mov r11, rsi
-    call box_1
-.write:
-    vpandn ymm3, ymm10, [rsi + r13]
+    vpandn ymm3, ymm10, ymm4
+    vptest ymm3, ymm3
+    jz .fine_skip
     vmovdqu [rdi + rbx], ymm3
+    mov [T + NEED_LIST + r10 * 4], ebx
+    inc r10d
+.fine_skip:
+    add rdx, 32
     add rsi, 32
     add rbx, 32
     cmp rbx, r13
-    jae .claim
-    test r12, r12
-    jnz .fine
-    jmp .pitch
-.done:
-    ret
+    jb .fine
+    jmp .layer_done
+.loop_std:
+    cmp dword [height_um], 300
+    jae .thick
+.standard:
+    vmovdqu ymm4, [r11 + rbx]
+    vptest ymm4, ymm4
+    jz .std_skip
+    BOX rsi, 1
+    vpandn ymm3, ymm10, ymm4
+    vptest ymm3, ymm3
+    jz .std_skip
+    vmovdqu [rdi + rbx], ymm3
+    mov [T + NEED_LIST + r10 * 4], ebx
+    inc r10d
+.std_skip:
+    add rsi, 32
+    add rbx, 32
+    cmp rbx, r13
+    jb .standard
+    jmp .layer_done
+.thick:
+    vmovdqu ymm4, [r11 + rbx]
+    vptest ymm4, ymm4
+    jz .thick_skip
+    BOX rsi, 2
+    vpandn ymm3, ymm10, ymm4
+    vptest ymm3, ymm3
+    jz .thick_skip
+    vmovdqu [rdi + rbx], ymm3
+    mov [T + NEED_LIST + r10 * 4], ebx
+    inc r10d
+.thick_skip:
+    add rsi, 32
+    add rbx, 32
+    cmp rbx, r13
+    jb .thick
+.layer_done:
+    mov [T + TC.needs], r10d
+    jmp record_bridge_need
 
 phase_columns:
     mov r14d, [raster_stride]

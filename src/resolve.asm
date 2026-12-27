@@ -1,3 +1,165 @@
+make_bands:
+    lea r8, [T + RAW_BLOCKS]
+    mov r11d, [T + TC.nblocks]
+%ifdef AVX2
+    vpbroadcastd ymm5, [int_max]
+    vpbroadcastd ymm6, [int_min]
+    vmovdqa ymm3, ymm5
+    vmovdqa ymm4, ymm6
+    vpxor xmm7, xmm7, xmm7
+%else
+    vpbroadcastd zmm5, [int_max]
+    vpbroadcastd zmm6, [int_min]
+    vmovdqa32 zmm3, zmm5
+    vmovdqa32 zmm4, zmm6
+%endif
+    xor ecx, ecx
+.bounds:
+%ifdef AVX2
+    vpcmpeqd ymm0, ymm7, [r8 + rcx * 4 + B_MASK]
+    vpcmpeqd ymm2, ymm7, [r8 + rcx * 4 + B_MASK + 32]
+    vmovdqu ymm8, [r8 + rcx * 4 + B_Y0]
+    vmovdqu ymm9, [r8 + rcx * 4 + B_Y0 + 32]
+    vpblendvb ymm8, ymm8, ymm5, ymm0
+    vpblendvb ymm9, ymm9, ymm5, ymm2
+    vpminsd ymm0, ymm8, ymm9
+    vmovdqu ymm1, [r8 + rcx * 4 + B_Y1]
+    vpmaxsd ymm1, ymm1, [r8 + rcx * 4 + B_Y1 + 32]
+    vpminsd ymm3, ymm3, ymm0
+    vpmaxsd ymm4, ymm4, ymm1
+%else
+    vmovdqu32 zmm2, [r8 + rcx * 4 + B_MASK]
+    vptestmd k1, zmm2, zmm2
+    vmovdqa32 zmm0, zmm5
+    vmovdqu32 zmm0{k1}, [r8 + rcx * 4 + B_Y0]
+    vmovdqu32 zmm1, [r8 + rcx * 4 + B_Y1]
+    vpminsd zmm3, zmm3, zmm0
+    vpmaxsd zmm4, zmm4, zmm1
+%endif
+    add ecx, 16
+    cmp ecx, r11d
+    jb .bounds
+%ifdef AVX2
+    REDUCE_D mm3, mm2, vpminsd
+    REDUCE_D mm4, mm2, vpmaxsd
+%else
+    HMINSD mm3, mm2
+    HMAXSD mm4, mm2
+%endif
+    vmovd eax, xmm3
+    vmovd ecx, xmm4
+    mov [T + TC.band_low], eax
+    mov [T + TC.band_high], ecx
+    sub ecx, eax
+    or ecx, 1
+    bsr ecx, ecx
+    xor r8d, r8d
+    sub ecx, BAND_BITS
+    cmovs ecx, r8d
+    mov [T + TC.band_shift], ecx
+.sized:
+    lea rdi, [T + BAND_FIRST]
+    mov esi, 5
+    ZERO64
+.clear:
+    CLEAR64 rdi
+    add rdi, 64
+    dec esi
+    jnz .clear
+    lea r8, [T + RAW_BLOCKS]
+    lea r9, [T + BAND_FIRST]
+    mov r10d, [T + TC.band_low]
+    mov ecx, [T + TC.band_shift]
+    xor esi, esi
+.tally:
+    cmp dword [r8 + rsi * 4 + B_MASK], 0
+    je .tally_next
+    mov eax, [r8 + rsi * 4 + B_Y0]
+    mov edx, [r8 + rsi * 4 + B_Y1]
+    sub eax, r10d
+    sub edx, r10d
+    shr eax, cl
+    shr edx, cl
+    inc dword [r9 + rax * 4 + 4]
+    dec dword [r9 + rdx * 4 + 8]
+.tally_next:
+    inc esi
+    cmp esi, r11d
+    jb .tally
+    xor eax, eax
+    xor edx, edx
+    xor ebp, ebp
+.prefix:
+    add ebp, [r9 + rdx * 4]
+    add eax, ebp
+    mov [r9 + rdx * 4], eax
+    inc edx
+    cmp edx, 65
+    jb .prefix
+    cmp eax, BLOCKS - 64
+    jb .fits
+    mov dword [T + TC.band_shift], 31
+    jmp .sized
+.fits:
+    lea rdi, [T + BAND_LIST]
+    xor esi, esi
+.place:
+    cmp dword [r8 + rsi * 4 + B_MASK], 0
+    je .place_next
+    mov eax, [r8 + rsi * 4 + B_Y0]
+    mov edx, [r8 + rsi * 4 + B_Y1]
+    mov r12d, [r8 + rsi * 4 + B_X0]
+    mov r13d, [r8 + rsi * 4 + B_X1]
+    vmovd xmm0, eax
+    vmovd xmm1, edx
+    vmovd xmm2, [r8 + rsi * 4 + B_YS]
+    vmovd xmm3, [r8 + rsi * 4 + B_YE]
+    sub eax, r10d
+    sub edx, r10d
+    shr eax, cl
+    shr edx, cl
+.place_band:
+    mov ebp, [r9 + rax * 4]
+    mov [rdi + rbp * 4 + B_X0], r12d
+    mov [rdi + rbp * 4 + B_X1], r13d
+    vmovd [rdi + rbp * 4 + B_Y0], xmm0
+    vmovd [rdi + rbp * 4 + B_Y1], xmm1
+    vmovd [rdi + rbp * 4 + B_YS], xmm2
+    vmovd [rdi + rbp * 4 + B_YE], xmm3
+    mov [rdi + rbp * 4 + B_MASK], esi
+    inc ebp
+    mov [r9 + rax * 4], ebp
+    inc eax
+    cmp eax, edx
+    jbe .place_band
+.place_next:
+    inc esi
+    cmp esi, r11d
+    jb .place
+    ret
+
+%macro BAND_BEGIN 0
+    mov ecx, r14d
+    sar ecx, 1
+    cmp ecx, [T + TC.band_low]
+    jl .scanned
+    cmp ecx, [T + TC.band_high]
+    jg .scanned
+    sub ecx, [T + TC.band_low]
+    mov ebx, ecx
+    mov ecx, [T + TC.band_shift]
+    shr ebx, cl
+    xor ecx, ecx
+    test ebx, ebx
+    jz .band_first
+    mov ecx, [T + BAND_FIRST + rbx * 4 - 4]
+.band_first:
+    mov ebx, [T + BAND_FIRST + rbx * 4]
+    cmp ecx, ebx
+    jae .scanned
+    lea r10, [T + BAND_LIST]
+%endmacro
+
 %ifdef AVX2
 %include "src-avx2/winding.inc"
 %else
@@ -11,10 +173,39 @@ winding:
     mov ecx, r14d
     sar ecx, 1
     vpbroadcastd zmm17, ecx
+    push rbx
+    push rbp
     xor edx, edx
-    xor ecx, ecx
+    cmp dword [T + TC.banded], 0
+    je .grouped
+    BAND_BEGIN
+    jmp .scan
+.grouped:
+    xor ebx, ebx
+.groups:
+    vpcmpd k1, zmm17, [T + RAW_GROUPS + rbx * 4 + B_Y0], GE
+    vpcmpd k1{k1}, zmm17, [T + RAW_GROUPS + rbx * 4 + B_Y1], LT
+    vpcmpd k1{k1}, zmm16, [T + RAW_GROUPS + rbx * 4 + B_X1], LE
+    kmovw ebp, k1
+    test ebp, ebp
+    jz .groups_next
+.group:
+    tzcnt ecx, ebp
+    blsr ebp, ebp
+    add ecx, ebx
+    shl ecx, 4
+    mov [T + SCRATCH + 600], ebx
+    lea ebx, [rcx + 16]
 .scan:
-    vpcmpd k1, zmm17, [r10 + rcx * 4 + B_Y0], GE
+    mov esi, ebx
+    sub esi, ecx
+    mov edi, 16
+    cmp esi, edi
+    cmova esi, edi
+    mov edi, 0xFFFF
+    bzhi edi, edi, esi
+    kmovw k1, edi
+    vpcmpd k1{k1}, zmm17, [r10 + rcx * 4 + B_Y0], GE
     vpcmpd k1{k1}, zmm17, [r10 + rcx * 4 + B_Y1], LT
     vpcmpd k1{k1}, zmm16, [r10 + rcx * 4 + B_X1], LE
     kortestw k1, k1
@@ -39,7 +230,9 @@ winding:
     blsr esi, esi
     add edi, ecx
     mov r11d, [r10 + rdi * 4 + B_MASK]
-    kmovw k6, r11d
+    cmp dword [T + TC.banded], 0
+    cmovne edi, r11d
+    kmovw k6, [T + RAW_BLOCKS + rdi * 4 + B_MASK]
     shl edi, 4
     vmovdqu32 zmm0, [r8 + rdi * 4]
     vmovdqu32 zmm1, [r8 + rdi * 4 + 4]
@@ -105,8 +298,20 @@ winding:
     jnz .straddle
 .scan_next:
     add ecx, 16
-    cmp ecx, [T + TC.nblocks]
+    cmp ecx, ebx
     jb .scan
+    cmp dword [T + TC.banded], 0
+    jne .scanned
+    mov ebx, [T + SCRATCH + 600]
+    test ebp, ebp
+    jnz .group
+.groups_next:
+    add ebx, 16
+    cmp ebx, [T + TC.raw_groups]
+    jb .groups
+.scanned:
+    pop rbp
+    pop rbx
 %endif
     mov ecx, [r9 + rax * 4 + 4]
     cmp ecx, [r9 + rax * 4]
@@ -140,6 +345,158 @@ add_event:
     vmovsd [rdi + rdx * 8], FP_TEMP
     ret
 
+%define RADIX_COUNTS (SCRATCH + 1024)
+sort_raw_blocks:
+    cmp r10d, 48
+    jbe .small
+    push rbp
+    push r12
+    push r13
+    push r14
+    lea rdi, [T + SB_KEY]
+    mov r12d, 0x7FFFFFFF
+    xor ecx, ecx
+.lowest:
+    mov eax, [rbx + rcx * 4 + B_X0]
+    cmp eax, r12d
+    cmovl r12d, eax
+    inc ecx
+    cmp ecx, r10d
+    jb .lowest
+    lea r8, [T + RADIX_COUNTS]
+    mov rsi, r8
+    mov ecx, 96
+    ZERO64
+.zero:
+    CLEAR64 rsi
+    add rsi, 64
+    dec ecx
+    jnz .zero
+    xor edx, edx
+.collect:
+    cmp dword [rbx + rcx * 4 + B_MASK], 0
+    je .collect_next
+    mov eax, [rbx + rcx * 4 + B_X0]
+    sub eax, r12d
+    mov r9d, eax
+    and r9d, 511
+    inc dword [r8 + r9 * 4]
+    mov r9d, eax
+    shr r9d, 9
+    and r9d, 511
+    inc dword [r8 + r9 * 4 + 2048]
+    mov r9d, eax
+    shr r9d, 18
+    inc dword [r8 + r9 * 4 + 4096]
+    shl rax, 32
+    or rax, rcx
+    mov [rdi + rdx * 8], rax
+    inc edx
+.collect_next:
+    inc ecx
+    cmp ecx, r10d
+    jb .collect
+    cmp edx, 2
+    jb .no_sort
+    mov ebp, edx
+    lea r9, [T + SB_SWAP]
+    mov r13d, 32
+.pass:
+    mov rax, [rdi]
+    shrx rax, rax, r13
+    and eax, 511
+    cmp [r8 + rax * 4], ebp
+    je .pass_next
+    xor eax, eax
+    xor ecx, ecx
+.prefix:
+    mov edx, [r8 + rcx * 4]
+    mov [r8 + rcx * 4], eax
+    add eax, edx
+    inc ecx
+    cmp ecx, 512
+    jb .prefix
+    xor ecx, ecx
+.move:
+    mov rax, [rdi + rcx * 8]
+    shrx rdx, rax, r13
+    and edx, 511
+    mov esi, [r8 + rdx * 4]
+    mov [r9 + rsi * 8], rax
+    inc esi
+    mov [r8 + rdx * 4], esi
+    inc ecx
+    cmp ecx, ebp
+    jb .move
+    xchg rdi, r9
+.pass_next:
+    add r8, 2048
+    add r13d, 9
+    cmp r13d, 59
+    jb .pass
+    mov r8, rdi
+.scatter:
+    xor ecx, ecx
+.sc_loop:
+    mov eax, [r8 + rcx * 8]
+    mov [T + SB_ORIG + rcx * 4], eax
+    mov edx, [rbx + rax * 4 + B_X0]
+    mov [T + SB_BLOCKS + B_X0 + rcx * 4], edx
+    mov edx, [rbx + rax * 4 + B_Y0]
+    mov [T + SB_BLOCKS + B_Y0 + rcx * 4], edx
+    mov edx, [rbx + rax * 4 + B_X1]
+    mov [T + SB_BLOCKS + B_X1 + rcx * 4], edx
+    mov edx, [rbx + rax * 4 + B_Y1]
+    mov [T + SB_BLOCKS + B_Y1 + rcx * 4], edx
+    inc ecx
+    cmp ecx, ebp
+    jb .sc_loop
+    mov eax, 0x7FFFFFFF
+    mov edx, 0x80000000
+    mov esi, 16
+.spad:
+    mov [T + SB_BLOCKS + B_X0 + rcx * 4], eax
+    mov [T + SB_BLOCKS + B_Y0 + rcx * 4], eax
+    mov [T + SB_BLOCKS + B_X1 + rcx * 4], edx
+    mov [T + SB_BLOCKS + B_Y1 + rcx * 4], edx
+    inc ecx
+    dec esi
+    jnz .spad
+    mov eax, ebp
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    ret
+.no_sort:
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+.small:
+    xor eax, eax
+    ret
+
+%macro CLOSED_PAIRS 0
+    popcnt edx, edx
+    lea eax, [rsi + rdx]
+    mov edi, [r8 + rax * 4]
+    mov eax, [r9 + rax * 4]
+    sub edi, [r8 + rsi * 4]
+    sub eax, [r9 + rsi * 4]
+    or edi, eax
+    xor eax, eax
+    test edi, edi
+    jnz %%open
+    inc eax
+    xor edi, edi
+    cmp edx, 9
+    sete dil
+    add eax, edi
+%%open:
+    cmp ecx, eax
+%endmacro
+
 %ifdef AVX2
 %include "src-avx2/crossings.inc"
 %else
@@ -149,6 +506,169 @@ find_crossings:
     lea rbx, [T + RAW_BLOCKS]
     mov r10d, [T + TC.nblocks]
     mov dword [T + TC.nev], 1
+    call sort_raw_blocks
+    test eax, eax
+    jz .linear_start
+    lea r8, [T + RAW_X]
+    lea r9, [T + RAW_Y]
+    mov r10d, eax
+    xor ebp, ebp
+.sp_outer:
+    mov eax, [T + SB_ORIG + rbp * 4]
+    mov [T + SCRATCH + 544], eax
+    mov edx, [T + SB_BLOCKS + B_X1 + rbp * 4]
+    mov [T + SCRATCH + 548], edx
+    vpbroadcastd zmm20, [T + SB_BLOCKS + B_X0 + rbp * 4]
+    vpbroadcastd zmm21, [T + SB_BLOCKS + B_Y0 + rbp * 4]
+    vpbroadcastd zmm22, [T + SB_BLOCKS + B_X1 + rbp * 4]
+    vpbroadcastd zmm23, [T + SB_BLOCKS + B_Y1 + rbp * 4]
+    mov esi, eax
+    shl esi, 4
+    vmovdqu32 zmm0, [r8 + rsi * 4]
+    vmovdqu32 zmm1, [r8 + rsi * 4 + 4]
+    vmovdqu32 zmm2, [r9 + rsi * 4]
+    vmovdqu32 zmm3, [r9 + rsi * 4 + 4]
+    vpminsd zmm24, zmm0, zmm1
+    vpminsd zmm25, zmm2, zmm3
+    vpmaxsd zmm26, zmm0, zmm1
+    vpmaxsd zmm27, zmm2, zmm3
+    mov r11d, ebp
+    mov edx, [rbx + rax * 4 + B_MASK]
+    cmp edx, 3
+    jbe .sp_mono
+    kmovw k6, edx
+    vpxord zmm4, zmm4, zmm4
+    vpsubd zmm5, zmm1, zmm0
+    vpsubd zmm6, zmm3, zmm2
+    vpcmpd k2{k6}, zmm5, zmm4, GT
+    kmovw ecx, k2
+    cmp ecx, edx
+    je .sp_mono
+    vpcmpd k2{k6}, zmm5, zmm4, LT
+    kmovw ecx, k2
+    cmp ecx, edx
+    je .sp_mono
+    vpcmpd k2{k6}, zmm6, zmm4, GT
+    kmovw ecx, k2
+    cmp ecx, edx
+    je .sp_mono
+    vpcmpd k2{k6}, zmm6, zmm4, LT
+    kmovw ecx, k2
+    cmp ecx, edx
+    je .sp_mono
+    vpbroadcastd zmm4, [int_max]
+    vmovdqa32 zmm4{k6}, zmm24
+    xor ecx, ecx
+%assign box_turn 1
+%rep 8
+    valignd zmm5, zmm4, zmm4, box_turn
+    valignd zmm6, zmm26, zmm26, box_turn
+    valignd zmm7, zmm25, zmm25, box_turn
+    valignd zmm8, zmm27, zmm27, box_turn
+    vpcmpd k2, zmm4, zmm6, LE
+    vpcmpd k2{k2}, zmm5, zmm26, LE
+    vpcmpd k2{k2}, zmm25, zmm8, LE
+    vpcmpd k2{k2}, zmm7, zmm27, LE
+    kmovw eax, k2
+%if box_turn == 1
+    and eax, 0x8000
+%endif
+    popcnt eax, eax
+    add ecx, eax
+%assign box_turn box_turn + 1
+%endrep
+    CLOSED_PAIRS
+    je .sp_mono
+    jmp .sp_others
+.sp_mono:
+    inc r11d
+    cmp r11d, r10d
+    jae .sp_outer_next
+.sp_others:
+    mov eax, [T + SB_BLOCKS + B_X0 + r11 * 4]
+    cmp eax, [T + SCRATCH + 548]
+    jg .sp_outer_next
+    vpcmpd k1, zmm22, [T + SB_BLOCKS + B_X0 + r11 * 4], GE
+    vpcmpd k1{k1}, zmm20, [T + SB_BLOCKS + B_X1 + r11 * 4], LE
+    vpcmpd k1{k1}, zmm23, [T + SB_BLOCKS + B_Y0 + r11 * 4], GE
+    vpcmpd k1{k1}, zmm21, [T + SB_BLOCKS + B_Y1 + r11 * 4], LE
+    kmovw r12d, k1
+    test r12d, r12d
+    jz .sp_others_next
+.sp_pair:
+    tzcnt edi, r12d
+    blsr r12d, r12d
+    add edi, r11d
+    mov edi, [T + SB_ORIG + rdi * 4]
+    mov eax, [T + SCRATCH + 544]
+    vpcmpd k2, zmm26, [rbx + rdi * 4 + B_X0]{1to16}, GE
+    vpcmpd k2{k2}, zmm24, [rbx + rdi * 4 + B_X1]{1to16}, LE
+    vpcmpd k2{k2}, zmm27, [rbx + rdi * 4 + B_Y0]{1to16}, GE
+    vpcmpd k2{k2}, zmm25, [rbx + rdi * 4 + B_Y1]{1to16}, LE
+    kmovw r13d, k2
+    and r13d, [rbx + rax * 4 + B_MASK]
+    jz .sp_pair_next
+    kmovw k6, [rbx + rdi * 4 + B_MASK]
+    mov r14d, edi
+    shl r14d, 4
+    vmovdqu32 zmm4, [r8 + r14 * 4]
+    vmovdqu32 zmm5, [r8 + r14 * 4 + 4]
+    vmovdqu32 zmm6, [r9 + r14 * 4]
+    vmovdqu32 zmm7, [r9 + r14 * 4 + 4]
+    vpminsd zmm8, zmm4, zmm5
+    vpmaxsd zmm9, zmm4, zmm5
+    vpminsd zmm10, zmm6, zmm7
+    vpmaxsd zmm11, zmm6, zmm7
+.sp_edge:
+    tzcnt ecx, r13d
+    blsr r13d, r13d
+    lea eax, [rsi + rcx]
+    vpbroadcastd zmm12, [r8 + rax * 4]
+    vpbroadcastd zmm13, [r8 + rax * 4 + 4]
+    vpbroadcastd zmm14, [r9 + rax * 4]
+    vpbroadcastd zmm15, [r9 + rax * 4 + 4]
+    vpminsd zmm16, zmm12, zmm13
+    vpmaxsd zmm17, zmm12, zmm13
+    vpminsd zmm18, zmm14, zmm15
+    vpmaxsd zmm19, zmm14, zmm15
+    vpcmpd k3{k6}, zmm17, zmm8, GE
+    vpcmpd k3{k3}, zmm16, zmm9, LE
+    vpcmpd k3{k3}, zmm19, zmm10, GE
+    vpcmpd k3{k3}, zmm18, zmm11, LE
+    kmovw edx, k3
+    lea ecx, [rax + 1]
+    sub ecx, r14d
+    cmp ecx, 17
+    ja .sp_tested
+    je .sp_adj_prev
+    mov edi, -2
+    shl edi, cl
+    and edx, edi
+    jmp .sp_tested
+.sp_adj_prev:
+    and edx, 0x7FFF
+.sp_tested:
+    test edx, edx
+    jz .sp_enext
+    call test_edges
+.sp_enext:
+    test r13d, r13d
+    jnz .sp_edge
+.sp_pair_next:
+    test r12d, r12d
+    jnz .sp_pair
+.sp_others_next:
+    add r11d, 16
+    cmp r11d, r10d
+    jb .sp_others
+.sp_outer_next:
+    inc ebp
+    cmp ebp, r10d
+    jb .sp_outer
+    ret
+.linear_start:
+    lea r8, [T + RAW_X]
+    lea r9, [T + RAW_Y]
     xor ebp, ebp
 .outer:
     mov eax, [rbx + rbp * 4 + B_MASK]
@@ -198,7 +718,6 @@ find_crossings:
     kmovw k6, [rbx + rdi * 4 + B_MASK]
     mov r14d, edi
     shl r14d, 4
-.reload:
     vmovdqu32 zmm4, [r8 + r14 * 4]
     vmovdqu32 zmm5, [r8 + r14 * 4 + 4]
     vmovdqu32 zmm6, [r9 + r14 * 4]
@@ -232,14 +751,11 @@ find_crossings:
     and edx, edi
 .tested:
     test edx, edx
-    jnz .exact
+    jz .enext
+    call test_edges
+.enext:
     test r13d, r13d
     jnz .edge
-    jmp .pair_next
-.exact:
-    call test_edges
-    test r13d, r13d
-    jnz .reload
 .pair_next:
     test r12d, r12d
     jnz .pair
@@ -254,159 +770,125 @@ find_crossings:
     ret
 
 test_edges:
-    mov [T + SCRATCH + 512], edx
+    blsr edi, edx
+    jnz .multi
+    tzcnt ecx, edx
+    add ecx, r14d
+    jmp .pair
+.multi:
     mov [T + SCRATCH + 516], eax
-    vpsubd zmm0, zmm4, zmm12
-    vpsubd zmm1, zmm6, zmm14
-    vpsubd zmm2, zmm5, zmm12
-    vpsubd zmm3, zmm7, zmm14
-    vpsubd zmm16, zmm13, zmm4
-    vpsubd zmm17, zmm15, zmm6
-    vpsubd zmm13, zmm13, zmm12
-    vpsubd zmm15, zmm15, zmm14
-    vpsubd zmm5, zmm5, zmm4
-    vpsubd zmm7, zmm7, zmm6
-    vcvtdq2pd zmm18, ymm13
-    vcvtdq2pd zmm19, ymm15
-    vcvtdq2pd zmm12, ymm12
-    vcvtdq2pd zmm14, ymm14
-    xor edi, edi
-.half:
-    kmovb k1, edx
-    kortestb k1, k1
-    jz .half_next
-    vcvtdq2pd zmm4, ymm0
-    vcvtdq2pd zmm6, ymm1
-    vcvtdq2pd zmm8, ymm2
-    vcvtdq2pd zmm9, ymm3
-    vcvtdq2pd zmm10, ymm5
-    vcvtdq2pd zmm11, ymm7
-    vcvtdq2pd zmm28, ymm16
-    vcvtdq2pd zmm29, ymm17
-    vmulpd zmm30, zmm18, zmm6
-    vfnmadd231pd zmm30, zmm19, zmm4
-    vmulpd zmm8, zmm19, zmm8
-    vfmsub231pd zmm8, zmm18, zmm9
-    vmulpd zmm9, zmm11, zmm4
-    vfnmadd231pd zmm9, zmm10, zmm6
-    vmulpd zmm10, zmm10, zmm29
-    vfnmadd231pd zmm10, zmm11, zmm28
-    vpxorq zmm31, zmm31, zmm31
-    vcmppd k2, zmm30, zmm31, 14
-    vcmppd k3, zmm8, zmm31, 14
-    vcmppd k4, zmm9, zmm31, 14
-    vcmppd k5, zmm10, zmm31, 14
-    kxorb k2, k2, k3
-    kxorb k4, k4, k5
-    kandb k2, k2, k4
-    kandb k2, k2, k1
-    kortestb k2, k2
-    jz .half_next
-    vsubpd zmm11, zmm9, zmm10
-    vdivpd zmm11, zmm9, zmm11
-    vsubpd zmm28, zmm30, zmm8
-    vdivpd zmm28, zmm30, zmm28
-    vmovapd zmm29, zmm11
-    vfmadd213pd zmm29, zmm18, zmm12
-    vmovapd zmm31, zmm11
-    vfmadd213pd zmm31, zmm19, zmm14
-    vmovapd [T + SCRATCH], zmm11
-    vmovapd [T + SCRATCH + 64], zmm28
-    vcvtpd2dq ymm29, zmm29
-    vcvtpd2dq ymm31, zmm31
-    vmovdqa32 [T + SCRATCH + 128], ymm29
-    vmovdqa32 [T + SCRATCH + 160], ymm31
-    kmovb eax, k3
-    mov [T + SCRATCH + 520], eax
-    kmovb eax, k5
-    mov [T + SCRATCH + 524], eax
-    push rsi
-    push r8
-    push r9
-    push rdi
-    push r11
-    push r10
-    push r13
-    push r12
-    push rbx
-    mov r10d, edi
-    kmovb r11d, k2
-.hit:
-    tzcnt ebx, r11d
-    blsr r11d, r11d
-    mov r12d, [T + SCRATCH + 516]
-    lea r13d, [r14 + rbx]
-    add r13d, r10d
-    lea r8, [T + RAW_X]
-    lea r9, [T + RAW_Y]
-    mov eax, [r8 + r13 * 4 + 4]
-    cmp eax, [r8 + r12 * 4]
+    mov [T + SCRATCH + 512], edx
+.mloop:
+    mov edx, [T + SCRATCH + 512]
+    tzcnt ecx, edx
+    blsr edx, edx
+    mov [T + SCRATCH + 512], edx
+    add ecx, r14d
+    mov eax, [T + SCRATCH + 516]
+    call .pair
+    cmp dword [T + SCRATCH + 512], 0
+    jnz .mloop
+    ret
+.pair:
+    mov edi, eax
+    cmp eax, ecx
+    cmova eax, ecx
+    cmova ecx, edi
+    vmovq xmm0, [r8 + rax * 4]
+    vmovq xmm1, [r9 + rax * 4]
+    vmovq xmm2, [r8 + rcx * 4]
+    vmovq xmm3, [r9 + rcx * 4]
+    vcvtdq2pd xmm0, xmm0
+    vcvtdq2pd xmm1, xmm1
+    vcvtdq2pd xmm2, xmm2
+    vcvtdq2pd xmm3, xmm3
+    vmovddup xmm13, xmm0
+    vunpckhpd xmm14, xmm0, xmm0
+    vsubsd xmm14, xmm14, xmm13
+    vmovddup xmm14, xmm14
+    vmovddup xmm16, xmm1
+    vunpckhpd xmm17, xmm1, xmm1
+    vsubsd xmm17, xmm17, xmm16
+    vmovddup xmm17, xmm17
+    vsubpd xmm18, xmm2, xmm13
+    vsubpd xmm19, xmm3, xmm16
+    vmulpd xmm28, xmm14, xmm19
+    vfnmadd231pd xmm28, xmm17, xmm18
+    vmovddup xmm15, xmm2
+    vunpckhpd xmm29, xmm2, xmm2
+    vsubsd xmm29, xmm29, xmm15
+    vmovddup xmm29, xmm29
+    vmovddup xmm12, xmm3
+    vunpckhpd xmm2, xmm3, xmm3
+    vsubsd xmm2, xmm2, xmm12
+    vmovddup xmm2, xmm2
+    vsubpd xmm0, xmm0, xmm15
+    vsubpd xmm1, xmm1, xmm12
+    vmulpd xmm29, xmm29, xmm1
+    vfnmadd231pd xmm29, xmm2, xmm0
+    vpxorq xmm31, xmm31, xmm31
+    vcmppd k1, xmm28, xmm31, 14
+    vcmppd k2, xmm29, xmm31, 14
+    kmovb edi, k1
+    kmovb edx, k2
+    lea edx, [rdx + rdi * 4]
+    mov edi, 0x0660
+    bt edi, edx
+    jnc .ret
+    mov edi, [r8 + rcx * 4 + 4]
+    cmp edi, [r8 + rax * 4]
     jne .apart
-    mov eax, [r9 + r13 * 4 + 4]
-    cmp eax, [r9 + r12 * 4]
-    je .hit_next
+    mov edi, [r9 + rcx * 4 + 4]
+    cmp edi, [r9 + rax * 4]
+    je .ret
 .apart:
+    kmovb edx, k2
+    vunpckhpd xmm0, xmm29, xmm29
+    vsubsd xmm0, xmm29, xmm0
+    vdivsd xmm0, xmm29, xmm0
+    vunpckhpd xmm1, xmm28, xmm28
+    vsubsd xmm1, xmm28, xmm1
+    vdivsd xmm1, xmm28, xmm1
+    vmovapd xmm2, xmm0
+    vfmadd213sd xmm2, xmm14, xmm13
+    vmovapd xmm3, xmm0
+    vfmadd213sd xmm3, xmm17, xmm16
+    vcvtsd2si edi, xmm2
+    mov [T + SCRATCH + 520], edi
+    vcvtsd2si edi, xmm3
+    mov [T + SCRATCH + 524], edi
+    mov [T + SCRATCH + 528], eax
+    mov [T + SCRATCH + 532], ecx
     mov eax, [T + TC.nev]
     cmp eax, NODES - 2
     jae too_complex
     inc dword [T + TC.nev]
-    mov ecx, [T + SCRATCH + 128 + rbx * 4]
-    lea r8, [T + NODE_X]
-    mov [r8 + rax * 4], ecx
-    mov ecx, [T + SCRATCH + 160 + rbx * 4]
-    lea r8, [T + NODE_Y]
-    mov [r8 + rax * 4], ecx
-    lea r8, [T + NODE_OUT]
-    mov dword [r8 + rax * 4], 0
-    lea r8, [T + EV_SIGN]
+    mov edi, [T + SCRATCH + 520]
+    mov [T + NODE_X + rax * 4], edi
+    mov edi, [T + SCRATCH + 524]
+    mov [T + NODE_Y + rax * 4], edi
+    mov dword [T + NODE_OUT + rax * 4], 0
+    mov edi, edx
+    and edi, 2
+    dec edi
     lea edx, [rax * 2]
-    xor ecx, ecx
-    bt [T + SCRATCH + 524], ebx
-    adc ecx, ecx
-    lea ecx, [rcx * 2 - 1]
-    mov [r8 + rdx * 4], ecx
-    xor ecx, ecx
-    bt [T + SCRATCH + 520], ebx
-    adc ecx, ecx
-    lea ecx, [rcx * 2 - 1]
-    mov [r8 + rdx * 4 + 4], ecx
-    push rdx
-    mov eax, r12d
-    vmovsd xmm30, [T + SCRATCH + rbx * 8]
+    mov [T + EV_SIGN + rdx * 4], edi
+    kmovb edi, k1
+    and edi, 2
+    dec edi
+    mov [T + EV_SIGN + rdx * 4 + 4], edi
+    push rsi
+    push r8
+    mov eax, [T + SCRATCH + 528]
+    vmovapd xmm30, xmm0
     call add_event
-    pop rdx
     inc edx
-    mov eax, r13d
-    vmovsd xmm30, [T + SCRATCH + 64 + rbx * 8]
+    mov eax, [T + SCRATCH + 532]
+    vmovapd xmm30, xmm1
     call add_event
-.hit_next:
-    test r11d, r11d
-    jnz .hit
-    pop rbx
-    pop r12
-    pop r13
-    pop r10
-    pop r11
-    pop rdi
-    pop r9
     pop r8
     pop rsi
-.half_next:
-    test edi, edi
-    jnz .done
-    mov edi, 8
-    mov edx, [T + SCRATCH + 512]
-    shr edx, 8
-    vextracti64x4 ymm0, zmm0, 1
-    vextracti64x4 ymm1, zmm1, 1
-    vextracti64x4 ymm2, zmm2, 1
-    vextracti64x4 ymm3, zmm3, 1
-    vextracti64x4 ymm5, zmm5, 1
-    vextracti64x4 ymm7, zmm7, 1
-    vextracti64x4 ymm16, zmm16, 1
-    vextracti64x4 ymm17, zmm17, 1
-    jmp .half
-.done:
+.ret:
     ret
 %endif
 
@@ -589,6 +1071,21 @@ resolve:
     lea rbx, [T + RAW_BLOCKS]
     lea rsi, [T + TC.setRaw]
     call make_blocks
+    mov ecx, [T + TC.nblocks]
+    xor eax, eax
+    cmp ecx, BAND_LEAST
+    seta al
+    mov [T + TC.banded], eax
+    jbe .few
+    push rbx
+    call make_bands
+    pop rbx
+    jmp .indexed
+.few:
+    lea rdi, [T + RAW_GROUPS]
+    call make_groups
+    mov [T + TC.raw_groups], eax
+.indexed:
     mov ecx, [T + TC.setRaw + SET.ns]
     add ecx, 15
     shr ecx, 4

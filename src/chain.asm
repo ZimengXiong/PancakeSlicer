@@ -1,3 +1,5 @@
+%define SLOT_TAG 0x7FF80000
+%define SLOT_INDEX 0x7FFFF
 close_contour:
     lea edx, [rax + rcx]
     mov r8, [rdi + SET.x]
@@ -30,13 +32,8 @@ too_complex:
 chain_layer:
     mov eax, [T + TC.layer]
     mov r8, [layer_first]
-    mov rsi, [r8 + rax * 8]
     mov rcx, [r8 + rax * 8 + 8]
-    sub rcx, rsi
-    shl rsi, 4
-    add rsi, [segments]
-    mov [T + TC.seg], rsi
-    mov [T + TC.nseg], ecx
+    sub rcx, [r8 + rax * 8]
     mov dword [T + TC.setA + SET.nc], 0
     mov dword [T + TC.setA + SET.ns], 16
     test ecx, ecx
@@ -45,19 +42,22 @@ chain_layer:
 .some:
     cmp ecx, SLOTS / 4
     ja too_complex
+    call cut_layer
     mov r12d, ecx
-    lea eax, [rcx * 2 + 15]
-    bsr eax, eax
-    inc eax
+    mov eax, ecx
+    shr eax, 2
+    or eax, 63
+    bsr ecx, eax
+    inc ecx
+    lea rsi, [T + SEGS]
     mov r14d, 64
-    sub r14d, eax
-    mov ecx, eax
+    sub r14d, ecx
     mov r13d, 1
     shl r13d, cl
     lea r8, [T + TABLE]
     mov rdi, r8
     mov ecx, r13d
-    shr ecx, 4
+    shr ecx, 1
     ZERO64
 .clear_table:
     CLEAR64 rdi
@@ -82,65 +82,103 @@ chain_layer:
     cmp rax, [rdi + 8]
     je .insert_next
     imul rax, rbx
-    shrx rax, rax, r14
-.insert_probe:
-    cmp dword [r8 + rax * 4], 0
-    je .insert_put
-    inc eax
-    and eax, r13d
-    jmp .insert_probe
-.insert_put:
-    lea edx, [rcx + 1]
-    mov [r8 + rax * 4], edx
+    shrx rdx, rax, r14
+    shr rax, 14
+    and eax, SLOT_TAG
+    lea eax, [rax + rcx - 0x80000000]
+.insert_bucket:
+    mov ebp, edx
+    shl rbp, 5
+    vmovdqa ymm0, [r8 + rbp]
+    vmovmskps r11d, ymm0
+    popcnt r11d, r11d
+    cmp r11d, 8
+    je .insert_full
+    lea rbp, [rbp + r11 * 4]
+    mov [r8 + rbp], eax
 .insert_next:
     add rdi, 16
     inc ecx
     cmp ecx, r12d
     jb .insert
-
+    jmp .inserted
+.insert_full:
+    inc edx
+    and edx, r13d
+    jmp .insert_bucket
+.inserted:
+    mov r12, rdi
     lea r10, [T + SUCC]
     mov rdi, rsi
-    xor ecx, ecx
     xor ebp, ebp
+    vpbroadcastd ymm2, [slot_key]
+    vpxor xmm3, xmm3, xmm3
 .link:
     mov r11, [rdi + 8]
     mov eax, -2
     cmp r11, [rdi]
     je .link_store
-    mov rdx, r11
-    imul rdx, rbx
-    shrx rdx, rdx, r14
-.link_probe:
-    mov eax, [r8 + rdx * 4]
+    mov rax, r11
+    imul rax, rbx
+    shrx r15, rax, r14
+    shr rax, 14
+    and eax, SLOT_TAG
+    or eax, 0x80000000
+    vmovd xmm1, eax
+    vpbroadcastd ymm1, xmm1
+.link_bucket:
+    shl r15, 5
+    vpand ymm0, ymm2, [r8 + r15]
+    vpcmpeqd ymm0, ymm0, ymm1
+    vmovmskps eax, ymm0
     test eax, eax
-    jz .link_none
-    js .link_step
-    lea r15, [rax - 1]
-    shl r15, 4
-    cmp [rsi + r15], r11
-    je .link_hit
-.link_step:
-    inc edx
-    and edx, r13d
-    jmp .link_probe
-.link_hit:
-    mov dword [r8 + rdx * 4], -1
-    mov byte [r9 + rax - 1], 1
-    jmp .link_store
+    jz .link_absent
+.link_try:
+    tzcnt ecx, eax
+    lea rcx, [r15 + rcx * 4]
+    mov edx, [r8 + rcx]
+    and edx, SLOT_INDEX
+    shl rdx, 4
+    cmp [rsi + rdx], r11
+    jne .link_other
+    mov dword [r8 + rcx], 1
+    shr edx, 4
+    mov byte [r9 + rdx], 1
+    lea eax, [rdx + 1]
+.link_store:
+    mov [rdi + 8], eax
+.link_store_zero:
+    mov [r10], eax
+    add r10, 4
+    add rdi, 16
+    cmp rdi, r12
+    jb .link
+    jmp .linked
+.link_other:
+    blsr eax, eax
+    jnz .link_try
+.link_absent:
+    vpcmpeqd ymm0, ymm3, [r8 + r15]
+    vmovmskps eax, ymm0
+    test eax, eax
+    jnz .link_none
+    shr r15, 5
+    inc r15d
+    and r15d, r13d
+    jmp .link_bucket
 .link_none:
     inc ebp
-.link_store:
-    mov [r10 + rcx * 4], eax
-    add rdi, 16
-    inc ecx
-    cmp ecx, r12d
-    jb .link
+    xor eax, eax
+    jmp .link_store_zero
+.linked:
+    sub r12, rsi
+    shr r12, 4
     lea T, [r8 - TABLE]
 
     mov dword [T + TC.nopen], 0
     mov dword [T + TC.nopenpt], 0
     test ebp, ebp
-    jz .closed
+    jz .closed_fast
     lock inc dword [repairs]
     call collect_open
 .closed:
@@ -184,6 +222,44 @@ chain_layer:
     jb .loop
     cmp dword [T + TC.nopen], 0
     jne join_open
+    ret
+.closed_fast:
+    xor ebx, ebx
+    mov r13, [T + TC.setA + SET.x]
+    mov r14, [T + TC.setA + SET.y]
+.floop:
+    mov rax, rbx
+    shl rax, 4
+    mov edx, [rsi + rax + 8]
+    test edx, edx
+    jle .floop_next
+    mov ebp, [T + TC.setA + SET.ns]
+    lea ecx, [rbp + r12]
+    cmp ecx, SLOTS - 65536
+    ja too_complex
+    mov ecx, ebp
+.fpoint:
+    mov dword [rsi + rax + 8], -2
+    mov r8d, [rsi + rax]
+    mov r9d, [rsi + rax + 4]
+    mov [r13 + rcx * 4], r8d
+    mov [r14 + rcx * 4], r9d
+    inc ecx
+    lea eax, [rdx - 1]
+    shl rax, 4
+    mov edx, [rsi + rax + 8]
+    cmp edx, -2
+    jne .fpoint
+    sub ecx, ebp
+    cmp ecx, 3
+    jb .floop_next
+    mov eax, ebp
+    lea rdi, [T + TC.setA]
+    call close_contour
+.floop_next:
+    inc ebx
+    cmp ebx, r12d
+    jb .floop
     ret
 
 collect_open:

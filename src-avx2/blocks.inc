@@ -2,8 +2,9 @@
     vpbroadcastd ymm15, [int_min]
     vpxor xmm13, xmm13, xmm13
     mov rdi, rbx
-    add ecx, 7
-    shr ecx, 3
+    add ecx, 15
+    shr ecx, 4
+    add ecx, ecx
 .fill:
     vmovdqa [rdi + B_X0], ymm14
     vmovdqa [rdi + B_Y1], ymm15

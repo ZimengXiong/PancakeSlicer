@@ -9,6 +9,7 @@ _start:
     call count_cpus
     call map_input
     call make_arena
+    call plan_chunks
     cmp dword [ntri], SMALL_MESH
     ja .large
     cmp dword [opt_threads], 0
@@ -42,7 +43,6 @@ _start:
     mov eax, SYS_write
     syscall
 .finish:
-    call write_footer
     MARK 8
 %ifdef STATS
     call print_stats
@@ -92,6 +92,11 @@ worker:
     jne .helper
     call spawn_children
     MARK_MAIN 2
+    cmp dword [ntri], SPAN_ROOM
+    ja .roomy
+    lea rax, [T + SEGS]
+    mov [T + TC.overflow], rax
+.roomy:
     call phase_bbox
     lea rax, [plan_layers]
     call barrier
@@ -100,8 +105,9 @@ worker:
     lea rax, [plan_segments]
     call barrier
     MARK_MAIN 4
+    call warm_crossed
     call phase_cut
-    xor eax, eax
+    lea rax, [map_buffers]
     call barrier
     cmp dword [small_mesh], 0
     je .together
@@ -111,12 +117,15 @@ worker:
     call spawn_children
 .together:
     MARK_MAIN 5
+    cmp dword [supports], 0
+    jne .supported
+    call pipeline
+    jmp .finish
+.supported:
     call phase_contours
     xor eax, eax
     call barrier
     call phase_need
-    cmp dword [supports], 0
-    je .ready
     xor eax, eax
     call barrier
     call phase_columns
@@ -125,14 +134,227 @@ worker:
     call phase_ribs
     lea rax, [ground_ribs]
     call barrier
-.ready:
-    lea rax, [open_output]
-    call barrier
     MARK_MAIN 6
     call phase_paths
-    xor eax, eax
+.finish:
+    cmp dword [late_start], 0
+    jne .fin_bar
+    cmp dword [nthreads], 1
+    jbe .fin_bar
+    mov eax, [nlayers]
+    mov rcx, [layer_first]
+    cmp qword [rcx + rax * 8], 500000
+    jb .fin_bar
+    cmp qword [rcx + rax * 8], 1500000
+    jb .own
+    call release_done
+.own:
+    lea rdi, [T + STACK_TOP + 4096]
+    and rdi, -4096
+    mov rsi, PERSIST_OFF
+    add rsi, T
+    sub rsi, rdi
+    call drop_pages
+.fin_bar:
+    lea rax, [write_footer]
     call barrier
     MARK_MAIN 7
+    cmp dword [late_start], 0
+    jne .fin_done
+    cmp dword [nthreads], 1
+    jbe .fin_done
+    mov eax, [nlayers]
+    mov rcx, [layer_first]
+    cmp qword [rcx + rax * 8], 1500000
+    jb .fin_done
+    call release_shared
+    xor eax, eax
+    call barrier
+.fin_done:
+    ret
+
+release_done:
+    cmp dword [supports], 0
+    jne .done
+.claim:
+    mov edx, 1
+    lock xadd [next_release], edx
+    shl rdx, RELEASE_SHIFT
+    mov rdi, [tris]
+    mov ecx, [ntri]
+    imul rcx, rcx, 50
+    call .piece
+    mov rdi, [crossed]
+    mov eax, [nlayers]
+    mov rcx, [layer_first]
+    mov rcx, [rcx + rax * 8]
+    shl rcx, 2
+    call .piece
+.done:
+    ret
+.piece:
+    lea rsi, [rdi + rcx]
+    add rdi, 4095
+    and rdi, -4096
+    and rsi, -4096
+    sub rsi, rdi
+    jbe .skip
+    cmp rdx, rsi
+    jae .past
+    add rdi, rdx
+    sub rsi, rdx
+    mov eax, 1 << RELEASE_SHIFT
+    cmp rsi, rax
+    cmova rsi, rax
+    call drop_pages
+    pop rax
+    jmp .claim
+.past:
+    add rsi, (1 << RELEASE_SHIFT) - 1
+    and rsi, -(1 << RELEASE_SHIFT)
+    sub rdx, rsi
+.skip:
+    ret
+
+release_shared:
+    mov rdi, PERSIST_OFF
+    add rdi, T
+    mov rsi, [T + TC.overflow]
+    sub rsi, rdi
+    add rsi, 4095
+    and rsi, -4096
+    jz .kept
+    call drop_pages
+.kept:
+    mov rdi, [model_grid]
+    mov esi, [top_raster]
+    inc esi
+    imul rsi, [raster_size]
+    call drop_slice
+    mov rdi, [keep]
+    mov esi, KEEP_DROP
+    call drop_slice
+    mov ebx, [T + TC.tid]
+.chunk:
+    cmp ebx, [top_chunk]
+    ja .done
+    mov edi, ebx
+    imul rdi, rdi, OUT_BYTES
+    add rdi, [out_buffers]
+    mov esi, OUT_BYTES
+    call drop_pages
+    add ebx, [nthreads]
+    jmp .chunk
+.done:
+    ret
+
+drop_slice:
+    add rdi, 4095
+    and rdi, -4096
+    mov rax, rsi
+    xor edx, edx
+    mov ecx, [nthreads]
+    shl rcx, 12
+    div rcx
+    inc rax
+    shl rax, 12
+    mov ecx, [T + TC.tid]
+    imul rcx, rax
+    cmp rcx, rsi
+    jae .done
+    sub rsi, rcx
+    cmp rsi, rax
+    cmova rsi, rax
+    add rdi, rcx
+    and rsi, -4096
+    jnz drop_pages
+.done:
+    ret
+
+drop_pages:
+    mov edx, MADV_DONTNEED
+    mov eax, SYS_madvise
+    syscall
+    ret
+
+pipeline:
+    mov eax, [next_path]
+    mov edx, [frontier]
+    mov ebx, [nlayers]
+    cmp eax, ebx
+    jae .done
+    mov ecx, [next_contour]
+    cmp ecx, ebx
+    jae .path
+    sub ecx, eax
+    sub ecx, [reach_up]
+    cmp ecx, [nthreads]
+    jle .contour
+.path:
+    mov ecx, [reach_up]
+    lea ecx, [rax + rcx + 1]
+    cmp ecx, ebx
+    cmova ecx, ebx
+    cmp edx, ecx
+    jb .contour
+    lea ecx, [rax + 1]
+    lock cmpxchg [next_path], ecx
+    jne pipeline
+    mov [T + TC.layer], eax
+    call path_task
+    call settle_layer
+    jmp pipeline
+.contour:
+    cmp [next_contour], ebx
+    jae .wait
+    mov eax, 1
+    lock xadd [next_contour], eax
+    cmp eax, ebx
+    jae .wait
+    mov [T + TC.layer], eax
+    call contour_layer
+    call finish_contour
+    jmp pipeline
+.wait:
+    TRACE 0
+    mov ebx, edx
+    mov ecx, SPIN
+.spin:
+    cmp [frontier], ebx
+    jne pipeline
+    pause
+    dec ecx
+    jnz .spin
+    lock inc dword [frontier_waiters]
+    lea rdi, [frontier]
+    mov edx, ebx
+    call futex_wait
+    lock dec dword [frontier_waiters]
+    jmp pipeline
+.done:
+    TRACE 0
+    ret
+
+publish_layer:
+    mov eax, [T + TC.layer]
+    lea rsi, [layer_ready]
+    mov ecx, 1
+    xchg [rsi + rax], cl
+.advance:
+    mov eax, [frontier]
+    cmp eax, [nlayers]
+    jae .advanced
+    cmp byte [rsi + rax], 0
+    je .advanced
+    lea ecx, [rax + 1]
+    lock cmpxchg [frontier], ecx
+    jmp .advance
+.advanced:
+    cmp dword [frontier_waiters], 0
+    je .quiet
+    lea rdi, [frontier]
+    jmp wake_all
+.quiet:
     ret
 
 barrier:
@@ -183,9 +405,10 @@ wake_all:
     ret
 
 thread_setup:
-    mov rax, PERSIST_OFF - TC_BIAS
+    mov rax, PERSIST_OFF
     add rax, T
-    mov [T + TC.persist], rax
+    mov [T + TC.overflow], rax
+    mov dword [T + TC.block], -1
 %macro BIND_SET 2
     lea rax, [T + %2_X]
     mov [T + TC.%1 + SET.x], rax
@@ -234,10 +457,14 @@ size_team:
     lea rdx, [rdx * 8]
     add rax, rdx
     xor edx, edx
-    mov ecx, 2048
+    mov ecx, 4096
     div rcx
     inc rax
     mov ecx, [ncpus]
+    cmp ecx, 8
+    jbe .cap
+    mov ecx, 8
+.cap:
     cmp rax, rcx
     cmova rax, rcx
     mov [nthreads], eax
@@ -262,14 +489,92 @@ count_cpus:
     dec ecx
     jnz .word
     test eax, eax
-    jnz .store
+    jnz .counted
     inc eax
+.counted:
+    cmp eax, 8
+    jbe .store
+    call count_shared
 .store:
     mov ecx, MAX_THREADS
     cmp eax, ecx
     cmova eax, ecx
     mov [ncpus], eax
     mov [nthreads], eax
+    ret
+
+count_shared:
+    mov ebx, eax
+    lea rdi, [siblings_path]
+    xor esi, esi
+    xor edx, edx
+    mov eax, SYS_open
+    syscall
+    test eax, eax
+    js .done
+    mov edi, eax
+    lea rsi, [stat_text]
+    mov edx, 32
+    mov eax, SYS_read
+    syscall
+    cmp eax, 3
+    jl .done
+    mov byte [rsi + rax], 0
+    xor ecx, ecx
+    xor r8d, r8d
+.digit:
+    movzx eax, byte [rsi]
+    inc rsi
+    sub eax, '0'
+    cmp eax, 9
+    ja .number
+    imul ecx, ecx, 10
+    add ecx, eax
+    jmp .digit
+.number:
+    cmp eax, ',' - '0'
+    je .second
+    cmp eax, '-' - '0'
+    jne .last
+.second:
+    test r8d, r8d
+    jnz .last
+    lea r8d, [rcx + 1]
+    xor ecx, ecx
+    jmp .digit
+.last:
+    test r8d, r8d
+    jz .done
+    inc ecx
+    sub ecx, r8d
+    jle .done
+    mov r8d, ecx
+    lea rsi, [cpu_mask]
+    mov ecx, r8d
+    mov r9d, ebx
+.cpu:
+    bt [rsi], ecx
+    jnc .next
+    mov r10d, ecx
+    sub r10d, r8d
+    bt [rsi], r10d
+    jnc .next
+    mov eax, ecx
+    xor edx, edx
+    div r8d
+    and eax, 1
+    sub r9d, eax
+.next:
+    inc ecx
+    cmp ecx, 8192
+    jb .cpu
+    mov eax, 8
+    cmp r9d, eax
+    cmovb r9d, eax
+    cmp r9d, ebx
+    cmovb ebx, r9d
+.done:
+    mov eax, ebx
     ret
 
 parse_args:
@@ -370,6 +675,13 @@ parse_args:
     INTEGER arg_bottom, opt_bottom
     INTEGER arg_threads, opt_threads
     INTEGER skirts, skirt_count
+    mov eax, [opt_top]
+    inc eax
+    mov [reach_up], eax
+    mov eax, [opt_bottom]
+    cmp eax, 1
+    adc eax, 0
+    mov [reach_down], eax
     mov eax, [opt_top]
     or eax, [opt_bottom]
     jnz .width
@@ -578,6 +890,41 @@ map_pages:
 .fail:
     FAIL "panasm: out of memory"
 
+map_small:
+    push rsi
+    call map_pages
+    pop rsi
+    cmp dword [ncpus], 1
+    je .done
+    push rax
+    mov rdi, rax
+    mov edx, MADV_NOHUGEPAGE
+    mov eax, SYS_madvise
+    syscall
+    pop rax
+.done:
+    ret
+
+warm_crossed:
+    mov eax, 1
+    lock xadd [next_warm], eax
+    cmp eax, [warm_pages]
+    jae .wait
+    shl rax, 21
+    add rax, [crossed]
+    mov byte [rax], 0
+    lock inc dword [warm_ready]
+    jmp warm_crossed
+.wait:
+    mov eax, [warm_pages]
+.spin:
+    cmp [warm_ready], eax
+    je .ready
+    pause
+    jmp .spin
+.ready:
+    ret
+
 make_arena:
     mov eax, [nthreads]
     mov rsi, THREAD_BYTES
@@ -585,16 +932,15 @@ make_arena:
     add rsi, 1 << 21
     mov r12, rsi
     call map_pages
-    mov rdi, rax
-    mov rsi, r12
     mov r13, rax
+    lea r14, [r13 + (1 << 21) - 1]
+    and r14, -(1 << 21)
+    mov [arena], r14
+    mov rdi, r13
+    mov rsi, r12
     mov edx, MADV_NOHUGEPAGE
     mov eax, SYS_madvise
     syscall
-    lea rax, [r13 + (1 << 21) - 1]
-    and rax, -(1 << 21)
-    add rax, TC_BIAS
-    mov [arena], rax
     ret
 
 die:

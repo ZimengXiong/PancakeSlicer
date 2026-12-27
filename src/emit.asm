@@ -16,15 +16,62 @@
     add OUT, %1_len
 %endmacro
 
-%macro DIGITS 3
-    vpxor x%2, x%2, x%2
-    vpmadd52luq z%2, %1, zmm30
-    vmovdqa64 %1, %3
-    vpmadd52huq %1, z%2, zmm29
+%macro FMT_DIGITS 0
+    vpxord xmm1, xmm1, xmm1
+    vpmadd52huq zmm1, zmm0, zmm17
+    vpmadd52luq zmm0, zmm1, zmm18
+    vpmulhuw zmm1, zmm0, zmm19
+    vpsrlw zmm1, zmm1, 3
+    vpmulld zmm1, zmm1, zmm20
+    vpaddd zmm0, zmm0, zmm1
+    vpmulhuw zmm1, zmm0, zmm21
+    vpmullw zmm1, zmm1, zmm22
+    vpaddw zmm0, zmm0, zmm1
+    vpord zmm0, zmm0, zmm23
 %endmacro
 %endif
 
 put_uint:
+    cmp eax, 100000000
+    jae .large
+    mov edx, eax
+    mov esi, 0xD1B71759
+    imul rdx, rsi
+    shr rdx, 45
+    imul esi, edx, 10000
+    sub eax, esi
+    shl rax, 32
+    or rax, rdx
+    imul rdx, rax, 10486
+    shr rdx, 20
+    mov r8, 0x7F0000007F
+    and rdx, r8
+    imul rsi, rdx, 100
+    sub rax, rsi
+    shl rax, 16
+    or rax, rdx
+    imul rdx, rax, 103
+    shr rdx, 10
+    mov r8, 0x000F000F000F000F
+    and rdx, r8
+    lea rsi, [rdx + rdx * 4]
+    add rsi, rsi
+    sub rax, rsi
+    shl rax, 8
+    or rax, rdx
+    mov rdx, 1 << 56
+    or rdx, rax
+    tzcnt rdx, rdx
+    and edx, 56
+    mov rsi, 0x3030303030303030
+    or rax, rsi
+    shrx rax, rax, rdx
+    mov [OUT], rax
+    shr edx, 3
+    sub rdx, 8
+    sub OUT, rdx
+    ret
+.large:
     lea rsi, [T + SCRATCH + 1024]
     mov r8d, 10
 .digit:
@@ -43,52 +90,55 @@ put_uint:
     ret
 
 put_fixed:
-    xor edx, edx
-    mov ecx, 1000
-    div ecx
-    push rdx
+    mov ecx, eax
+    imul rcx, rcx, 0x10624DD3
+    shr rcx, 38
+    imul edx, ecx, 1000
+    sub eax, edx
+    push rax
+    mov eax, ecx
     call put_uint
     pop rax
     test eax, eax
     jz .done
-    mov byte [OUT], '.'
-    xor edx, edx
-    mov ecx, 100
-    div ecx
-    add eax, '0'
-    mov [OUT + 1], al
-    mov eax, edx
-    xor edx, edx
-    mov ecx, 10
-    div ecx
-    add eax, '0'
-    add edx, '0'
-    mov [OUT + 2], al
-    mov [OUT + 3], dl
-    add OUT, 4
-.trim:
-    cmp byte [OUT - 1], '0'
-    jne .done
-    dec OUT
-    jmp .trim
+    imul ecx, eax, 41
+    shr ecx, 12
+    imul edx, ecx, 100
+    sub eax, edx
+    imul edx, eax, 103
+    shr edx, 10
+    lea esi, [rdx + rdx * 4]
+    add esi, esi
+    sub eax, esi
+    shl ecx, 8
+    shl edx, 16
+    shl eax, 24
+    or ecx, edx
+    or ecx, eax
+    lzcnt eax, ecx
+    or ecx, 0x3030302E
+    mov [OUT], ecx
+    shr eax, 3
+    sub rax, 4
+    sub OUT, rax
 .done:
     ret
 
 %ifndef AVX2
 emit_constants:
-    mov eax, 0x5555
-    kmovw k5, eax
-    mov eax, 0x3EC00000
-    kmovd k4, eax
-    vmovdqu64 zmm30, [reciprocals]
-    vpbroadcastq zmm29, [ten_q]
-    vpbroadcastq zmm27, [ascii_zero]
-    vmovdqu32 xmm28, [ascii_x]
-    vinserti64x2 zmm28, zmm27, xmm28, 0
-    vmovdqu64 zmm26, [line_order]
-    vmovdqu64 zmm25, [e_order]
-    vmovdqu32 ymm24, [leading]
-    vmovdqu64 zmm23, [travel_order]
+    vpbroadcastq zmm17, [c_div1e4]
+    vpbroadcastq zmm18, [c_mul1e4]
+    vpbroadcastd zmm19, [c_div100]
+    vpbroadcastd zmm20, [c_mul100]
+    vpbroadcastd zmm21, [c_div10]
+    vpbroadcastd zmm22, [c_mul10]
+    vpbroadcastd zmm23, [c_ascii]
+    vmovdqa64 zmm24, [c_glyph]
+    vmovdqa64 zmm25, [fmt_order0]
+    vmovdqa64 zmm26, [fmt_order1]
+    vmovdqa64 zmm27, [fmt_travel]
+    vmovdqa32 zmm28, [fmt_thresh2]
+    vmovdqa32 zmm29, [fmt_shuf_pair]
     ret
 %endif
 
@@ -559,7 +609,15 @@ emit_group:
 .finished:
     ret
 
+emit_chunk:
+    push rcx
+    push rdx
+    call next_chunk
+    pop rdx
+    pop rcx
 emit_path:
+    cmp OUT, [T + TC.out_limit]
+    jae emit_chunk
     lea r8, [T + PA_S]
     mov esi, [r8 + rcx * 4]
     lea r8, [T + PA_C]
@@ -586,10 +644,10 @@ emit_path:
     test eax, eax
     jz emit_span
     lea r10, [T + PV_ROLE + rsi]
-    lea rax, [T + MD_X]
+    lea rax, [T + E_X]
     cmp r8, rax
     jne .run
-    lea r10, [T + MD_W]
+    lea r10, [T + RAW_SRC]
 .run:
     movzx r13d, byte [r10]
     mov ecx, 1
@@ -738,13 +796,8 @@ emit_span:
     vcvtss2sd xmm0, xmm0, xmm12
     vsubsd xmm0, xmm0, xmm14
     vmulsd xmm0, xmm0, xmm13
-    vbroadcastsd zmm0, xmm0
-    xor ecx, ecx
-.fill_flow:
-    vmovupd [rbp + rcx * 8], zmm0
-    add ecx, 8
-    cmp ecx, r12d
-    jb .fill_flow
+    vmovsd [rbp], xmm0
+    vbroadcastsd zmm6, xmm0
 .flow:
     lea r8, [T + UME]
     lea ebx, [r12 - 1]
@@ -757,7 +810,48 @@ emit_span:
     vpxor xmm8, xmm8, xmm8
     vpxorq zmm7, zmm7, zmm7
     xor ecx, ecx
+    cmp dword [T + TC.save + 40], 0
+    jne .lengths_var
 .lengths:
+    vmovdqu ymm0, [r10 + rcx * 4 + 4]
+    vmovdqu ymm1, [r11 + rcx * 4 + 4]
+    vpsubd ymm0, ymm0, [r10 + rcx * 4]
+    vpsubd ymm1, ymm1, [r11 + rcx * 4]
+    vcvtdq2pd zmm0, ymm0
+    vcvtdq2pd zmm1, ymm1
+    vmulpd zmm0, zmm0, zmm0
+    vfmadd231pd zmm0, zmm1, zmm1
+    vsqrtpd zmm0, zmm0
+    mov eax, ebx
+    sub eax, ecx
+    mov edx, 8
+    cmp eax, edx
+    cmova eax, edx
+    mov edx, 0xFF
+    bzhi edx, edx, eax
+    kmovb k1, edx
+    vaddpd zmm16{k1}, zmm16, zmm0
+    vmulpd zmm0{k1}{z}, zmm0, zmm6
+    valignq zmm1, zmm0, zmm7, 7
+    vaddpd zmm0, zmm0, zmm1
+    valignq zmm1, zmm0, zmm7, 6
+    vaddpd zmm0, zmm0, zmm1
+    valignq zmm1, zmm0, zmm7, 4
+    vaddpd zmm0, zmm0, zmm1
+    vaddpd zmm0, zmm0, zmm9
+    vextractf64x4 ymm9, zmm0, 1
+    vpermpd ymm9, ymm9, 0xFF
+    vbroadcastsd zmm9, xmm9
+    vcvtpd2dq ymm1, zmm0
+    valignd ymm2, ymm1, ymm8, 7
+    vpsubd ymm2, ymm1, ymm2
+    vmovdqa ymm8, ymm1
+    vmovdqu [r8 + rcx * 4], ymm2
+    add ecx, 8
+    cmp ecx, ebx
+    jb .lengths
+    jmp .lengths_done
+.lengths_var:
     vmovdqu ymm0, [r10 + rcx * 4 + 4]
     vmovdqu ymm1, [r11 + rcx * 4 + 4]
     vpsubd ymm0, ymm0, [r10 + rcx * 4]
@@ -794,7 +888,8 @@ emit_span:
     vmovdqu [r8 + rcx * 4], ymm2
     add ecx, 8
     cmp ecx, ebx
-    jb .lengths
+    jb .lengths_var
+.lengths_done:
     vrndscalesd xmm9, xmm9, xmm9, 8
 %endif
     vaddsd xmm0, xmm9, [T + TC.filament]
@@ -906,50 +1001,35 @@ emit_span:
     mov byte [OUT], 10
     inc OUT
     xor r8d, r8d
-.line:
+%ifdef AVX2
+    lea rbx, [lut_int]
+    lea r12, [lut_dot]
+    lea r13, [lut_dot2]
+    cmp dword [T + TC.save + 40], 0
+    jne .line_var
+.line_const:
     mov eax, [rsi + r8 * 4 + 4]
     mov edx, [r11 + r8 * 4 + 4]
     cmp eax, [rsi + r8 * 4]
-    jne .moves
+    jne .const_emit
     cmp edx, [r11 + r8 * 4]
-    je .line_next
-.moves:
-    cmp dword [T + TC.save + 40], 0
-    jne .tag_width
-.tagged:
-%ifdef AVX2
+    je .const_next
+.const_emit:
     MOVE_LINE 1
-%else
-    vmovd xmm3, eax
-    vpinsrd xmm3, xmm3, edx, 1
-    vmovd xmm4, [r14 + r8 * 4]
-    vpshufd xmm3, xmm3, 0x50
-    vinserti128 ymm3, ymm3, xmm4, 1
-    vpcmpud k2, ymm3, ymm24, 5
-    vpbroadcastd zmm0{k5}{z}, eax
-    vpbroadcastd zmm1{k5}{z}, edx
-    vpbroadcastd zmm2{k5}{z}, [r14 + r8 * 4]
-    DIGITS zmm0, mm9, zmm28
-    DIGITS zmm1, mm10, zmm27
-    DIGITS zmm2, mm11, zmm27
-    vpermt2b zmm0, zmm26, zmm1
-    vpermb zmm0{k4}, zmm25, zmm2
-    kmovb ecx, k2
-    pdep ecx, ecx, [leading_line]
-    or ecx, 0x7FBF9FCF
-    kmovd k2, ecx
-    vpcompressb ymm0{k2}{z}, ymm0
-    vmovdqu [OUT], ymm0
-    popcnt ecx, ecx
-    add OUT, rcx
-%endif
-.line_next:
+.const_next:
     inc r8d
     cmp r8d, ebp
-    jb .line
+    jb .line_const
     pop rbp
     pop rbx
     ret
+.line_var:
+    mov eax, [rsi + r8 * 4 + 4]
+    mov edx, [r11 + r8 * 4 + 4]
+    cmp eax, [rsi + r8 * 4]
+    jne .tag_width
+    cmp edx, [r11 + r8 * 4]
+    je .var_next
 .tag_width:
     lea rcx, [T + UMC]
     vmovsd xmm0, [rcx + r8 * 8]
@@ -977,7 +1057,190 @@ emit_span:
     pop rsi
     pop rdx
     pop rax
-    jmp .tagged
+.tagged:
+    MOVE_LINE 1
+.var_next:
+    inc r8d
+    cmp r8d, ebp
+    jb .line_var
+    pop rbp
+    pop rbx
+    ret
+%else
+    cmp dword [T + TC.save + 40], 0
+    jne .line_var
+    lea r12d, [rbp - 1]
+    mov ebx, [leading_line]
+.line2:
+    cmp r8d, r12d
+    jae .line_tail
+    mov rax, [rsi + r8 * 4]
+    xor rax, [rsi + r8 * 4 + 4]
+    mov rdx, [r11 + r8 * 4]
+    xor rdx, [r11 + r8 * 4 + 4]
+    or rax, rdx
+    test eax, eax
+    jz .line_one
+    shr rax, 32
+    jz .line_one
+    vmovq xmm0, [rsi + r8 * 4 + 4]
+    vmovq xmm1, [r11 + r8 * 4 + 4]
+    vmovq xmm2, [r14 + r8 * 4]
+    vpunpckldq xmm0, xmm0, xmm1
+    vpxord xmm3, xmm3, xmm3
+    vpunpckldq xmm2, xmm2, xmm3
+    vpunpcklqdq xmm4, xmm0, xmm2
+    vpunpckhqdq xmm5, xmm0, xmm2
+    vinserti128 ymm3, ymm4, xmm5, 1
+    vpermd zmm6, zmm29, zmm3
+    vpcmpud k2, zmm6, zmm28, 5
+    vpmovzxdq zmm0, ymm3
+    kmovw eax, k2
+    movzx ecx, al
+    pdep ecx, ecx, ebx
+    or ecx, 0x7FBF9FCF
+    kmovd k3, ecx
+    shr eax, 8
+    pdep eax, eax, ebx
+    or eax, 0x7FBF9FCF
+    kmovd k4, eax
+    popcnt ecx, ecx
+    popcnt eax, eax
+    mov r10, OUT
+    lea r9, [OUT + rcx]
+    lea OUT, [r9 + rax]
+    FMT_DIGITS
+    vmovdqa64 zmm4, zmm25
+    vmovdqa64 zmm5, zmm26
+    vpermi2b zmm4, zmm0, zmm24
+    vpermi2b zmm5, zmm0, zmm24
+    vpcompressb ymm4{k3}{z}, ymm4
+    vpcompressb ymm5{k4}{z}, ymm5
+    vmovdqu [r10], ymm4
+    vmovdqu [r9], ymm5
+    add r8d, 2
+    jmp .line2
+.line_one:
+    mov eax, [rsi + r8 * 4 + 4]
+    mov edx, [r11 + r8 * 4 + 4]
+    cmp eax, [rsi + r8 * 4]
+    jne .one_emit
+    cmp edx, [r11 + r8 * 4]
+    je .one_next
+.one_emit:
+    vmovd xmm3, eax
+    vpinsrd xmm3, xmm3, edx, 1
+    vpinsrd xmm3, xmm3, [r14 + r8 * 4], 2
+    vpermd ymm6, ymm29, ymm3
+    vpcmpud k2, ymm6, ymm28, 5
+    vpmovzxdq zmm0, ymm3
+    kmovb ecx, k2
+    pdep ecx, ecx, ebx
+    or ecx, 0x7FBF9FCF
+    kmovd k3, ecx
+    popcnt ecx, ecx
+    FMT_DIGITS
+    vmovdqa64 zmm4, zmm25
+    vpermi2b zmm4, zmm0, zmm24
+    vpcompressb ymm4{k3}{z}, ymm4
+    vmovdqu [OUT], ymm4
+    add OUT, rcx
+.one_next:
+    inc r8d
+    jmp .line2
+.line_tail:
+    cmp r8d, ebp
+    jae .line_done
+    mov eax, [rsi + r8 * 4 + 4]
+    mov edx, [r11 + r8 * 4 + 4]
+    cmp eax, [rsi + r8 * 4]
+    jne .tail_emit
+    cmp edx, [r11 + r8 * 4]
+    je .line_done
+.tail_emit:
+    vmovd xmm3, eax
+    vpinsrd xmm3, xmm3, edx, 1
+    vpinsrd xmm3, xmm3, [r14 + r8 * 4], 2
+    vpermd ymm6, ymm29, ymm3
+    vpcmpud k2, ymm6, ymm28, 5
+    vpmovzxdq zmm0, ymm3
+    kmovb ecx, k2
+    pdep ecx, ecx, ebx
+    or ecx, 0x7FBF9FCF
+    kmovd k3, ecx
+    popcnt ecx, ecx
+    FMT_DIGITS
+    vmovdqa64 zmm4, zmm25
+    vpermi2b zmm4, zmm0, zmm24
+    vpcompressb ymm4{k3}{z}, ymm4
+    vmovdqu [OUT], ymm4
+    add OUT, rcx
+.line_done:
+    pop rbp
+    pop rbx
+    ret
+.line_var:
+    mov ebx, [leading_line]
+.line_vloop:
+    mov eax, [rsi + r8 * 4 + 4]
+    mov edx, [r11 + r8 * 4 + 4]
+    cmp eax, [rsi + r8 * 4]
+    jne .tag_width
+    cmp edx, [r11 + r8 * 4]
+    je .var_next
+.tag_width:
+    lea rcx, [T + UMC]
+    vmovsd xmm0, [rcx + r8 * 8]
+    vdivsd xmm0, xmm0, xmm13
+    vaddsd xmm0, xmm0, xmm14
+    vmulsd xmm0, xmm0, [thousand]
+    vcvtsd2si ecx, xmm0
+    mov r9d, ecx
+    sub r9d, [T + TC.last_width]
+    add r9d, 10
+    cmp r9d, 20
+    jbe .tagged
+    mov [T + TC.last_width], ecx
+    push rax
+    push rdx
+    push rsi
+    push r8
+    push rcx
+    TEXT text_width
+    pop rax
+    call put_fixed
+    mov byte [OUT], 10
+    inc OUT
+    pop r8
+    pop rsi
+    pop rdx
+    pop rax
+.tagged:
+    vmovd xmm3, eax
+    vpinsrd xmm3, xmm3, edx, 1
+    vpinsrd xmm3, xmm3, [r14 + r8 * 4], 2
+    vpermd ymm6, ymm29, ymm3
+    vpcmpud k2, ymm6, ymm28, 5
+    vpmovzxdq zmm0, ymm3
+    kmovb ecx, k2
+    pdep ecx, ecx, ebx
+    or ecx, 0x7FBF9FCF
+    kmovd k3, ecx
+    popcnt ecx, ecx
+    FMT_DIGITS
+    vmovdqa64 zmm4, zmm25
+    vpermi2b zmm4, zmm0, zmm24
+    vpcompressb ymm4{k3}{z}, ymm4
+    vmovdqu [OUT], ymm4
+    add OUT, rcx
+.var_next:
+    inc r8d
+    cmp r8d, ebp
+    jb .line_vloop
+    pop rbp
+    pop rbx
+    ret
+%endif
 
 travel:
     push rsi
@@ -1025,21 +1288,20 @@ travel:
 %else
     vmovd xmm3, eax
     vpinsrd xmm3, xmm3, edx, 1
-    vpshufd xmm3, xmm3, 0x50
-    vpcmpud k2, xmm3, xmm24, 5
-    vpbroadcastd zmm0{k5}{z}, eax
-    vpbroadcastd zmm1{k5}{z}, edx
-    DIGITS zmm0, mm9, zmm28
-    DIGITS zmm1, mm10, zmm27
-    vpermt2b zmm0, zmm23, zmm1
+    vpermd ymm6, ymm29, ymm3
+    vpcmpud k2, ymm6, ymm28, 5
+    vpmovzxdq zmm0, ymm3
     kmovb ecx, k2
     and ecx, 15
     pdep ecx, ecx, [leading_line]
     or ecx, 0x000F9FCF
-    kmovd k2, ecx
-    vpcompressb ymm0{k2}{z}, ymm0
-    vmovdqu [OUT], ymm0
+    kmovd k3, ecx
     popcnt ecx, ecx
+    FMT_DIGITS
+    vmovdqa64 zmm4, zmm27
+    vpermi2b zmm4, zmm0, zmm24
+    vpcompressb ymm4{k3}{z}, ymm4
+    vmovdqu [OUT], ymm4
     add OUT, rcx
 %endif
     TEXT text_speed
@@ -1064,20 +1326,110 @@ travel:
     mov [T + TC.save + 36], eax
     ret
 
-phase_paths:
-    mov rax, [free_buffers]
+free_chunk:
+    lea r8, [free_chunks]
+.scan:
+    xor edx, edx
+.word:
+    mov rax, [r8 + rdx * 8]
     test rax, rax
-    jz .full
+    jnz .some
+    inc edx
+    cmp edx, OUT_CHUNKS / 64
+    jb .word
+    stc
+    ret
+.some:
     tzcnt rcx, rax
-    lock btr qword [free_buffers], rcx
-    jnc phase_paths
+    shl edx, 6
+    or ecx, edx
+    cmp ecx, OUT_CHUNKS - 1
+    je .last
+.take:
+    lock btr [r8], ecx
+    jnc .scan
+    clc
+    ret
+.last:
+    mov eax, [write_next]
+    cmp eax, [T + TC.layer]
+    je .take
+    stc
+    ret
+
+start_chunk:
     mov [T + TC.buffer], ecx
+    mov eax, [top_chunk]
+.higher:
+    cmp eax, ecx
+    jae .counted
+    lock cmpxchg [top_chunk], ecx
+    jne .higher
+.counted:
+    mov edi, ecx
+    imul rdi, rdi, OUT_BYTES
+    add rdi, [out_buffers]
+    lea rax, [rdi + OUT_CHUNK]
+    mov [T + TC.out_limit], rax
+    ret
+
+end_chunk:
+    mov eax, [T + TC.buffer]
+    mov edx, eax
+    imul rdx, rdx, OUT_BYTES
+    add rdx, [out_buffers]
+    neg rdx
+    add rdx, OUT
+    lea r8, [chunk_bytes]
+    mov [r8 + rax * 8], rdx
+    lea r8, [chunk_next]
+    mov [r8 + rax * 4], ecx
+    ret
+
+next_chunk:
+    call free_chunk
+    jc .none
+    call end_chunk
+    jmp start_chunk
+.none:
+    lea rax, [OUT + OUT_CHUNK]
+    mov [T + TC.out_limit], rax
+    ret
+
+take_buffer:
+    mov ebx, [write_gen]
     mov eax, 1
-    lock xadd [next_path], eax
-    cmp eax, [nlayers]
-    jae .done
-    mov [T + TC.layer], eax
+    lock xadd [held_layers], eax
+    cmp eax, [layer_pool]
+    jb .room
+    mov ecx, [write_next]
+    cmp ecx, [T + TC.layer]
+    je .room
+    cmp eax, OUT_LAYERS
+    jae .wait
+    cmp dword [write_lock], 0
+    jne .wait
+.room:
+    call free_chunk
+    jnc .taken
+.wait:
+    lock dec dword [held_layers]
+    lock inc dword [full_waiters]
+    mov edx, ebx
+    lea rdi, [write_gen]
+    call futex_wait
+    lock dec dword [full_waiters]
+    jmp take_buffer
+.taken:
+    mov rdx, [layer_buffer]
+    mov eax, [T + TC.layer]
+    mov [rdx + rax * 8], rcx
+    jmp start_chunk
+
+path_task:
+    TRACE 4
     call path_layer
+    TRACE 0
     cmp dword [seam], 2
     jne .emit
 .wait:
@@ -1088,10 +1440,8 @@ phase_paths:
     call futex_wait
     jmp .wait
 .emit:
-    mov edi, [T + TC.buffer]
-    imul rdi, rdi, OUT_BYTES
-    add rdi, [out_buffers]
-    push rdi
+    call take_buffer
+    TRACE 5
     call emit_layer
     cmp dword [seam], 2
     jne .emitted
@@ -1106,30 +1456,25 @@ phase_paths:
     call wake_all
     pop rdi
 .emitted:
-    pop rsi
-    sub rdi, rsi
+    mov ecx, -1
+    call end_chunk
     mov eax, [T + TC.layer]
-    mov ecx, [T + TC.buffer]
-    mov rdx, [layer_buffer]
-    mov [rdx + rax * 8], rcx
-    mov rdx, [layer_bytes]
-    mov [rdx + rax * 8], rdi
-    call drain
-    jmp phase_paths
-.full:
-    lock inc dword [full_waiters]
-    mov ebx, [write_gen]
-    cmp qword [free_buffers], 0
-    jne .retry
-    mov edx, ebx
-    lea rdi, [write_gen]
-    call futex_wait
-.retry:
-    lock dec dword [full_waiters]
+    mov rdx, [layer_ended]
+    mov dword [rdx + rax * 8], 1
+    TRACE 6
+    jmp drain
+
+phase_paths:
+    mov eax, 1
+    lock xadd [next_path], eax
+    cmp eax, [nlayers]
+    jae .done
+    mov [T + TC.layer], eax
+    call path_task
     jmp phase_paths
 .done:
-    mov ecx, [T + TC.buffer]
-    lock bts qword [free_buffers], rcx
+    ret
+
 buffers_freed:
     lock inc dword [write_gen]
     cmp dword [full_waiters], 0
@@ -1146,6 +1491,7 @@ drain:
     jnz .done
 .next:
     mov ebx, [write_next]
+    mov ecx, [write_chunk]
     lea r12, [T + SCRATCH]
     xor r13d, r13d
     xor r14d, r14d
@@ -1153,28 +1499,43 @@ drain:
 .gather:
     cmp ebx, [nlayers]
     jae .gathered
-    mov rdx, [layer_bytes]
-    mov rdx, [rdx + rbx * 8]
-    test rdx, rdx
-    jz .gathered
+    test ecx, ecx
+    jns .piece_ready
+    mov rdx, [layer_ended]
+    cmp dword [rdx + rbx * 8], 0
+    je .gathered
     mov rcx, [layer_buffer]
     mov ecx, [rcx + rbx * 8]
-    bts r14, rcx
-    imul rcx, rcx, OUT_BYTES
-    add rcx, [out_buffers]
-    mov [r12], rcx
+.piece_ready:
+    mov [T + CHUNK_IDS + r13 * 4], ecx
+    mov edx, ecx
+    imul rdx, rdx, OUT_BYTES
+    add rdx, [out_buffers]
+    mov [r12], rdx
+    lea rdx, [chunk_bytes]
+    mov rdx, [rdx + rcx * 8]
     mov [r12 + 8], rdx
     add r12, 16
     add rbp, rdx
-    inc ebx
+    lea rdx, [chunk_next]
+    mov ecx, [rdx + rcx * 4]
+    mov edx, ecx
+    shr edx, 31
+    add ebx, edx
+    add r14d, edx
     inc r13d
-    cmp r13d, 32
+    cmp r13d, OUT_PIECES
     jb .gather
 .gathered:
+    mov [T + CHUNK_CURSOR], ecx
+    mov [T + CHUNK_CURSOR + 4], r13d
     test r13d, r13d
     jz .unlock
     cmp dword [write_next], 0
     jne .header_sent
+    cmp dword [write_chunk], 0
+    jge .header_sent
+    call open_output
     call write_header
 .header_sent:
     mov edi, [out_fd]
@@ -1185,8 +1546,17 @@ drain:
     cmp rax, rbp
     jne .partial
 .written:
-    lock or [free_buffers], r14
+    mov ecx, [T + CHUNK_CURSOR]
+    mov [write_chunk], ecx
     mov [write_next], ebx
+    mov edx, [T + CHUNK_CURSOR + 4]
+    lea r8, [free_chunks]
+.free:
+    mov ecx, [T + CHUNK_IDS + rdx * 4 - 4]
+    lock bts [r8], ecx
+    dec edx
+    jnz .free
+    lock sub [held_layers], r14d
     call buffers_freed
     jmp .next
 .partial:
@@ -1216,8 +1586,8 @@ drain:
     mov ebx, [write_next]
     cmp ebx, [nlayers]
     jae .done
-    mov rdx, [layer_bytes]
-    cmp qword [rdx + rbx * 8], 0
+    mov rdx, [layer_ended]
+    cmp dword [rdx + rbx * 8], 0
     jne drain
 .done:
     ret
@@ -1245,17 +1615,22 @@ open_output:
     test eax, eax
     js .failed
     mov [out_fd], eax
-    mov rsi, OUT_BYTES * OUT_BUFFERS
-    call map_pages
-    mov [out_buffers], rax
-    mov rdi, rax
-    mov rsi, OUT_BYTES * OUT_BUFFERS
-    mov edx, MADV_NOHUGEPAGE
-    mov eax, SYS_madvise
-    syscall
     ret
 .failed:
     FAIL "panasm: cannot open the output file"
+
+map_buffers:
+    mov ecx, [ncpus]
+    shr ecx, 1
+    add ecx, 5
+    mov eax, 1
+    cmp dword [ncpus], 1
+    cmove ecx, eax
+    mov [layer_pool], ecx
+    mov rsi, OUT_BYTES * OUT_CHUNKS
+    call map_small
+    mov [out_buffers], rax
+    ret
 
 write_header:
     lea rdi, [header]
@@ -1285,6 +1660,12 @@ write_header:
 
 %ifdef STATS
 print_stats:
+    mov edx, [trace_count]
+    shl edx, 4
+    lea rsi, [trace]
+    mov edi, 3
+    mov eax, SYS_write
+    syscall
     lea rdi, [stat_text]
     mov eax, [stat_retries]
     mov T, [arena]

@@ -1,44 +1,42 @@
-bridge_axis:
+record_bridge_need:
     mov eax, [T + TC.layer]
-    mov edx, eax
-    and edx, 1
-    mov [T + TC.direction], edx
-    mov dword [T + TC.grounded], 1
-    test eax, eax
-    jz .done
-    mov r14d, [raster_stride]
-    mov rcx, [raster_size]
-    imul rax, rcx
-    add rax, [need_grid]
-    mov [T + TC.map], rax
+    imul r8d, eax, LAYER_BYTES
+    add r8, [layers]
+    and eax, 1
+    mov [r8 + LAYER.dir], eax
     xor r13d, r13d
-    xor edx, edx
+    test r10d, r10d
+    setz [r8 + LAYER.grounded]
+    jz .done
+.block:
+    dec r10d
+    mov eax, [T + NEED_LIST + r10 * 4]
+    add rax, rdi
+    lea r9, [rax + NEED_BLOCK]
 .score:
     mov rsi, [rax]
     test rsi, rsi
     jz .next
-    inc edx
     and rsi, [rax + r14]
     and rsi, [rax + r14 * 2]
-    mov rdi, rsi
-    shr rdi, 1
-    and rdi, rsi
-    mov rsi, rdi
-    shr rdi, 2
-    and rdi, rsi
-    popcnt rdi, rdi
-    add r13d, edi
+    mov rdx, rsi
+    shr rdx, 1
+    and rdx, rsi
+    mov rsi, rdx
+    shr rdx, 2
+    and rdx, rsi
+    popcnt rdx, rdx
+    add r13d, edx
     cmp r13d, 12
-    jae .large
+    jae .done
 .next:
     add rax, 8
-    sub rcx, 8
-    jnz .score
-    test edx, edx
-    jz .done
-.large:
-    mov dword [T + TC.grounded], 0
+    cmp rax, r9
+    jb .score
+    test r10d, r10d
+    jnz .block
 .done:
+    mov [r8 + LAYER.score], r13d
     ret
 
 prepare_core:
@@ -78,7 +76,7 @@ prepare_core:
     setb [T + FLAG + rbx]
     mov eax, [T + TC.direction]
     mov [T + RAW_X + rbx * 4], eax
-    mov qword [T + LEN + rbx * 8], 0
+    mov qword [T + UY + rbx * 8], 0
     mov [T + RAW_Y + rbx * 4], ebx
     test rdi, rdi
     jns .next
@@ -125,9 +123,9 @@ score_bridges:
 .loop:
     dec ecx
     mov rax, [T + UX + rcx * 8]
-    cmp rax, [T + LEN + rcx * 8]
+    cmp rax, [T + UY + rcx * 8]
     jle .skip
-    mov [T + LEN + rcx * 8], rax
+    mov [T + UY + rcx * 8], rax
     mov [T + RAW_X + rcx * 4], edx
 .skip:
     test ecx, ecx
@@ -135,20 +133,53 @@ score_bridges:
     ret
 
 mark_overhangs:
-    cmp dword [T + TC.grounded], 0
-    jne .done
     lea r8, [T + PV_X]
     lea r9, [T + PV_Y]
     vmovddup xmm6, [cell_inv]
     vmovq xmm7, [raster_x]
-    mov rdi, [T + TC.map]
     mov r14d, [raster_stride]
     lea r12d, [r14 * 8]
-    mov rax, rdi
-    sub rax, [need_grid]
-    add rax, [model_grid]
-    sub rax, [raster_size]
-    mov [T + TC.save + 160], rax
+    imul eax, [T + TC.layer], LAYER_BYTES
+    add rax, [layers]
+    mov rax, [rax + LAYER.raster - LAYER_BYTES]
+    lea rdi, [T + WALL_TILES]
+    mov ecx, [raster_size]
+    sub ecx, r14d
+    sub ecx, 8
+    and ecx, -NEED_BLOCK
+    xor edx, edx
+    lea rsi, [rax + r14]
+.tiles:
+%ifdef AVX2
+    vmovdqu ymm0, [rax + rdx]
+    vpor ymm0, ymm0, [rsi + rdx]
+    vmovdqu ymm1, [rax + rdx + 8]
+    vpor ymm1, ymm1, [rsi + rdx + 8]
+    vpsrlq ymm2, ymm0, 1
+    vpsllq ymm1, ymm1, 63
+    vpor ymm0, ymm0, ymm2
+    vpor ymm0, ymm0, ymm1
+    vmovdqa [rdi + rdx], ymm0
+%else
+    vmovdqu64 zmm0, [rax + rdx]
+    vporq zmm0, zmm0, [rsi + rdx]
+    vmovdqu64 zmm1, [rax + rdx + 8]
+    vporq zmm1, zmm1, [rsi + rdx + 8]
+    vpsrlq zmm2, zmm0, 1
+    vpsllq zmm1, zmm1, 63
+    vpternlogq zmm0, zmm1, zmm2, 0xfe
+    vmovdqa64 [rdi + rdx], zmm0
+%endif
+    add edx, NEED_BLOCK
+    cmp edx, ecx
+    jb .tiles
+    vmovd xmm8, r12d
+    vpslld xmm8, xmm8, 16
+    vpinsrw xmm8, xmm8, [int_one], 0
+    vpbroadcastd xmm8, xmm8
+    vpunpcklqdq xmm7, xmm7, xmm7
+    vmovddup xmm9, [half]
+    xor r12d, r12d
     xor ebx, ebx
 .path:
     cmp ebx, [T + TC.npath]
@@ -163,8 +194,8 @@ mark_overhangs:
     mov esi, [T + PA_S + rbx * 4 - 4]
     mov ebp, [T + PA_C + rbx * 4 - 4]
     add ebp, esi
-    mov rdi, [T + TC.save + 160]
-    mov dword [T + TC.save + 168], 0
+    lea rdi, [T + WALL_TILES]
+    xor r13d, r13d
     xor r10d, r10d
     xor r11d, r11d
     LOADPT xmm0, r8, r9, rsi
@@ -175,57 +206,78 @@ mark_overhangs:
     vmulpd xmm1, xmm1, xmm6
     vsubpd xmm2, xmm1, xmm0
     vmulpd xmm3, xmm2, xmm2
-    vhaddpd xmm3, xmm3, xmm3
+    vunpckhpd xmm4, xmm3, xmm3
+    vaddsd xmm3, xmm3, xmm4
+    vucomisd xmm3, [one]
+    mov ecx, 1
+    jb .single
+    vucomisd xmm3, [four]
+    mov ecx, 2
+    jb .double
     vsqrtsd xmm3, xmm3, xmm3
     vcvttsd2si ecx, xmm3
     inc ecx
-    lea eax, [rcx + r10]
-    cmp eax, SLOTS - 32
-    ja too_complex
     vcvtsi2sd xmm3, xmm3, ecx
     vmovddup xmm3, xmm3
     vdivpd xmm2, xmm2, xmm3
-    vmulpd xmm4, xmm2, [half]
-.sample:
+    jmp .single
+.double:
+    vmulpd xmm2, xmm2, xmm9
+.single:
+    lea eax, [rcx + r10]
+    cmp eax, SLOTS - 32
+    ja too_complex
+    vmulpd xmm4, xmm2, xmm9
+    test ecx, 1
+    jz .pairs
     vaddpd xmm3, xmm0, xmm4
     vcvttpd2dq xmm3, xmm3
     vpsubd xmm3, xmm3, xmm7
-    vmovd eax, xmm3
-    vpextrd edx, xmm3, 1
-    imul edx, r12d
-    add edx, eax
-    xor eax, eax
-    bt [rdi], edx
-    jc .backed
-    lea r13d, [rdx + 1]
-    bt [rdi], r13d
-    jc .backed
-    add r13d, r12d
-    bt [rdi], r13d
-    jc .backed
-    dec r13d
-    bt [rdi], r13d
-    jc .backed
-.air:
-    mov eax, edx
-.backed:
-    or r11d, eax
-    cmp eax, 1
-    adc dword [T + TC.save + 168], 0
-    mov [T + RAW_SRC + r10 * 4], eax
-    mov [T + RAW_X + r10 * 4], esi
+    vpackssdw xmm3, xmm3, xmm3
+    vpmaddwd xmm3, xmm3, xmm8
+    vmovd edx, xmm3
     vaddpd xmm0, xmm0, xmm2
+%macro WALL_SAMPLE 1
+    mov eax, edx
+    shr eax, 6
+    mov rax, [rdi + rax * 8]
+    bt rax, rdx
+    cmovc edx, r12d
+    adc r13d, 0
+    or r11d, edx
+    mov [T + RAW_SRC + r10 * 4 + %1], edx
+    mov [T + RAW_X + r10 * 4 + %1], esi
+%endmacro
+    WALL_SAMPLE 0
     inc r10d
     dec ecx
+    jz .sample_done
+.pairs:
+    vinsertf128 ymm4, ymm4, xmm4, 1
+.sample:
+    vaddpd xmm5, xmm0, xmm2
+    vinsertf128 ymm3, ymm0, xmm5, 1
+    vaddpd ymm3, ymm3, ymm4
+    vcvttpd2dq xmm3, ymm3
+    vpsubd xmm3, xmm3, xmm7
+    vpackssdw xmm3, xmm3, xmm3
+    vpmaddwd xmm3, xmm3, xmm8
+    vaddpd xmm0, xmm5, xmm2
+    vmovd edx, xmm3
+    WALL_SAMPLE 0
+    vpextrd edx, xmm3, 1
+    WALL_SAMPLE 4
+    add r10d, 2
+    sub ecx, 2
     jnz .sample
+.sample_done:
     vmovapd xmm0, xmm1
     lea eax, [rsi + 1]
     cmp eax, ebp
     jb .sample_edge
-    mov rdi, [T + TC.map]
     test r11d, r11d
     jz .path
-    cmp dword [T + TC.save + 168], 0
+    test r13d, r13d
     jne .supported
     cmp dword [supports], 0
     jne .supported
@@ -277,16 +329,6 @@ mark_overhangs:
     inc edx
     cmp esi, [T + RAW_X + rdx * 4]
     je .count
-    mov eax, edx
-    sub eax, ecx
-    vcvtsi2sd xmm0, xmm0, eax
-    vmovddup xmm0, xmm0
-    LOADPT xmm1, r8, r9, rsi
-    dec esi
-    LOADPT xmm2, r8, r9, rsi
-    inc esi
-    vsubpd xmm3, xmm1, xmm2
-    vdivpd xmm3, xmm3, xmm0
     mov eax, ecx
     push rax
 .part:
@@ -296,14 +338,26 @@ mark_overhangs:
     je .vertex
     cmp al, [r13 + rcx]
     je .part
+    mov eax, edx
+    sub eax, [rsp]
+    vcvtsi2sd xmm0, xmm0, eax
+    vmovddup xmm0, xmm0
+    LOADPT xmm1, r8, r9, rsi
+    dec esi
+    LOADPT xmm2, r8, r9, rsi
+    inc esi
+    vsubpd xmm3, xmm1, xmm2
+    vdivpd xmm3, xmm3, xmm0
     mov eax, ecx
     sub eax, [rsp]
     vcvtsi2sd xmm0, xmm0, eax
     vmovddup xmm0, xmm0
     vfmadd213pd xmm0, xmm3, xmm2
+    vcvtpd2dq xmm0, xmm0
     jmp .store
 .vertex:
-    vmovapd xmm0, xmm1
+    vmovd xmm0, [r8 + rsi * 4]
+    vpinsrd xmm0, xmm0, [r9 + rsi * 4], 1
 .store:
     mov eax, [T + PA_R + rbx * 4 - 4]
     cmp byte [r13 + rcx - 1], 0
@@ -314,7 +368,6 @@ mark_overhangs:
     inc ebp
     cmp ebp, POINTS - PATHS
     jae too_complex
-    vcvtpd2dq xmm0, xmm0
     vmovd [r8 + rbp * 4], xmm0
     vpextrd [r9 + rbp * 4], xmm0, 1
     cmp ecx, edx

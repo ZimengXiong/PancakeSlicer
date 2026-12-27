@@ -1,74 +1,66 @@
-%macro COORDINATE 2
-    mov ecx, 7
-    cmp %2, '0'
-    jne %%write
-    shr %1, 8
-    dec ecx
-    cmp %2, '0'
-    jne %%write
-    shr %1, 8
-    dec ecx
-%%write:
-    mov [OUT], %1
+%macro PUT_COORD3 3
+    mov ecx, 0x10624DD3
+    imul rcx, %2
+    shr rcx, 38
+    imul %3, ecx, 1000
+    sub %1, %3
+    mov %3, [rbx + rcx * 8]
+    mov [OUT], %3
+    mov ecx, [rbx + rcx * 8 + 4]
     add OUT, rcx
+    mov %3, [r12 + %2 * 4]
+    mov [OUT], %3
 %endmacro
 
 %macro MOVE_LINE 1
-    vmovd xmm0, eax
-    vpinsrd xmm0, xmm0, edx, 1
-%if %1
-    vpinsrd xmm0, xmm0, [r14 + r8 * 4], 2
-%endif
-    vpmovzxdq ymm0, xmm0
-    vpmuludq ymm1, ymm0, [div_10000]
-    vpsrlq ymm1, ymm1, 45
-    vpmulld ymm2, ymm1, [mul_10000]
-    vpsubd ymm0, ymm0, ymm2
-    vpslld ymm0, ymm0, 16
-    vpor ymm0, ymm0, ymm1
-    vpmulhuw ymm1, ymm0, [div_100]
-    vpsrlw ymm1, ymm1, 3
-    vpmullw ymm2, ymm1, [mul_100]
-    vpsubw ymm0, ymm0, ymm2
-    vpsllw ymm0, ymm0, 8
-    vpor ymm0, ymm0, ymm1
-    vpshufb ymm0, ymm0, [pairs]
-    vpmulhuw ymm1, ymm0, [div_10]
-    vpmullw ymm2, ymm1, [mul_10]
-    vpsubw ymm0, ymm0, ymm2
-    vpsllw ymm0, ymm0, 8
-    vpor ymm0, ymm0, ymm1
-    vpaddb ymm0, ymm0, [zeros]
-    vpshufb ymm0, ymm0, [decimal_order]
-    vpor ymm0, ymm0, [decimal_points]
-    vmovq rax, xmm0
-    vpextrq rdx, xmm0, 1
 %if %1
     mov dword [OUT], 'G1 X'
-%else
-    mov dword [OUT], 'G0 X'
-%endif
     add OUT, 4
-    COORDINATE rax, al
-    mov word [OUT], ' Y'
-    add OUT, 2
-    COORDINATE rdx, dl
-%if %1
-    mov word [OUT], ' E'
-    add OUT, 2
-    vextracti128 xmm0, ymm0, 1
-    vmovq rax, xmm0
-    cmp al, '0'
-    jne %%two
-    shr rax, 8
-    mov [OUT], rax
+    mov r9d, edx
+    PUT_COORD3 eax, rax, r10d
+    mov word [OUT + 4], ' Y'
+    add OUT, 6
+    mov eax, r9d
+    PUT_COORD3 eax, rax, r10d
+    mov word [OUT + 4], ' E'
+    add OUT, 6
+    mov eax, [r14 + r8 * 4]
+    mov ecx, 0xA7C5AC48
+    imul rcx, rax
+    shr rcx, 48
+    imul r10d, ecx, 100000
+    sub eax, r10d
+    mov r10d, [rbx + rcx * 8]
+    mov [OUT], r10d
+    mov ecx, [rbx + rcx * 8 + 4]
+    add OUT, rcx
+    mov ecx, 0x10624DD3
+    imul rcx, rax
+    shr rcx, 38
+    imul r10d, ecx, 1000
+    sub eax, r10d
+    mov ecx, [r13 + rcx * 4]
+    mov [OUT], ecx
+    mov eax, [r12 + rax * 4]
+    shr eax, 8
+    or eax, 0x0A000000
+    mov [OUT + 3], eax
     add OUT, 7
-    jmp %%end
-%%two:
-    mov [OUT], rax
-    add OUT, 8
-%%end:
-    mov byte [OUT], 10
-    inc OUT
+%else
+    push rbx
+    push r12
+    lea rbx, [lut_int]
+    lea r12, [lut_dot]
+    mov dword [OUT], 'G0 X'
+    add OUT, 4
+    mov r9d, edx
+    PUT_COORD3 eax, rax, r10d
+    mov word [OUT + 4], ' Y'
+    add OUT, 6
+    mov eax, r9d
+    PUT_COORD3 eax, rax, r10d
+    add OUT, 4
+    pop r12
+    pop rbx
 %endif
 %endmacro

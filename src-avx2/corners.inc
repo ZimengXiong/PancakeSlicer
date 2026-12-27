@@ -10,9 +10,7 @@
     vaddpd ymm6, ymm4, ymm6
     vbroadcastsd ymm15, [T + TC.offset]
     vxorpd xmm14, xmm14, xmm14
-    vcmppd ymm10, ymm15, ymm14, 4
     vdivpd ymm7, ymm15, ymm6
-    vandpd ymm7, ymm7, ymm10
     vaddpd ymm8, ymm1, ymm3
     vaddpd ymm9, ymm0, ymm2
     vcvtdq2pd ymm12, [r8 + rcx * 4]
@@ -32,8 +30,6 @@
     vbroadcastsd ymm3, [bevel_cos]
     vcmppd ymm3, ymm4, ymm3, 13
     vblendvpd ymm2, ymm3, ymm2, ymm0
-    vcmppd ymm3, ymm15, ymm14, 0
-    vorpd ymm2, ymm2, ymm3
     mov eax, r13d
     sub eax, ecx
     mov edx, 4

@@ -87,13 +87,8 @@
     vcvtss2sd xmm0, xmm0, xmm12
     vsubsd xmm0, xmm0, xmm14
     vmulsd xmm0, xmm0, xmm13
-    vbroadcastsd ymm0, xmm0
-    xor ecx, ecx
-.fill_flow:
-    vmovupd [rbp + rcx * 8], ymm0
-    add ecx, 4
-    cmp ecx, r12d
-    jb .fill_flow
+    vmovsd [rbp], xmm0
+    vbroadcastsd ymm15, xmm0
 .flow:
     lea r8, [T + UME]
     lea ebx, [r12 - 1]

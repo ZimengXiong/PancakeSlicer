@@ -1,18 +1,30 @@
-align 32
-div_10000: times 4 dq 0xD1B71759
-mul_10000: times 8 dd 10000
-div_100: times 16 dw 5243
-mul_100: times 16 dw 100
-div_10: times 16 dw 6554
-mul_10: times 16 dw 10
-zeros: times 32 db '0'
-pairs:
-%rep 2
-    db 0, -1, 1, -1, 2, -1, 3, -1, 8, -1, 9, -1, 10, -1, 11, -1
+align 64
+lut_int:
+%assign _n 0
+%rep 1000
+%if _n < 10
+    db '0' + _n, 0, 0, 0
+    dd 1
+%elif _n < 100
+    db '0' + (_n / 10), '0' + (_n % 10), 0, 0
+    dd 2
+%else
+    db '0' + (_n / 100), '0' + ((_n / 10) % 10), '0' + (_n % 10), 0
+    dd 3
+%endif
+%assign _n _n + 1
 %endrep
-decimal_order:
-    db 2, 3, 4, -1, 5, 6, 7, -1, 10, 11, 12, -1, 13, 14, 15, -1
-    db 1, 2, -1, 3, 4, 5, 6, 7
-    times 8 db -1
-decimal_points:
-    dd '.' << 24, 0, '.' << 24, 0, '.' << 16, 0, 0, 0
+align 64
+lut_dot:
+%assign _n 0
+%rep 1000
+    db '.', '0' + (_n / 100), '0' + ((_n / 10) % 10), '0' + (_n % 10)
+%assign _n _n + 1
+%endrep
+align 64
+lut_dot2:
+%assign _n 0
+%rep 100
+    db '.', '0' + (_n / 10), '0' + (_n % 10), 0
+%assign _n _n + 1
+%endrep

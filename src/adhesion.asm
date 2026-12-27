@@ -6,7 +6,7 @@ adhesion:
     mov [T + TC.brims], eax
     test eax, eax
     jz .done
-    lea rdi, [T + UMC]
+    lea rdi, [T + BRIM_MAP]
     mov ecx, 4096 * 4096 / 64 + 2048
     xor eax, eax
     rep stosq
@@ -252,7 +252,7 @@ clip_adhesion:
 .probe:
     dec ecx
     mov eax, [T + UMX + rcx * 4]
-    bt [T + UMC + 8192], eax
+    bt [T + BRIM_MAP + 8192], eax
     jc .mark
     test ecx, ecx
     jnz .probe
@@ -282,7 +282,7 @@ clip_adhesion:
 .mark_row:
     mov eax, edx
 .mark_bit:
-    bts [T + UMC + 8192], edi
+    bts [T + BRIM_MAP + 8192], edi
     inc edi
     dec eax
     jnz .mark_bit

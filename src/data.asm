@@ -1,5 +1,55 @@
 section .rodata align=64
 
+%macro PADDING 1
+    times 512 db 0
+    times 512 / 8 dq %1
+%endmacro
+%ifdef AVX2
+reverse_dwords: dd 7, 6, 5, 4, 3, 2, 1, 0
+%assign mask 0
+pack8:
+%rep 256
+%assign lane 0
+%assign used 0
+%rep 8
+%if mask & (1 << lane)
+    db lane
+%assign used used + 1
+%endif
+%assign lane lane + 1
+%endrep
+    times 8 - used db 0
+%assign mask mask + 1
+%endrep
+align 32
+%assign mask 0
+pack4:
+%rep 16
+%assign lane 0
+%assign used 0
+%rep 4
+%if mask & (1 << lane)
+    dd lane
+%assign used used + 1
+%endif
+%assign lane lane + 1
+%endrep
+    times 4 - used dd 0
+%assign mask mask + 1
+%endrep
+    PADDING 0xFFFFFFFFFFFFFFFF
+pad_dwords equ $ - 512
+    PADDING 0x7FEFFFFFFFFFFFFF
+pad_qwords equ $ - 512
+%else
+reverse_dwords: dd 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0
+reverse_halves: dd 7, 6, 5, 4, 3, 2, 1, 0, 15, 14, 13, 12, 11, 10, 9, 8
+reverse_qwords: dq 7, 6, 5, 4, 3, 2, 1, 0
+    PADDING 0xFFFFFFFFFFFFFFFF
+pad_dwords equ $ - 512
+pad_qwords equ $ - 512
+%endif
+
 iota: dd 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15
 %ifdef AVX2
 lane_bits: dd 1, 2, 4, 8, 16, 32, 64, 128
@@ -15,57 +65,37 @@ pick_z: dd 2, 5, 8, 8, 2, 5, 8, 8, 2, 5, 8, 8, 2, 5, 8, 8
 %endif
 backwards: dd 7, 6, 5, 4, 3, 2, 1, 0
 
-%macro CUT 4
-    db %1 * 3, %1 * 3 + 1, %1 * 3, %1 * 3 + 1, %2 * 3, %2 * 3 + 1, %1 * 3, %1 * 3 + 1
-    db %3 * 3, %3 * 3 + 1, %2 * 3, %2 * 3 + 1, %3 * 3, %3 * 3 + 1, %3 * 3, %3 * 3 + 1
-    times 4 db %1 * 3 + 2
-    times 2 db %2 * 3 + 2
-    times 2 db %1 * 3 + 2
-    times 2 db %3 * 3 + 2
-    times 2 db %2 * 3 + 2
-    times 4 db %3 * 3 + 2
-    dd %4
-%endmacro
-align 64
-cut_table:
-    CUT 0, 1, 2, 0
-    CUT 1, 0, 2, 1
-    CUT 0, 2, 1, 1
-    CUT 0, 1, 2, 0
-    CUT 0, 1, 2, 0
-    CUT 1, 2, 0, 0
-    CUT 2, 0, 1, 0
-    CUT 2, 1, 0, 1
-cut_order:
-    dd 0, 1, 2, 3
-    dd 0, 1, 4, 5
-    dd 2, 3, 0, 1
-    dd 4, 5, 0, 1
-
 %ifdef AVX2
 %include "src-avx2/invlen-table.inc"
 %include "src-avx2/decimal.inc"
 align 16
 %else
 align 64
-reciprocals:
-    dq 45035997, 450359963, 4503599628, 45035996274
-    dq 450359962738, 4503599627371, 45035996273705, 450359962737050
-line_order:
-    db 1, 2, 3, 4, 16, 24, 32, 5, 40, 48, 56, 3, 6
-    db 80, 88, 96, 5, 104, 112, 120, 3, 7
-    db 0, 0, 5, 0, 0, 0, 0, 0, 9
-    times 64 - ($ - line_order) db 0
-travel_order:
-    db 1, 0, 3, 4, 16, 24, 32, 5, 40, 48, 56, 3, 6
-    db 80, 88, 96, 5, 104, 112, 120
-    times 64 - ($ - travel_order) db 0
-e_order:
-    times 22 db 0
-    db 8, 16, 0, 24, 32, 40, 48, 56
-    times 64 - ($ - e_order) db 0
-leading: dd 100000, 10000, 100000, 10000, 1000000, 0, 0, 0
-ascii_x: db "0G1 X.YE", "0", 10, 0, 0, 0, 0, 0, 0
+c_div1e4: dq 450359962738
+c_mul1e4: dq 0xFFFFFFFF - 9999
+c_div100: dd 5243
+c_mul100: dd 65536 - 100
+c_div10: dd 6554 * 0x10001
+c_mul10: dd 246 * 0x10001
+c_ascii: dd 0x30303030
+align 64
+c_glyph:
+    db "G1 X.YE0", 10
+    times 64 - ($ - c_glyph) db 0
+fmt_order0:
+    db 64, 65, 66, 67, 5, 4, 3, 68, 2, 1, 0, 66, 69, 13, 12, 11, 68, 10, 9, 8, 66, 70, 22, 21, 68, 20, 19, 18, 17, 16, 72
+    times 64 - ($ - fmt_order0) db 0
+fmt_order1:
+    db 64, 65, 66, 67, 37, 36, 35, 68, 34, 33, 32, 66, 69, 45, 44, 43, 68, 42, 41, 40, 66, 70, 54, 53, 68, 52, 51, 50, 49, 48, 72
+    times 64 - ($ - fmt_order1) db 0
+fmt_travel:
+    db 64, 71, 66, 67, 5, 4, 3, 68, 2, 1, 0, 66, 69, 13, 12, 11, 68, 10, 9, 8
+    times 64 - ($ - fmt_travel) db 0
+fmt_thresh2:
+    dd 100000, 10000, 100000, 10000, 1000000, 0, 0, 0
+    dd 100000, 10000, 100000, 10000, 1000000, 0, 0, 0
+fmt_shuf_pair:
+    dd 0, 0, 1, 1, 2, 3, 3, 3, 4, 4, 5, 5, 6, 7, 7, 7
 %endif
 abs_mask: dq 0x7FFFFFFFFFFFFFFF, 0x7FFFFFFFFFFFFFFF
 sign_both: dq 0x8000000000000000, 0x8000000000000000
@@ -76,6 +106,7 @@ units: dq 100000.0, 100000.0
 minus_one: dq -1.0
 one: dq 1.0
 two: dq 2.0
+four: dq 4.0
 ten_d: dq 10.0
 sixty: dq 60.0
 hundred: dq 100.0
@@ -146,6 +177,8 @@ bias_d: dq 40000000.0
 flat_ratio: dq 0.36
 flat_limit: dq 120000.0
 drop_margin: dq 2500.0
+sweep_grow: dq 1.001
+sweep_slack: dq 32.0
 short_limit2: dq 400.0
 medial_tiny2: dq 40000.0
 medial_jump2: dq 6400000000.0
@@ -167,6 +200,8 @@ ascii_zero: dq '0'
 retract_least2: dq 2250000
 plus_inf: dd __?Infinity?__
 minus_inf: dd -__?Infinity?__
+quiet_nan: dd 0x7FC00000
+slot_key: dd 0xFFF80000
 far_away: dd 1.0e30
 inner_first: dd 120000.0
 thousand_s: dd 1000.0
@@ -177,6 +212,11 @@ minus_half_s: dd -0.5
 int_max: dd 0x7FFFFFFF
 int_min: dd 0x80000000
 int_one: dd 1
+int_three: dd 3
+int_four: dd 4
+int_seven: dd 7
+int_eight: dd 8
+int_twelve: dd 12
 int_sixteen: dd 16
 int_bias: dd BIAS
 jitter_table: dd 29, 26, 7, 3, 25, 18, 127, 63
@@ -295,6 +335,7 @@ name_flow: db "--max-volumetric-speed", 0
 name21: db "--infill-pattern", 0
 pattern_names: db 'rectilinear',0,'grid',0,'gyroid',0
 seam_names: db 'aligned',0,'rear',0,'nearest',0
+siblings_path: db "/sys/devices/system/cpu/cpu0/topology/thread_siblings_list", 0
 align 8
 option_table:
     OPTION name_height, arg_height, 0.05, 0.32
@@ -332,7 +373,38 @@ option_table:
     dq 0
 
 section .data align=64
-free_buffers: dq -1
+next_tri: dd 0
+align 64
+count_chunk: dd 0
+align 64
+cut_chunk: dd 0
+align 64
+next_contour: dd 0
+align 64
+next_path: dd 0
+align 64
+frontier: dd 0
+frontier_waiters: dd 0
+align 64
+settled: dd 0
+align 64
+bar_cnt: dd 0
+align 64
+bar_gen: dd 0
+align 64
+next_release: dd 0
+warm_pages: dd 0
+align 64
+next_warm: dd 0
+warm_ready: dd 0
+top_raster: dd 0
+align 64
+free_chunks: times OUT_CHUNKS / 64 dq -1
+align 64
+held_layers: dd 0
+layer_pool: dd 0
+top_chunk: dd 0
+write_chunk: dd -1
 write_gen: dd 0
 write_lock: dd 0
 write_next: dd 0
@@ -373,20 +445,6 @@ pattern: dd 0
 supports: dd 0
 
 section .bss align=64
-next_tri: resd 1
-alignb 64
-count_chunk: resd 1
-alignb 64
-cut_chunk: resd 1
-alignb 64
-next_contour: resd 1
-alignb 64
-next_path: resd 1
-alignb 64
-bar_cnt: resd 1
-alignb 64
-bar_gen: resd 1
-alignb 64
 first_um: resd 1
 hop_um: resd 1
 retract_um: resd 1
@@ -412,7 +470,7 @@ emit_next: resd 1
 last_xy: resq 1
 first_spacing: resq 1
 floating: resd 1
-nthreads:
+nthreads: resd 1
 ncpus: resd 1
 small_mesh: resd 1
 late_start: resd 1
@@ -440,6 +498,16 @@ low_grid: resq 1
 gap_steps: resd 1
 next_need: resd 1
 next_column: resd 1
+reach_up: resd 1
+reach_down: resd 1
+layer_ready: resb MAX_LAYERS
+alignb 8
+free_rasters: resq MAX_LAYERS / 64
+free_blocks: resq KEEP_BLOCKS / 64
+block_uses: resd KEEP_BLOCKS
+layer_settled: resb MAX_LAYERS
+alignb 64
+layer_order: resd MAX_LAYERS
 next_rib: resd 1
 rib_pitch: resd 1
 rib_clearance: resd 1
@@ -462,10 +530,12 @@ arena: resq 1
 counts: resq 1
 layers: resq 1
 layer_first: resq 1
-layer_bytes: resq 1
+layer_ended: resq 1
 layer_buffer: resq 1
 layer_filament: resq 1
-segments: resq 1
+crossed: resq 1
+chunk_spans: resq 512
+keep: resq 1
 out_buffers: resq 1
 shift_xy: resq 2
 units_per: resq 1
@@ -481,7 +551,13 @@ step_first: resq 1
 step_second: resq 1
 step_fill: resq 1
 role_width: resq ROLES
+chunk_next: resd OUT_CHUNKS
+chunk_bytes: resq OUT_CHUNKS
 stat_buf: resb 144
 cpu_mask: resb 1024
 stat_text: resb 256
 marks: resq 16
+%ifdef STATS
+trace_count: resd 4
+trace: resb 1 << 22
+%endif

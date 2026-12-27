@@ -1,10 +1,12 @@
 bits 64
 default rel
 
+%define SYS_read 0
 %define SYS_write 1
 %define SYS_open 2
 %define SYS_fstat 5
 %define SYS_mmap 9
+%define SYS_sched_yield 24
 %define SYS_madvise 28
 %define SYS_clone 56
 %define SYS_writev 20
@@ -16,22 +18,46 @@ default rel
 %define FUTEX_WAIT_PRIVATE 128
 %define FUTEX_WAKE_PRIVATE 129
 %define THREAD_FLAGS 0x50F00
+%define MADV_DONTNEED 4
+%define MADV_HUGEPAGE 14
 %define MADV_NOHUGEPAGE 15
 
 %define UNITS 100000
 %define BIAS 40000000
 %define MAX_THREADS 24
 %define MAX_LAYERS 16384
-%define TRI_CHUNK 2048
+%define SPAN_ROOM 2000000
+%define BAND_LEAST 64
+%define BAND_BITS 5
+%define BUCKET_BYTES 128
+%define BUCKET_X 0
+%define BUCKET_Y 32
+%define BUCKET_ID 64
+%define BUCKET_NEXT 96
+%define BUCKET_COUNT 100
+%define RELEASE_SHIFT 21
 %define SLOTS (1 << 21)
 %define BLOCKS (SLOTS / 16)
 %define NODES (1 << 19)
 %define PATHS (1 << 18)
 %define POINTS (1 << 21)
 %define LINES (1 << 16)
-%define OUT_BUFFERS 64
+%define OUT_LAYERS 63
+%define OUT_CHUNKS 1024
+%define OUT_CHUNK (1 << 18)
+%define OUT_PIECES 8
+%define CHUNK_IDS (SCRATCH + 256)
+%define CHUNK_CURSOR (SCRATCH + 512)
 %define OUT_BYTES (1 << 28)
 %define SPIN 2000
+%define BLOCK_BYTES (1 << 18)
+%define KEEP_BLOCKS 8192
+%define HELD_BLOCKS 14
+%if KEEP_BLOCKS * BLOCK_BYTES < (1 << 25)
+%define KEEP_DROP (KEEP_BLOCKS * BLOCK_BYTES)
+%else
+%define KEEP_DROP (1 << 25)
+%endif
 %define SMALL_MESH 24000
 
 %define T r15
@@ -87,6 +113,24 @@ struc LAYER
 .time resq 1
 .start resq 1
 .end resq 1
+.ox resq 1
+.oy resq 1
+.ocs resq 1
+.ocn resq 1
+.onc resd 1
+.ons resd 1
+.om_ptr resq 1
+.onpath resd 1
+.onpoint resd 1
+.dir resd 1
+.grounded resd 1
+.raster resq 1
+.score resd 1
+.uses resd 1
+.slot resd 1
+.held resd 1
+.blocks resw HELD_BLOCKS
+.arrived resd 1
 .ribs resq 1
 .limit resq 1
 endstruc
@@ -131,9 +175,11 @@ AREA N1_CN, BLOCKS * 4
 AREA RAW_CS, BLOCKS * 4
 AREA RAW_CN, BLOCKS * 4
 AREA RAW_BLOCKS, BSTRIDE * 7
-AREA SRC_BLOCKS, BSTRIDE * 7
 AREA A_X, SLOTS * 4
 AREA A_Y, SLOTS * 4
+PV_X equ A_X
+PV_Y equ A_Y
+IV_RANK equ A_CS
 AREA E_X, SLOTS * 4
 AREA E_Y, SLOTS * 4
 AREA N0_X, SLOTS * 4
@@ -143,85 +189,194 @@ AREA N1_Y, SLOTS * 4
 AREA RAW_X, SLOTS * 4
 AREA RAW_Y, SLOTS * 4
 AREA RAW_SRC, SLOTS * 4
-AREA HEAD, SLOTS * 4
 AREA FLAG, SLOTS
 AREA DROP_LO, SLOTS * 4
 AREA DROP_HI, SLOTS * 4
 AREA UX, SLOTS * 8
 AREA UY, SLOTS * 8
-AREA LEN, SLOTS * 8
+AREA LEN, SLOTS * 8 + 1024
+WALL_TILES equ UX
+SEGS equ UX
+CROSS_SORT equ LEN
 AREA FX, SLOTS * 4
 AREA FY, SLOTS * 4
 AREA FL, SLOTS * 4
-AREA EV_T, NODES * 16
-AREA EV_NEXT, NODES * 8
-AREA EV_SIGN, NODES * 8
-AREA NODE_X, NODES * 4
-AREA NODE_Y, NODES * 4
-AREA NODE_OUT, NODES * 4
-AREA SEQ_EV, NODES * 8
-AREA SEQ_EDGE, NODES * 8
-AREA CH_START, NODES * 8
-AREA CH_COUNT, NODES * 8
-AREA CH_N0, NODES * 8
-AREA CH_N1, NODES * 8
-AREA CH_LO, NODES * 8
-AREA CH_HI, NODES * 8
-AREA TABLE, SLOTS * 8
-AREA SUCC, SLOTS * 4
-AREA PRED, SLOTS
-AREA OPEN_X, SLOTS * 4
-AREA OPEN_Y, SLOTS * 4
-AREA OPEN_S, SLOTS * 4
-AREA OPEN_C, SLOTS * 4
-AREA LEVEL, SLOTS * 4
-AREA CROSS_LINE, SLOTS * 4
-AREA CROSS_KEY, SLOTS * 8
-AREA CROSS_SORT, SLOTS * 8
-AREA IV_A, LINES * 4
-AREA IV_B, LINES * 4
-AREA IW_A, LINES * 4
-AREA IW_B, LINES * 4
-AREA SO_A, SLOTS * 4
-AREA SO_B, SLOTS * 4
-AREA SO_J, SLOTS * 4
-AREA SO_IA, SLOTS * 4
-AREA SO_IB, SLOTS * 4
-AREA SO_KIND, SLOTS * 4
-AREA SP_A, SLOTS * 4
-AREA SP_B, SLOTS * 4
-AREA SP_J, SLOTS * 4
-AREA SP_IA, SLOTS * 4
-AREA SP_IB, SLOTS * 4
-AREA SP_KIND, SLOTS * 4
-AREA PV_X, POINTS * 4
-AREA PV_Y, POINTS * 4
-AREA PV_ROLE, POINTS
+AREA EDGES, 12288
+AREA IV_A, LINES * 8
+AREA IW_A, LINES * 8
 AREA PA_SPLIT, PATHS
+AREA PV_ROLE, POINTS
+AREA BRIM_MAP, 4096 * 4096 / 8 + 16384
 AREA PV_W, POINTS * 4
 AREA PA_S, PATHS * 4
 AREA PA_C, PATHS * 4
 AREA PA_R, PATHS * 4
 AREA PA_W, PATHS * 4
+
+%assign tc_shared tc_next
+%assign SHARED_SLOT (SLOTS * 8 + 65536)
+%macro SHARED 1
+%assign tc_next tc_shared + (%1) * SHARED_SLOT
+%endmacro
+%macro SHARED_END 1
+%if tc_next > tc_shared + (%1 + 1) * SHARED_SLOT
+%error shared scratch slot overflows
+%endif
+%endmacro
+
+SHARED 0
+AREA TABLE, SLOTS * 8
+SHARED_END 0
+SHARED 1
+AREA SUCC, SLOTS * 4
+SHARED_END 1
+SHARED 2
+AREA PRED, SLOTS
+SHARED_END 2
+SHARED 3
+AREA OPEN_X, SLOTS * 4
+AREA OPEN_Y, SLOTS * 4
+SHARED_END 3
+SHARED 4
+AREA OPEN_S, SLOTS * 4
+AREA OPEN_C, SLOTS * 4
+SHARED_END 4
+
+SHARED 0
+AREA CROSS_KEY, SLOTS * 8
+SHARED_END 0
+SHARED 1
+AREA LEVEL, SLOTS * 4
+SHARED_END 1
+SHARED 2
+AREA CROSS_LINE, SLOTS * 4
+SHARED_END 2
+SHARED 3
+AREA CROSS_POS, SLOTS * 4
+SHARED_END 3
+SHARED 4
+AREA CROSS_EDGE, SLOTS * 4
+SHARED_END 4
+
+SHARED 0
+AREA HEAD, SLOTS * 4
+AREA SB_KEY, BLOCKS * 8
+AREA SB_SWAP, BLOCKS * 8
+SHARED_END 0
+SHARED 1
+AREA SB_BLOCKS, BSTRIDE * 4
+AREA SB_ORIG, BLOCKS * 4 + 128
+AREA RAW_GROUPS, BSTRIDE * 4
+AREA BAND_LIST, BSTRIDE * 7
+AREA BAND_FIRST, 320
+SHARED_END 1
+SHARED 2
+AREA EV_T, NODES * 16
+AREA EV_NEXT, NODES * 8
+AREA EV_SIGN, NODES * 8
+SHARED_END 2
+SHARED 3
+AREA NODE_X, NODES * 4
+AREA NODE_Y, NODES * 4
+AREA NODE_OUT, NODES * 4
+AREA SEQ_EV, NODES * 8
+AREA SEQ_EDGE, NODES * 8
+SHARED_END 3
+SHARED 4
+AREA CH_START, NODES * 8
+AREA CH_COUNT, NODES * 8
+AREA CH_N0, NODES * 8
+SHARED_END 4
+SHARED 5
+AREA CH_N1, NODES * 8
+AREA CH_LO, NODES * 8
+AREA CH_HI, NODES * 8
+SHARED_END 5
+
+SHARED 0
+AREA SRC_BLOCKS, BSTRIDE * 7
+SHARED_END 0
+SHARED 1
+AREA SRC_GROUPS, BSTRIDE * 4
+AREA CORE_GROUPS, BSTRIDE * 4
+%define NEAR_MAX 65536
+AREA NEAR_X, NEAR_MAX * 4 + 128
+AREA NEAR_Y, NEAR_MAX * 4 + 128
+AREA NEAR_FX, NEAR_MAX * 4 + 128
+AREA NEAR_FY, NEAR_MAX * 4 + 128
+AREA NEAR_FL, NEAR_MAX * 4 + 128
+AREA NEAR_ID, NEAR_MAX * 4 + 128
+SHARED_END 1
+SHARED 2
+AREA MD_X, POINTS * 4
+SHARED_END 2
+SHARED 3
+AREA MD_Y, POINTS * 4
+SHARED_END 3
+SHARED 4
+AREA MD_W, POINTS * 4
+SHARED_END 4
+SHARED 5
+AREA MGRID_HEAD, 16384
+AREA MGRID_BUCKETS, POINTS * 16 + 4100 * BUCKET_BYTES
+%assign tc_buckets tc_next
+
+SHARED 0
+AREA SP_A, SLOTS * 4
+AREA SO_A, SLOTS * 4
+SHARED_END 0
+SHARED 1
+AREA SP_B, SLOTS * 4
+AREA SO_B, SLOTS * 4
+SHARED_END 1
+SHARED 2
+AREA SP_J, SLOTS * 4
+AREA SO_J, SLOTS * 4
+SHARED_END 2
+SHARED 3
+AREA SP_IA, SLOTS * 4
+AREA SO_IA, SLOTS * 4
+SHARED_END 3
+SHARED 4
+AREA SP_IB, SLOTS * 4
+AREA SO_IB, SLOTS * 4
+SHARED_END 4
+SHARED 5
+AREA SP_KIND, SLOTS * 4
+AREA SO_KIND, SLOTS * 4
+SHARED_END 5
+
+SHARED 0
+AREA UMC, POINTS * 8
+SHARED_END 0
+SHARED 1
+AREA UMX, POINTS * 4
+SHARED_END 1
+SHARED 2
+AREA UMY, POINTS * 4
+SHARED_END 2
+SHARED 3
+AREA UME, POINTS * 4
+SHARED_END 3
+SHARED 4
 AREA NN_X0, PATHS * 4
 AREA NN_Y0, PATHS * 4
 AREA NN_X1, PATHS * 4
 AREA NN_Y1, PATHS * 4
 AREA NN_ID, PATHS * 4
-AREA MD_X, POINTS * 4
-AREA MD_Y, POINTS * 4
-AREA MD_W, POINTS * 4
-AREA UMX, POINTS * 4
-AREA UMY, POINTS * 4
-AREA UME, POINTS * 4
-AREA UMC, POINTS * 8
+SHARED_END 4
+
+SHARED 0
+AREA NEED_LIST, LINES * 4
+SHARED_END 0
+
+%assign tc_next tc_buckets
 
 %assign PERSIST_OFF (tc_next + (1 << 21) - 1) & ~((1 << 21) - 1)
 %define PERSIST_BYTES (1 << 32)
 %define THREAD_BYTES (PERSIST_OFF + PERSIST_BYTES)
 
-%define TC_BIAS 128
-struc TC, -TC_BIAS
+struc TC
 .save resq 24
 .layer resd 1
 .tid resd 1
@@ -235,10 +390,10 @@ struc TC, -TC_BIAS
 .dst resq 1
 .core resq 1
 .persist resq 1
-.counts resq 1
+.persist_end resq 1
+.overflow resq 1
 .buffer resd 1
-.nseg resd 1
-.seg resq 1
+.unused resd 1
 .setA resb SET_size
 .setE resb SET_size
 .setN0 resb SET_size
@@ -308,6 +463,18 @@ struc TC, -TC_BIAS
 .sm_try resd 1
 .sm_lo resq 1
 .sm_step resq 1
+.sm_span resq 1
+.nnear resd 1
+.near_full resd 1
+.streak resd 1
+.raw_groups resd 1
+.banded resd 1
+.band_low resd 1
+.band_high resd 1
+.band_shift resd 1
+.src_groups resd 1
+.core_groups resd 1
+.swept resd 1
 .sm_t resq 1
 .sm_in resq 1
 .sm_out resq 1
@@ -347,6 +514,15 @@ struc TC, -TC_BIAS
 .rib_row resd 1
 .rib_kind resd 1
 .grounded resd 1
+.mgrid_on resd 1
+.needs resd 1
+.loose resd 1
+.block resd 1
+.plain resd 1
+.kept resq 1
+.out_limit resq 1
+.ranked resd 1
+.nbucket resd 1
 .normalizing resd 1
 .axes resd 1
 .scoring resd 1
@@ -418,12 +594,132 @@ endstruc
 %endmacro
 %endif
 
+%macro SPLATD 2
+    vmovd x%1, %2
+    vpbroadcastd y%1, x%1
+%endmacro
+
+%ifdef AVX2
+%define GROUP_LANES 8
+%define GROUP_SHIFT 3
+%macro GROUP_BOX 2
+    vmovdqu ymm0, [%1 + %2 * 4 + B_X0]
+    vmovdqu ymm1, [%1 + %2 * 4 + B_Y0]
+    vmovdqa ymm2, [T + SCRATCH]
+    vmovdqa ymm3, [T + SCRATCH + 32]
+    vpcmpgtd ymm0, ymm0, [T + SCRATCH + 64]
+    vpcmpgtd ymm1, ymm1, [T + SCRATCH + 96]
+    vpcmpgtd ymm2, ymm2, [%1 + %2 * 4 + B_X1]
+    vpcmpgtd ymm3, ymm3, [%1 + %2 * 4 + B_Y1]
+    vpor ymm0, ymm0, ymm1
+    vpor ymm2, ymm2, ymm3
+    vpor ymm0, ymm0, ymm2
+    vmovmskps eax, ymm0
+    xor eax, 255
+%endmacro
+%else
+%define GROUP_LANES 16
+%define GROUP_SHIFT 4
+%macro GROUP_BOX 2
+    vmovdqu32 zmm0, [%1 + %2 * 4 + B_X0]
+    vmovdqu32 zmm1, [%1 + %2 * 4 + B_X1]
+    vmovdqu32 zmm2, [%1 + %2 * 4 + B_Y0]
+    vmovdqu32 zmm3, [%1 + %2 * 4 + B_Y1]
+    vpcmpd k1, zmm0, [T + SCRATCH + 164]{1to16}, LE
+    vpcmpd k1{k1}, zmm1, [T + SCRATCH + 160]{1to16}, GE
+    vpcmpd k1{k1}, zmm2, [T + SCRATCH + 172]{1to16}, LE
+    vpcmpd k1{k1}, zmm3, [T + SCRATCH + 168]{1to16}, GE
+    kmovw eax, k1
+    test eax, eax
+%endmacro
+%endif
+
+%macro WALK_GROUPS 3
+    push rbp
+    xor edx, edx
+%%groups:
+    GROUP_BOX T + %1, rdx
+    jz %%next
+    shl rdx, 32
+    lea rbp, [rdx + rax]
+%%group:
+    tzcnt ecx, ebp
+    blsr rbp, rbp
+    mov rax, rbp
+    shr rax, 32
+    add ecx, eax
+    shl ecx, GROUP_SHIFT
+    GROUP_BOX rbx, rcx
+    jz %%group_next
+    shl rcx, 32
+    or rcx, rax
+%%block:
+    tzcnt edx, ecx
+    blsr rcx, rcx
+    mov rax, rcx
+    shr rax, 32
+    add edx, eax
+    %3
+    test ecx, ecx
+    jnz %%block
+%%group_next:
+    test ebp, ebp
+    jnz %%group
+    mov rdx, rbp
+    shr rdx, 32
+%%next:
+    add edx, GROUP_LANES
+    cmp edx, [T + TC.%2]
+    jb %%groups
+    pop rbp
+%endmacro
+
+%macro COPY_WORDS 0
+%%copy:
+%ifdef AVX2
+    vmovdqu ymm0, [rsi]
+    vmovdqu ymm1, [rsi + 32]
+    vmovdqu [rdi], ymm0
+    vmovdqu [rdi + 32], ymm1
+%else
+    vmovdqu32 zmm0, [rsi]
+    vmovdqu32 [rdi], zmm0
+%endif
+    add rsi, 64
+    add rdi, 64
+    sub ecx, 16
+    ja %%copy
+%endmacro
+
 %macro LOADPT 4
     vmovd %1, [%2 + %4 * 4]
     vpinsrd %1, %1, [%3 + %4 * 4], 1
     vcvtdq2pd %1, %1
 %endmacro
 
+%macro TRACE 1
+%ifdef STATS
+    push rax
+    push rcx
+    push rdx
+    rdtsc
+    shl rdx, 32
+    or rdx, rax
+    mov ecx, 1
+    lock xadd [trace_count], ecx
+    shl ecx, 4
+    lea rax, [trace]
+    mov [rax + rcx], rdx
+    mov edx, [T + TC.tid]
+    mov [rax + rcx + 8], dx
+    mov word [rax + rcx + 10], %1
+    mov edx, [T + TC.layer]
+    mov [rax + rcx + 12], edx
+    pop rdx
+    pop rcx
+    pop rax
+%endif
+%endmacro
 %macro MARK_MAIN 1
 %ifdef STATS
     cmp dword [T + TC.tid], 0
