@@ -1,6 +1,14 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
+if [ "$(uname -s)-$(uname -m)" = Darwin-arm64 ]; then
+    case ${1:-} in
+        ""|--arm64) ;;
+        *) echo "usage: build.sh [--arm64]" >&2; exit 2 ;;
+    esac
+    exec /usr/bin/clang -arch arm64 -march=armv8.4-a -mmacosx-version-min=13.0 \
+        -nostdlib -Wl,-x,-no_data_const,-e,_main src-arm64/panasm.S -lSystem -o panasm-arm64
+fi
 obj=$(mktemp)
 trap 'rm -f "$obj"' EXIT
 

@@ -1,11 +1,14 @@
 # PancakeASM
 
-`panasm` is a planar FDM slicer written in x86-64 assembly. It reads binary STL
+`panasm` is a planar FDM slicer written in assembly. It reads binary STL
 and writes G-code for walls, thin gaps, solid layers, bridges, supports,
 brim/skirt, aligned seams and rectilinear, grid or gyroid infill.
 
-Build with NASM and GNU ld on Linux x86-64. The CPU needs AVX-512 F, DQ, BW,
-VL, IFMA, VBMI and VBMI2, plus AVX2 and BMI1/2.
+On Apple Silicon (macOS 13+), use the Xcode Command Line Tools to run
+`./build.sh`, then `./panasm-arm64 input.stl output.gcode`.
+
+On Linux x86-64, NASM and GNU ld build `panasm-avx2` (AVX2, FMA, POPCNT, BMI1/2)
+and `panasm` (also needs AVX-512 F, DQ, BW, VL, IFMA, VBMI and VBMI2).
 
 ```sh
 ./build.sh && ./panasm input.stl output.gcode
