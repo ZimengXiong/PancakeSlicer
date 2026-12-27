@@ -512,14 +512,18 @@ Lput_sparse_keep:
     str w0, [x4, x1, lsl #2]
     area x4, SP_B
     str w11, [x4, x1, lsl #2]
+    area x4, SP_J
+    str w20, [x4, x1, lsl #2]
+    ldr w12, [x28, #TC.pass]
+    cmp w12, #2
+    b.eq Lput_sparse_stored
     area x4, SP_IA
     str w10, [x4, x1, lsl #2]
     area x4, SP_IB
     str w2, [x4, x1, lsl #2]
-    area x4, SP_J
-    str w20, [x4, x1, lsl #2]
     area x4, SP_KIND
     str wzr, [x4, x1, lsl #2]
+Lput_sparse_stored:
     add w1, w1, #1
     str w1, [x28, #TC.nsparse]
 Lput_sparse_done:
@@ -851,6 +855,12 @@ Lfill_line:
     mov w19, #0
     ldr w12, [x28, #TC.save + 60]
     cbnz w12, Lfill_inner_done
+    ldr w12, [x28, #TC.pass]
+    cmp w12, #1
+    b.ne Lfill_load_inner
+    ldrb w12, [x28, #TC.save + 28]
+    cbnz w12, Lfill_inner_done
+Lfill_load_inner:
     mov x16, x21
     mov x12, x8
     mov w1, w22
