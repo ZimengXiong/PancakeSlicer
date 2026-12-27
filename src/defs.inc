@@ -353,6 +353,7 @@ struc TC
 .anchor resd 1
 .far_top resq 1
 .near_top resq 1
+.next_top resq 1
 .small resd 1
 .kind resd 1
 .solid_dir resd 1

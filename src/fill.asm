@@ -197,6 +197,7 @@ put_solid:
     jne .store
     cmp qword [T + TC.near_top], 0
     je .store
+    push r11
     mov rsi, [T + TC.near_top]
     call coverage
     test edx, edx
@@ -206,9 +207,25 @@ put_solid:
     test edx, edx
     jnz .solid
     mov edi, ROLE_ROOF
-    jmp .store
+    jmp .spread
 .solid:
     mov edi, ROLE_SOLID
+.spread:
+    pop rsi
+    mov ecx, r11d
+    sub ecx, eax
+    cmp ecx, [T + TC.anchor]
+    ja .right
+    cmp r11d, esi
+    je .store
+    cmp edi, ROLE_SOLID
+    jne .right
+    mov edi, ROLE_ROOF
+.right:
+    mov ecx, esi
+    sub ecx, r11d
+    cmp ecx, [T + TC.anchor]
+    cmovle r11d, esi
     jmp .store
 .start_bridge:
     push rax
@@ -263,9 +280,62 @@ put_solid:
     ret
 
 put_sparse:
+    cmp dword [pattern], 2
+    jne .straight
+    cmp dword [opt_top], 0
+    je .wave
+    cmp dword [T + TC.pass], 2
+    je .clip
+    cmp dword [T + TC.scoring], 0
+    jne .done
+    cmp dword [sparse_rate], 1 << 28
+    jae .rate
+    test byte [T + TC.save + 24], 3
+    jnz .done
+    jmp .clip
+.rate:
+    cmp byte [T + TC.save + 28], 0
+    jne .done
+.clip:
+    push rax
+    push r8
+    push r9
+    push r10
+    push r11
+    push rdi
+    push rdx
+.piece:
+    mov rsi, [T + TC.next_top]
+    mov r11d, [rsp + 16]
+    call coverage
+    add edx, edx
+    cmp edx, [T + TC.pass]
+    jne .next
+    mov ecx, r11d
+    sub ecx, eax
+    cmp ecx, [solid_least]
+    jl .next
+    mov edx, -1
+    mov r10d, edx
+    call .keep
+.next:
+    mov eax, r11d
+    cmp eax, [rsp + 16]
+    jl .piece
+    pop rdx
+    pop rdi
+    pop r11
+    pop r10
+    pop r9
+    pop r8
+    pop rax
+    ret
+.wave:
     cmp dword [T + TC.pass], 2
     je .keep
-    cmp dword [T + TC.save + 28], 0
+    ret
+.straight:
+    cmp byte [T + TC.save + 28], 0
     jne .done
 .keep:
     mov ecx, [T + TC.nsparse]
@@ -335,12 +405,6 @@ fill:
     je .done
     cmp dword [pattern], 0
     jne .pattern
-    mov eax, [T + TC.layer]
-    and eax, 1
-    cmp eax, [T + TC.direction]
-    je link_sparse
-    mov rsi, [T + TC.core]
-    call .pass
     jmp link_sparse
 .pattern:
     cmp dword [T + TC.save + 60], 0
@@ -355,6 +419,7 @@ fill:
     call .pass
     jmp link_sparse
 .gyroid:
+    call link_sparse
     call wave_plan
     mov dword [T + TC.pass], 2
     mov rsi, [T + TC.core]
@@ -386,6 +451,7 @@ fill:
     mov qword [T + TC.save + 48], 0
     mov qword [T + TC.far_top], 0
     mov qword [T + TC.near_top], 0
+    mov qword [T + TC.next_top], 0
     mov edx, 80000
     cmp dword [T + TC.dir], 2
     cmovb edx, [shell_anchor]
@@ -417,7 +483,10 @@ fill:
     mov [T + TC.near_top], r10
 .ordinary:
     cmp ecx, [opt_top]
-    ja .above_done
+    jbe .roof
+    mov [T + TC.next_top], r10
+    jmp .above_done
+.roof:
     mov [rdi + r8 * 8], r10
     inc r8d
     inc ecx
@@ -470,9 +539,10 @@ fill:
     mov eax, [T + TC.jbase]
     add eax, ebp
     mov [T + TC.save + 24], eax
-    xor edx, edx
-    div dword [sparse_step]
-    mov [T + TC.save + 28], edx
+    imul eax, [sparse_rate]
+    and eax, (1 << 30) - 1
+    cmp eax, [sparse_rate]
+    setae [T + TC.save + 28]
     lea rsi, [T + LINE_FIRST]
     mov r12d, [rsi + rbp * 4]
     mov r13d, [rsi + rbp * 4 + 4]
@@ -703,7 +773,7 @@ put_point:
     mov [T + TC.save + 4], edx
     ret
 
-%macro LINKER 5
+%macro LINKER 4
 %1:
     xor ebx, ebx
 .start:
@@ -739,7 +809,23 @@ put_point:
     mov edx, r13d
     call put_point
     pop rcx
-    add ecx, [%5]
+%ifidn %2, SP
+    mov eax, [T + SP_J + rbp * 4]
+    lea rsi, [T + LINE_SPARSE]
+    mov edx, [rsi + rax * 4 + 4]
+    cmp edx, [T + TC.nsparse]
+    jae .finish
+    mov ecx, [T + SP_J + rdx * 4]
+    mov edx, ecx
+    sub edx, eax
+    mov eax, [sparse_rate]
+    imul rdx, rax
+    shr rdx, 1
+    cmp rdx, 1 << 30
+    jae .finish
+%else
+    inc ecx
+%endif
     cmp ecx, [T + TC.nlines]
     jae .finish
     lea rsi, [T + %4]
@@ -820,8 +906,8 @@ put_point:
     ret
 %endmacro
 
-LINKER link_solid, SO, nsolid, LINE_SOLID, int_one
-LINKER link_sparse, SP, nsparse, LINE_SPARSE, sparse_step
+LINKER link_solid, SO, nsolid, LINE_SOLID
+LINKER link_sparse, SP, nsparse, LINE_SPARSE
 
 follow_edge:
     cmp eax, ecx
@@ -848,7 +934,8 @@ follow_edge:
     add eax, [T + TC.jbase]
     imul eax, [line_step]
     vcvtsi2sd xmm6, FP_SRC, eax
-    mov eax, [sparse_step]
+    mov eax, [rsi + r10 * 4]
+    sub eax, [rsi + rbp * 4]
     imul eax, [line_step]
     vcvtsi2sd xmm7, FP_SRC, eax
     vaddsd xmm7, xmm7, xmm6

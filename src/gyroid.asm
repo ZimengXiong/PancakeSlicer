@@ -190,10 +190,46 @@ gyroid:
     inc edx
     jmp .locate
 .inside:
+    mov [T + TC.save + 104], edx
+    cmp ebp, [T + TC.npoint]
+    jne .regular
+    test ebx, ebx
+    jz .regular
+    mov ecx, [r8 + rbx * 4 - 4]
+    add ecx, r14d
+    mov esi, -10000
+    call .clip
+    jmp .next
+.regular:
+    xor esi, esi
+    mov ecx, r10d
+    call .point
+    jmp .next
+.clip:
+    mov eax, [T + SP_A + rdx * 4]
+    cmp ecx, eax
+    jl .cut
+    mov eax, [T + SP_B + rdx * 4]
+    cmp ecx, eax
+    jg .cut
+    add ecx, r10d
+    sar ecx, 1
+    sar esi, 1
+    jmp .point
+.cut:
+    sub ecx, r10d
+    mov edi, eax
+    sub eax, r10d
+    imul eax, esi
+    cdq
+    idiv ecx
+    mov esi, eax
+    mov ecx, edi
+.point:
     mov eax, [T + TC.jbase]
     add eax, ebx
     imul eax, eax, 10000
-    mov ecx, r10d
+    add eax, esi
     cmp dword [T + TC.wave_axis], 3
     je .xy
     xchg eax, ecx
@@ -203,10 +239,19 @@ gyroid:
     mov [T + PV_X + rbp * 4], eax
     mov [T + PV_Y + rbp * 4], ecx
     inc ebp
-    jmp .next
+    ret
 .outside:
     cmp ebp, [T + TC.npoint]
     je .next
+    dec ebp
+    dec ebx
+    mov edx, [T + TC.save + 104]
+    mov ecx, r10d
+    mov r10d, [r8 + rbx * 4]
+    add r10d, r14d
+    mov esi, 10000
+    call .clip
+    inc ebx
     call .finish
 .next:
     inc ebx

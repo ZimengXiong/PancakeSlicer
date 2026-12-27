@@ -254,33 +254,16 @@ plan_beads:
     vsubsd xmm9, xmm1, [first_loss]
     vmovsd [first_spacing], xmm9
 
-    vmovsd xmm4, [hundred]
-    vmovsd xmm5, [arg_infill]
-    vucomisd xmm5, [tolerance]
-    jbe .no_sparse
-    vucomisd xmm5, [hundred]
-    jae .no_sparse
-    vdivsd xmm4, xmm4, xmm5
+    vmovsd xmm4, [arg_infill]
+    vdivsd xmm4, xmm4, [hundred]
     cmp dword [pattern], 1
     jne .single
-    vaddsd xmm4, xmm4, xmm4
+    vmulsd xmm4, xmm4, [half]
 .single:
-    vminsd xmm4, xmm4, [bias_d]
-    vroundsd xmm6, xmm4, xmm4, 8
-    vmaxsd xmm6, xmm6, [one]
-    vcvttsd2si eax, xmm6
-    mov [sparse_step], eax
-    cmp dword [pattern], 2
-    je .wave
-    vdivsd xmm7, xmm4, xmm6
-    vmulsd xmm7, xmm7, xmm3
-    jmp .spacing
-.no_sparse:
-    mov dword [sparse_step], 1 << 24
-.wave:
+    vmulsd xmm4, xmm4, [fraction_scale]
+    vcvtsd2si eax, xmm4
+    mov [sparse_rate], eax
     vmovapd xmm7, xmm3
-.spacing:
-    vmovsd [space_fill], xmm7
     vmulsd xmm9, xmm7, [units]
     vcvtsd2si eax, xmm9
     mov [axis_step], eax

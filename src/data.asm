@@ -83,6 +83,7 @@ ten_d: dq 10.0
 sixty: dq 60.0
 hundred: dq 100.0
 thousand: dq 1000.0
+fraction_scale: dq 1073741824.0
 sample_inv: dq 0.0001
 sample_pitch: dq 10000.0
 gyro_factor: dq 122.0
@@ -421,7 +422,7 @@ ntri: resd 1
 nlayers: resd 1
 flip: resd 1
 height_um: resd 1
-sparse_step: resd 1
+sparse_rate: resd 1
 axis_step: resd 1
 axis_step_d: resq 1
 axis_inverse: resq 1
@@ -470,7 +471,6 @@ levels_per: resq 1
 level_shift: resq 1
 space_outer: resq 1
 space_inner: resq 1
-space_fill: resq 1
 cap_loss: resq 1
 line_step_d: resq 1
 line_inverse: resq 1
