@@ -1214,7 +1214,11 @@ fill:
     cmp dword [T + TC.grounded], 0
     je .cantilever
     cmp ecx, [T + TC.anchor]
-    jl .sub
+    jge .cantilever
+    cmp eax, [T + TC.save + 100]
+    jne .sub
+    cmp r11d, [T + TC.save + 92]
+    jne .sub
 .cantilever:
     cmp ecx, [solid_least]
     jl .sub

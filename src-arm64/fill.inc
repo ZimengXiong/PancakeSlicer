@@ -1280,7 +1280,13 @@ Lfill_sized:
     cbz w12, Lfill_cantilever
     ldr w13, [x28, #TC.anchor]
     cmp w1, w13
-    b.lt Lfill_sub
+    b.ge Lfill_cantilever
+    ldr w13, [x28, #TC.save + 100]
+    cmp w0, w13
+    b.ne Lfill_sub
+    ldr w13, [x28, #TC.save + 92]
+    cmp w11, w13
+    b.ne Lfill_sub
 Lfill_cantilever:
     add x16, x24, #solid_least
     ldr w13, [x16]
