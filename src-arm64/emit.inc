@@ -826,7 +826,9 @@ Lemit_layer_outer:
     invoke take_path
     b Lemit_layer_wall
 Lemit_layer_walls_done:
-    mov w0, #33020
+    mov w0, #252
+    invoke emit_group
+    mov w0, #32768
     invoke emit_group
     ldr w0, [x28, #TC.layer]
     ldr x1, [x25, #layer_filament]

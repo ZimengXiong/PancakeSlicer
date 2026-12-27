@@ -314,17 +314,11 @@ put_sparse:
     je .base
     cmp dword [T + TC.pass], 2
     je .clip
-    cmp dword [sparse_rate], 1 << 28
+    cmp dword [sparse_rate], 1 << 29
     jae .base
-    cmp dword [pattern], 1
-    jne .regular
     test byte [T + TC.save + 24], 1
-    jmp .schedule
-.regular:
-    test byte [T + TC.save + 24], 3
-.schedule:
-    setnz [T + TC.save + 29]
-    jz .clip
+    setz [T + TC.save + 29]
+    jnz .clip
     cmp byte [T + TC.save + 28], 0
     jne .done
     cmp dword [pattern], 2

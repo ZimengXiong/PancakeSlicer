@@ -575,7 +575,9 @@ emit_layer:
     call take_path
     jmp .wall
 .walls_done:
-    mov eax, 1 << ROLE_GAP | 1 << ROLE_BOTTOM | 1 << ROLE_SOLID | 1 << ROLE_SPARSE | 1 << ROLE_TOP | 1 << ROLE_BRIDGE | 1 << ROLE_ROOF
+    mov eax, 1 << ROLE_GAP | 1 << ROLE_BOTTOM | 1 << ROLE_SOLID | 1 << ROLE_SPARSE | 1 << ROLE_TOP | 1 << ROLE_BRIDGE
+    call emit_group
+    mov eax, 1 << ROLE_ROOF
     call emit_group
     mov eax, [T + TC.layer]
     mov rcx, [layer_filament]
