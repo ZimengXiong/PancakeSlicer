@@ -93,7 +93,11 @@ Lplan_raster_full:
     ldr w1, [x25, #nlayers]
     add w1, w1, #16
     mul x1, x1, x0
-    lsl x4, x1, #1
+    ldr w20, [x25, #ncpus]
+    lsl w20, w20, #1
+    add w20, w20, #16
+    mul x20, x20, x0
+    add x4, x1, x20
     ldr w12, [x25, #supports]
     cbz w12, Lplan_raster_alloc
     add x4, x4, x1
@@ -108,7 +112,7 @@ Lplan_raster_alloc:
     str x0, [x25, #model_grid]
     add x0, x0, x19
     str x0, [x25, #need_grid]
-    add x0, x0, x19
+    add x0, x0, x20
     str x0, [x25, #support_grid]
     add x0, x0, x19
     address x0, x0, 4096
@@ -724,63 +728,133 @@ phase_need:
     mov x15, x30
     ldr w23, [x25, #raster_stride]
     ldr x22, [x25, #raster_size]
+    area x8, EV_T
 Lphase_need_claim:
-    mov w0, #1
+    mov w10, #1
     add x16, x25, #next_need
-    ldaddal w0, w0, [x16]
-    add w0, w0, #1
+    ldaddal w10, w10, [x16]
+    add w10, w10, #1
     ldr w13, [x25, #nlayers]
-    cmp w0, w13
+    cmp w10, w13
     b.hs Lphase_need_done
-    mul x0, x0, x22
+    ldr w0, [x28, #TC.tid]
+    lsl w0, w0, #1
+    add w0, w0, #4
+    cmp w10, #1
+    csel w0, w10, w0, eq
+    ldr x7, [x25, #need_grid]
+    madd x7, x0, x22, x7
     ldr x4, [x25, #model_grid]
-    ldr x5, [x25, #need_grid]
-    add x4, x4, x0
-    add x5, x5, x0
-    sub x4, x4, x22
-    mov w19, #0
+    madd x6, x10, x22, x4
+    sub x4, x6, x22
     ldr w21, [x25, #gap_steps]
-    subs w21, w21, #1
-    b.eq Lphase_need_pitch
-    mul x21, x21, x22
-    mov x2, x4
-    sub x2, x2, x21
-Lphase_need_fine:
-    mov x11, x2
-    bl box_1
-    ldp q28, q29, [x4]
-    orr v20.16b, v20.16b, v28.16b
-    orr v21.16b, v21.16b, v29.16b
-    add x2, x2, #32
-    b Lphase_need_write
-Lphase_need_pitch:
-    ldr w12, [x25, #height_um]
-    cmp w12, #300
-    b.hs Lphase_need_thick
-    cmp w12, #267
-    b.lo Lphase_need_standard
+    msub x2, x21, x22, x6
+    mov w9, #0
+    mov x19, #0
+    ldr w20, [x25, #height_um]
     ldr w12, [x25, #supports]
-    cbz w12, Lphase_need_standard
-Lphase_need_thick:
-    mov x11, x4
-    bl box_2
-    b Lphase_need_write
-Lphase_need_standard:
-    mov x11, x4
-    bl box_1
-Lphase_need_write:
-    add x16, x4, x22
+    mov w0, #267
+    mov w1, #300
+    cmp w12, #0
+    csel w0, w0, w1, ne
+    cmp w20, w0
+    cset w20, hs
+Lphase_need_block:
+    add x16, x6, x19
+    ldp q6, q7, [x16]
+    add x16, x4, x19
     ldp q28, q29, [x16]
-    bic v6.16b, v28.16b, v20.16b
-    bic v7.16b, v29.16b, v21.16b
-    add x16, x5, x19
+    bic v6.16b, v6.16b, v28.16b
+    bic v7.16b, v7.16b, v29.16b
+    orr v28.16b, v6.16b, v7.16b
+    umaxp v28.4s, v28.4s, v28.4s
+    fmov x12, d28
+    cbz x12, Lphase_need_next
+    add x11, x2, x19
+    cbnz w20, Lphase_need_thick
+    bl box_1
+    b Lphase_need_write
+Lphase_need_thick:
+    bl box_2
+Lphase_need_write:
+    bic v6.16b, v6.16b, v20.16b
+    bic v7.16b, v7.16b, v21.16b
+    orr v28.16b, v6.16b, v7.16b
+    umaxp v28.4s, v28.4s, v28.4s
+    fmov x12, d28
+    cbz x12, Lphase_need_next
+    add x16, x7, x19
     stp q6, q7, [x16]
-    add x4, x4, #32
+    str w19, [x8, x9, lsl #2]
+    add w9, w9, #1
+Lphase_need_next:
     add x19, x19, #32
     cmp x19, x22
-    b.hs Lphase_need_claim
-    cbnz x21, Lphase_need_fine
-    b Lphase_need_pitch
+    b.lo Lphase_need_block
+    cbz w9, Lphase_need_claim
+    ldr w0, [x8]
+    add x16, x8, x9, lsl #2
+    ldur w1, [x16, #-4]
+    sub w1, w1, w0
+    add w1, w1, #32
+    add x0, x7, x0
+    bl bridge_score
+    ldr x1, [x25, #layers]
+    add x1, x1, x10, lsl #8
+    add w22, w22, #1
+    str w22, [x1, #LAYER.bdir]
+    ldr x22, [x25, #raster_size]
+    cmp w10, #1
+    b.eq Lphase_need_claim
+    ldr w0, [x25, #supports]
+    cbz w0, Lphase_need_clean
+    sub w0, w10, #1
+    subs w0, w0, w21
+    b.mi Lphase_need_clean
+    ldr x5, [x25, #support_grid]
+    madd x5, x0, x22, x5
+    add w6, w23, w23, lsl #2
+    add w6, w6, #39
+    and w6, w6, #-32
+    mov w19, #0
+    mov w20, #0
+Lphase_need_interval:
+    ldr w0, [x8, x20, lsl #2]
+    sub w1, w0, w6
+    cmp w1, w19
+    csel w19, w1, w19, gt
+    add w2, w0, w6
+    add w2, w2, #32
+    cmp w2, w22
+    csel w2, w2, w22, lo
+    cmp w19, w2
+    b.hs Lphase_need_advance
+Lphase_need_seed:
+    add x11, x7, x19
+    bl box_5
+    orr v28.16b, v20.16b, v21.16b
+    umaxp v28.4s, v28.4s, v28.4s
+    fmov x12, d28
+    cbz x12, Lphase_need_empty
+    add x16, x5, x19
+    stp q20, q21, [x16]
+Lphase_need_empty:
+    add w19, w19, #32
+    cmp w19, w2
+    b.lo Lphase_need_seed
+Lphase_need_advance:
+    add w20, w20, #1
+    cmp w20, w9
+    b.lo Lphase_need_interval
+Lphase_need_clean:
+    movi v0.2d, #0
+Lphase_need_clear:
+    sub w9, w9, #1
+    ldr w0, [x8, x9, lsl #2]
+    add x16, x7, x0
+    stp q0, q0, [x16]
+    cbnz w9, Lphase_need_clear
+    b Lphase_need_claim
 Lphase_need_done:
     ret x15
 
@@ -788,8 +862,6 @@ phase_columns:
     mov x15, x30
     ldr w23, [x25, #raster_stride]
     ldr x22, [x25, #raster_size]
-    ldr w21, [x25, #gap_steps]
-    mul x21, x21, x22
 Lphase_columns_claim:
     mov w0, #32
     add x16, x25, #next_column
@@ -803,9 +875,6 @@ Lphase_columns_claim:
     add x0, x0, x19
     ldr x4, [x25, #model_grid]
     add x4, x4, x0
-    ldr x5, [x25, #need_grid]
-    add x5, x5, x0
-    add x5, x5, x21
     ldr x2, [x25, #support_grid]
     add x2, x2, x0
     movi v10.2d, #0
@@ -813,13 +882,9 @@ Lphase_columns_claim:
 Lphase_columns_down:
     sub x4, x4, x22
     sub x2, x2, x22
-    mov x11, x5
-    bl box_5
-    mov v12.16b, v20.16b
-    mov v13.16b, v21.16b
-    orr v10.16b, v10.16b, v20.16b
-    orr v11.16b, v11.16b, v21.16b
-    sub x5, x5, x22
+    ldp q12, q13, [x2]
+    orr v10.16b, v10.16b, v12.16b
+    orr v11.16b, v11.16b, v13.16b
     orr v28.16b, v10.16b, v11.16b
     umaxv b28, v28.16b
     umov w12, v28.b[0]
@@ -1109,9 +1174,7 @@ Lphase_ribs_recess:
     ldr x4, [x25, #model_grid]
     add x4, x4, x0
     sub x5, x4, x22
-    ldr x6, [x25, #need_grid]
-    add x6, x6, x0
-    add x6, x6, x22
+    add x6, x4, x22
     ldr x7, [x25, #support_grid]
     add x7, x7, x0
     area x21, UX
@@ -1121,6 +1184,10 @@ Lphase_ribs_recess:
 Lphase_ribs_recess_block:
     add x16, x6, x19
     ldp q6, q7, [x16]
+    add x16, x4, x19
+    ldp q28, q29, [x16]
+    bic v6.16b, v6.16b, v28.16b
+    bic v7.16b, v7.16b, v29.16b
     orr v28.16b, v6.16b, v7.16b
     umaxv b28, v28.16b
     umov w12, v28.b[0]

@@ -7,23 +7,11 @@ bridge_axis:
     mov w13, #1
     str w13, [x28, #TC.grounded]
     cbz w0, Lbridge_axis_done
-    ldr w12, [x25, #pipelined]
-    cbz w12, Lbridge_axis_full
     ldr x1, [x25, #layers]
     add x1, x1, x0, lsl #8
     ldr w22, [x1, #LAYER.bdir]
     cbz w22, Lbridge_axis_done
     sub w22, w22, #1
-    b Lbridge_axis_large
-Lbridge_axis_full:
-    ldr w23, [x25, #raster_stride]
-    ldr x1, [x25, #raster_size]
-    mul x0, x0, x1
-    ldr x13, [x25, #need_grid]
-    add x0, x0, x13
-    invoke bridge_score
-    cbz w2, Lbridge_axis_done
-Lbridge_axis_large:
     str wzr, [x28, #TC.grounded]
 Lbridge_axis_done:
     ret
