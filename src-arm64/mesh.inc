@@ -636,6 +636,32 @@ plan_bias:
     ldr d6, [x25, #levels_per]
     ldr d7, [x25, #level_shift]
     ldr d9, [x25, #first_plane]
+    mov x10, x4
+    mov w11, w1
+Lplan_bias_flat:
+    ldr s0, [x10, #8]
+    ldr s1, [x10, #20]
+    ldr s2, [x10, #32]
+    fcmp s0, s1
+    fccmp s0, s2, #0, eq
+    b.ne Lplan_bias_skip
+    fcvt d3, s0
+    fmadd d3, d3, d6, d7
+    fcvtns w0, d3
+    cmp w0, w2
+    b.hs Lplan_bias_skip
+    scvtf d4, w0
+    cmp w0, #0
+    fcsel d4, d9, d4, eq
+    fsub d3, d3, d4
+    fabs d3, d3
+    fcmp d3, d5
+    b.le Lplan_bias_next
+Lplan_bias_skip:
+    add x10, x10, #50
+    subs w11, w11, #1
+    b.ne Lplan_bias_flat
+    b Lplan_bias_select
 Lplan_bias_next:
     ldr s0, [x4, #8]
     ldr s1, [x4, #20]
@@ -686,14 +712,17 @@ Lplan_bias_advance:
     subs w1, w1, #1
     b.ne Lplan_bias_next
 Lplan_bias_select:
+    mov w11, #0
     ldr w1, [x25, #nlayers]
 Lplan_bias_fill:
     ldr x12, [x8, x1, lsl #3]
     cmp w12, #3
     fcsel d0, d8, d5, eq
+    cinc w11, w11, eq
     str d0, [x8, x1, lsl #3]
     subs w1, w1, #1
     b.ge Lplan_bias_fill
+    str w11, [x25, #shifted_plane]
     ret
 
 phase_count:
@@ -707,6 +736,11 @@ phase_count:
     add x16, x24, #one
     ld1r {v24.2d}, [x16]
     ldr x19, [x25, #layer_shift]
+    ldr w12, [x25, #shifted_plane]
+    add x16, x24, #tolerance
+    ld1r {v22.2d}, [x16]
+    cmp w12, #0
+    csel x19, x19, xzr, ne
 Lphase_count_claim:
     mov w0, #1
     add x16, x25, #count_chunk
@@ -763,6 +797,18 @@ Lphase_count_tri2:
     fmla v16.2d, v0.2d, v30.2d
     fmla v17.2d, v2.2d, v30.2d
     fmla v18.2d, v4.2d, v30.2d
+    cbnz x19, Lphase_count_shifted
+    fadd v16.2d, v16.2d, v22.2d
+    fadd v17.2d, v17.2d, v22.2d
+    fadd v18.2d, v18.2d, v22.2d
+    frintm v0.2d, v16.2d
+    frintm v2.2d, v17.2d
+    frintm v4.2d, v18.2d
+    fadd v0.2d, v0.2d, v24.2d
+    fadd v2.2d, v2.2d, v24.2d
+    fadd v4.2d, v4.2d, v24.2d
+    b Lphase_count_classify
+Lphase_count_shifted:
     fcvtnu v20.2d, v16.2d
     fmov x12, d20
     umov x13, v20.d[1]
@@ -790,6 +836,7 @@ Lphase_count_tri2:
     fadd v18.2d, v18.2d, v20.2d
     frintm v4.2d, v18.2d
     fadd v4.2d, v4.2d, v24.2d
+Lphase_count_classify:
     fcmge v6.2d, v16.2d, v26.2d
     fcmge v7.2d, v17.2d, v26.2d
     fcmge v8.2d, v18.2d, v26.2d
@@ -879,6 +926,7 @@ Lphase_count_tri2_next:
     b.hs Lphase_count_tri2
     cbz w2, Lphase_count_pref_init
 Lphase_count_tri1:
+    ldr x14, [x25, #layer_shift]
     ldr s0, [x4, #8]
     ldr s1, [x4, #20]
     ldr s2, [x4, #32]
@@ -892,8 +940,8 @@ Lphase_count_tri1:
     fcvtnu v20.2d, v16.2d
     fmov x12, d20
     umov x13, v20.d[1]
-    ldr d20, [x19, x12, lsl #3]
-    ldr d21, [x19, x13, lsl #3]
+    ldr d20, [x14, x12, lsl #3]
+    ldr d21, [x14, x13, lsl #3]
     ins v20.d[1], v21.d[0]
     fadd v16.2d, v16.2d, v20.2d
     frintm v0.2d, v16.2d
@@ -901,8 +949,8 @@ Lphase_count_tri1:
     fcvtnu v20.2d, v17.2d
     fmov x12, d20
     umov x13, v20.d[1]
-    ldr d20, [x19, x12, lsl #3]
-    ldr d21, [x19, x13, lsl #3]
+    ldr d20, [x14, x12, lsl #3]
+    ldr d21, [x14, x13, lsl #3]
     ins v20.d[1], v21.d[0]
     fadd v17.2d, v17.2d, v20.2d
     frintm v2.2d, v17.2d

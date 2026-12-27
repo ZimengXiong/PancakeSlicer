@@ -1008,7 +1008,9 @@ Lstage:
 .set work_done, 1560
 Lwork_done:
     .long 0
-    .space 4
+.set shifted_plane, 1564
+Lshifted_plane:
+    .long 0
 .set layer_shift, 1568
 Llayer_shift:
     .quad 0
