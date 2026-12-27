@@ -600,8 +600,9 @@ emit_layer:
     str x5, [sp, #-16]!
     invoke measure
     ldr x5, [sp], #16
-    ldr w12, [x28, #TC.layer]
-    cbnz w12, Lemit_layer_main_header
+    str wzr, [x28, #TC.layer_z]
+    ldr w12, [x25, #supports]
+    cbz w12, Lemit_layer_main_header
     ldr w1, [x28, #TC.npath]
     area x4, PA_R
 Lemit_layer_search:
@@ -610,20 +611,32 @@ Lemit_layer_search:
     ldr w12, [x4, x1, lsl #2]
     cmp w12, #14
     b.ne Lemit_layer_search
-    mov w13, #1
-    str w13, [x25, #low_layer]
     add x16, x24, #text_layer
     ldp q0, q1, [x16]
     stp q0, q1, [x5]
     add x5, x5, #17
+    ldr w0, [x28, #TC.layer]
+    cbz w0, Lemit_layer_on_bed
+    ldr w13, [x25, #height_um]
+    ldr w12, [x25, #first_um]
+    madd w0, w0, w13, w12
+    sub w0, w0, w13, lsr #2
+    b Lemit_layer_low_z
+Lemit_layer_on_bed:
     ldr w0, [x25, #first_um]
     lsr w0, w0, #1
+Lemit_layer_low_z:
+    str w0, [x28, #TC.layer_z]
     invoke put_fixed
     add x16, x24, #text_height
     ldp q0, q1, [x16]
     stp q0, q1, [x5]
     add x5, x5, #9
-    ldr w0, [x25, #first_um]
+    ldr w0, [x25, #height_um]
+    ldr w12, [x28, #TC.layer]
+    cmp w12, #0
+    ldr w13, [x25, #first_um]
+    csel w0, w13, w0, eq
     lsr w0, w0, #1
     invoke put_fixed
     invoke put_nl
@@ -656,8 +669,11 @@ Lemit_layer_layer_setup:
     mul w0, w0, w13
     ldr w13, [x25, #first_um]
     add w0, w0, w13
-    str w0, [x28, #TC.layer_z]
     str w0, [x28, #TC.full_z]
+    ldr w12, [x28, #TC.layer_z]
+    cbnz w12, Lemit_layer_flow_setup
+    str w0, [x28, #TC.layer_z]
+Lemit_layer_flow_setup:
     ldr w0, [x25, #height_um]
     ldr x1, [x25, #flow_per_width]
     ldr x2, [x25, #cap_loss]
@@ -693,14 +709,6 @@ Lemit_layer_no_fan:
     cbnz w12, Lemit_layer_some
     ret
 Lemit_layer_some:
-    ldr w12, [x28, #TC.layer]
-    cbnz w12, Lemit_layer_begin
-    ldr w12, [x25, #low_layer]
-    cbz w12, Lemit_layer_begin
-    ldr w12, [x28, #TC.layer_z]
-    lsr w12, w12, #1
-    str w12, [x28, #TC.layer_z]
-Lemit_layer_begin:
     invoke do_retract
     ldr w0, [x28, #TC.layer_z]
     ldr w13, [x25, #hop_um]
@@ -738,13 +746,13 @@ Lemit_layer_positioned:
     ldp q0, q1, [x16]
     stp q0, q1, [x5]
     add x5, x5, #17
-    ldr w0, [x25, #first_um]
+    ldr w0, [x28, #TC.full_z]
     invoke put_fixed
     add x16, x24, #text_height
     ldp q0, q1, [x16]
     stp q0, q1, [x5]
     add x5, x5, #9
-    ldr w0, [x25, #first_um]
+    ldr w0, [x28, #TC.height]
     invoke put_fixed
     invoke put_nl
     ldr w0, [x28, #TC.full_z]

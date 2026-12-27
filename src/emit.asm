@@ -400,8 +400,9 @@ emit_layer:
 %ifndef AVX2
     call emit_constants
 %endif
-    cmp dword [T + TC.layer], 0
-    jne .main_header
+    mov dword [T + TC.layer_z], 0
+    cmp dword [supports], 0
+    je .main_header
     mov ecx, [T + TC.npath]
     lea rsi, [T + PA_R]
 .search:
@@ -409,13 +410,26 @@ emit_layer:
     js .main_header
     cmp dword [rsi + rcx * 4], ROLE_LOW
     jne .search
-    mov dword [low_layer], 1
     TEXT text_layer
+    mov eax, [T + TC.layer]
+    test eax, eax
+    jz .on_bed
+    imul eax, [height_um]
+    add eax, [first_um]
+    mov ecx, [height_um]
+    shr ecx, 2
+    sub eax, ecx
+    jmp .low_z
+.on_bed:
     mov eax, [first_um]
     shr eax, 1
+.low_z:
+    mov [T + TC.layer_z], eax
     call put_fixed
     TEXT text_height
-    mov eax, [first_um]
+    mov eax, [height_um]
+    cmp dword [T + TC.layer], 0
+    cmove eax, [first_um]
     shr eax, 1
     call put_fixed
     call put_nl
@@ -436,8 +450,11 @@ emit_layer:
     mov eax, [T + TC.layer]
     imul eax, [height_um]
     add eax, [first_um]
-    mov [T + TC.layer_z], eax
     mov [T + TC.full_z], eax
+    cmp dword [T + TC.layer_z], 0
+    jne .flow_setup
+    mov [T + TC.layer_z], eax
+.flow_setup:
     mov eax, [height_um]
     mov rcx, [flow_per_width]
     mov rdx, [cap_loss]
@@ -469,12 +486,6 @@ emit_layer:
     jne .some
     ret
 .some:
-    cmp dword [T + TC.layer], 0
-    jne .begin
-    cmp dword [low_layer], 0
-    je .begin
-    shr dword [T + TC.layer_z], 1
-.begin:
     call do_retract
     mov eax, [T + TC.layer_z]
     add eax, [hop_um]
@@ -502,10 +513,10 @@ emit_layer:
     mov eax, 1 << ROLE_LOW
     call emit_group
     TEXT text_layer
-    mov eax, [first_um]
+    mov eax, [T + TC.full_z]
     call put_fixed
     TEXT text_height
-    mov eax, [first_um]
+    mov eax, [T + TC.height]
     call put_fixed
     call put_nl
     mov eax, [T + TC.full_z]

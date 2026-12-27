@@ -990,10 +990,93 @@ Lphase_ribs_along:
     str w0, [x28, #TC.rib_pitch]
 Lphase_ribs_base:
     invoke Lphase_ribs_rows
+    invoke Lphase_ribs_recess
     ldr x19, [sp], #16
     ldr x0, [x28, #TC.persist]
     str x0, [x19, #LAYER.limit]
+    ldr x1, [x19, #LAYER.ribs]
+    cmp x1, x0
+    b.eq phase_ribs
+    ldr w12, [x1, #12]
+    cmp w12, #14
+    b.hs Lphase_ribs_count_low
+    ldur w12, [x0, #-4]
+    cmp w12, #14
+    b.lo phase_ribs
+Lphase_ribs_count_low:
+    mov w0, #1
+    add x16, x25, #low_layer
+    ldaddal w0, wzr, [x16]
     b phase_ribs
+Lphase_ribs_recess:
+    ldr w0, [x28, #TC.layer]
+    cbz w0, Lphase_ribs_done
+    add w12, w0, #1
+    ldr w13, [x25, #nlayers]
+    cmp w12, w13
+    b.hs Lphase_ribs_done
+    ldr w12, [x25, #height_um]
+    cmp w12, #160
+    b.lo Lphase_ribs_done
+    ldr w12, [x25, #rib_clearance]
+    cmp w12, #2
+    b.hi Lphase_ribs_done
+    ldr w23, [x25, #raster_stride]
+    ldr x22, [x25, #raster_size]
+    mul x0, x0, x22
+    ldr x4, [x25, #model_grid]
+    add x4, x4, x0
+    sub x5, x4, x22
+    ldr x6, [x25, #need_grid]
+    add x6, x6, x0
+    add x6, x6, x22
+    ldr x7, [x25, #support_grid]
+    add x7, x7, x0
+    area x21, UX
+    add x21, x21, #4096
+    mov x19, #0
+    mov w20, #0
+Lphase_ribs_recess_block:
+    add x16, x6, x19
+    ldp q6, q7, [x16]
+    orr v28.16b, v6.16b, v7.16b
+    umaxv b28, v28.16b
+    umov w12, v28.b[0]
+    cbz w12, Lphase_ribs_recess_empty
+    add x11, x4, x19
+    invoke box_2
+    bic v6.16b, v6.16b, v20.16b
+    bic v7.16b, v7.16b, v21.16b
+    add x11, x5, x19
+    invoke box_1
+    and v6.16b, v6.16b, v20.16b
+    and v7.16b, v7.16b, v21.16b
+    add x11, x7, x19
+    invoke box_2
+    bic v6.16b, v6.16b, v20.16b
+    bic v7.16b, v7.16b, v21.16b
+    orr v28.16b, v6.16b, v7.16b
+    umaxv b28, v28.16b
+    umov w12, v28.b[0]
+    orr w20, w20, w12
+Lphase_ribs_recess_empty:
+    add x16, x21, x19
+    stp q6, q7, [x16]
+    add x19, x19, #32
+    cmp x19, x22
+    b.lo Lphase_ribs_recess_block
+    cbz w20, Lphase_ribs_done
+    ldr w0, [x24, #cell_step]
+    str w0, [x28, #TC.rib_pitch]
+    ldr w0, [x25, #raster_rows]
+    str w0, [x28, #TC.rows]
+    str wzr, [x28, #TC.turned]
+    mov w13, #14
+    str w13, [x28, #TC.rib_kind]
+    mov x22, x23
+    invoke Lphase_ribs_rows
+    invoke cross_support
+    b Lphase_ribs_rows
 Lphase_ribs_rows:
     str wzr, [x28, #TC.rib_row]
     str wzr, [x28, #TC.light]
@@ -1020,7 +1103,22 @@ Lphase_ribs_word:
     ldr w11, [x28, #TC.rib_kind]
     cbz x0, Lphase_ribs_scan
     cmp w11, #14
-    b.eq Lphase_ribs_scan
+    b.ne Lphase_ribs_ordinary
+    ldr w12, [x28, #TC.layer]
+    cbz w12, Lphase_ribs_scan
+    sub x4, x9, x22
+    ldr x1, [x4]
+    sub x4, x4, x22
+    ldr x12, [x4]
+    orr x1, x1, x12
+    ldr x12, [x9, x22]
+    orr x1, x1, x12
+    add x4, x9, x22, lsl #1
+    ldr x12, [x4]
+    orr x1, x1, x12
+    bic x0, x0, x1
+    b Lphase_ribs_scan
+Lphase_ribs_ordinary:
     ldr x1, [x9, x23]
     ldr w12, [x28, #TC.turned]
     cbnz w12, Lphase_ribs_mask
@@ -1093,6 +1191,20 @@ Lphase_ribs_line:
     mov w13, #30000
     cmp w0, w13
     b.lo Lphase_ribs_done
+    cmp w11, #14
+    b.ne Lphase_ribs_classify
+    ldr w12, [x28, #TC.layer]
+    cbz w12, Lphase_ribs_valid
+    mov w13, #0x0d40
+    movk w13, #3, lsl #16
+    cmp w0, w13
+    b.lo Lphase_ribs_done
+    ldr w13, [x28, #TC.turned]
+    eor w12, w12, w13
+    and w12, w12, #1
+    orr w11, w11, w12, lsl #4
+    b Lphase_ribs_valid
+Lphase_ribs_classify:
     ldr w12, [x28, #TC.rib_kind]
     cmp w12, #9
     b.ne Lphase_ribs_valid
@@ -1312,6 +1424,9 @@ Lground_ribs_rib:
     ldr x13, [x21, #LAYER.limit]
     cmp x19, x13
     b.hs Lground_ribs_next
+    ldr w12, [x19, #12]
+    cmp w12, #14
+    b.hs Lground_ribs_keep
     ldr w12, [x25, #gap_steps]
     cmp w12, #1
     b.ne Lground_ribs_ground
@@ -1383,7 +1498,7 @@ Lground_ribs_scan:
     b.gt Lground_ribs_skip
     ldr w12, [x4, #12]
     cmp w12, #14
-    b.ne Lground_ribs_keep
+    b.lo Lground_ribs_keep
 Lground_ribs_skip:
     add x4, x4, #16
     b Lground_ribs_scan
@@ -1505,6 +1620,10 @@ Lsupport_paths_rib:
     ldr w1, [x19, #12]
     mov w2, w4
     mov w23, #0
+    tbz w1, #4, Lsupport_paths_append
+    mov x12, x21
+    mov x21, x22
+    mov x22, x12
 Lsupport_paths_append:
     movz w13, #0x7, lsl #16
     cmp w2, w13
@@ -1524,6 +1643,11 @@ Lsupport_paths_append:
     add x19, x19, #16
     cmp x19, x20
     b.hs Lsupport_paths_flush
+    cmp w1, #14
+    b.lo Lsupport_paths_link
+    ldr w12, [x28, #TC.layer]
+    cbnz w12, Lsupport_paths_flush
+Lsupport_paths_link:
     ldr w13, [x19, #12]
     cmp w1, w13
     b.ne Lsupport_paths_flush
@@ -1618,6 +1742,12 @@ Lsupport_paths_blocked:
     ldr x2, [sp], #16
     cbnz w12, Lsupport_paths_append
 Lsupport_paths_flush:
+    tbz w1, #4, Lsupport_paths_store
+    and w1, w1, #15
+    mov x12, x21
+    mov x21, x22
+    mov x22, x12
+Lsupport_paths_store:
     sub w2, w2, w4
     ldr d29, [x25, #width_inner]
     fcvt s0, d29

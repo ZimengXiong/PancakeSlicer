@@ -605,9 +605,20 @@ phase_ribs:
     mov [T + TC.rib_pitch], eax
 .base:
     call .rows
+    call .recess
     pop rbx
     mov rax, [T + TC.overflow]
     mov [rbx + LAYER.limit], rax
+    mov rcx, [rbx + LAYER.ribs]
+    cmp rcx, rax
+    je phase_ribs
+    cmp dword [rcx + 12], ROLE_LOW
+    jae .count_low
+    cmp dword [rax - 4], ROLE_LOW
+    jb .test_layer
+.count_low:
+    lock inc dword [low_layer]
+.test_layer:
     cmp dword [gap_steps], 1
     jne phase_ribs
     mov ebp, [T + TC.layer]
@@ -617,6 +628,8 @@ phase_ribs:
     mov rbx, [r12 + LAYER.ribs]
 .test:
     cmp rbx, [r12 + LAYER.limit]
+    jae phase_ribs
+    cmp dword [rbx + 12], ROLE_LOW
     jae phase_ribs
     mov r10d, [rbx + 8]
     lea eax, [rbp - 1]
@@ -688,6 +701,100 @@ phase_ribs:
 .advance:
     add rbx, 16
     jmp .test
+.recess:
+    mov eax, [T + TC.layer]
+    test eax, eax
+    jz .done
+    lea ecx, [rax + 1]
+    cmp ecx, [nlayers]
+    jae .done
+    imul ecx, ecx, LAYER_BYTES
+    add rcx, [layers]
+    cmp dword [rcx + LAYER.grounded], 0
+    jne .done
+    cmp dword [height_um], 160
+    jb .done
+    cmp dword [rib_clearance], 2
+    ja .done
+    mov r14d, [raster_stride]
+    mov r13, [raster_size]
+    imul rax, r13
+    mov rsi, [model_grid]
+    add rsi, rax
+    mov r10, [support_grid]
+    add r10, rax
+    lea r8, [rsi + r13]
+    mov r9, rsi
+    sub r9, r13
+    lea r12, [T + UX + 4096]
+    xor ebx, ebx
+    xor ebp, ebp
+.recess_block:
+%ifdef AVX2
+    vmovdqu ymm5, [rsi + rbx]
+    vpandn ymm5, ymm5, [r8 + rbx]
+    vptest ymm5, ymm5
+    jz .recess_empty
+    lea r11, [rsi + rbx]
+    call box_2
+    vpandn ymm5, ymm10, ymm5
+    vptest ymm5, ymm5
+    jz .recess_empty
+    lea r11, [r9 + rbx]
+    call box_1
+    vpand ymm5, ymm10, ymm5
+    lea r11, [r10 + rbx]
+    call box_2
+    vpandn ymm5, ymm10, ymm5
+    vptest ymm5, ymm5
+    jz .recess_empty
+    inc ebp
+.recess_empty:
+    vmovdqu [r12 + rbx], ymm5
+%else
+    vmovdqu64 zmm5, [rsi + rbx]
+    vpandnq zmm5, zmm5, [r8 + rbx]
+    vptestmq k1, zmm5, zmm5
+    kortestb k1, k1
+    jz .recess_empty
+    lea r11, [rsi + rbx]
+    call box_2
+    vpandnq zmm5, zmm20, zmm5
+    vptestmq k1, zmm5, zmm5
+    kortestb k1, k1
+    jz .recess_empty
+    lea r11, [r9 + rbx]
+    call box_1
+    vpandq zmm5, zmm20, zmm5
+    lea r11, [r10 + rbx]
+    call box_2
+    vpandnq zmm5, zmm20, zmm5
+    vptestmq k1, zmm5, zmm5
+    kortestb k1, k1
+    jz .recess_empty
+    inc ebp
+.recess_empty:
+    vmovdqu64 [r12 + rbx], zmm5
+%endif
+    add ebx, NEED_BLOCK
+    cmp ebx, r13d
+    jb .recess_block
+    test ebp, ebp
+    jz .done
+    lea rdi, [r12 + r13]
+    mov ecx, r14d
+    xor eax, eax
+    rep stosq
+    mov eax, [cell_step]
+    mov [T + TC.rib_pitch], eax
+    mov eax, [raster_rows]
+    mov [T + TC.rows], eax
+    mov dword [T + TC.turned], 0
+    mov dword [T + TC.rib_kind], ROLE_LOW
+    mov r13, r14
+    call .rows
+    call cross_support
+    jmp .rows
 .rows:
     mov dword [T + TC.rib_row], 0
     mov dword [T + TC.light], 0
@@ -711,7 +818,19 @@ phase_ribs:
     test rax, rax
     jz .scan
     cmp r11d, ROLE_LOW
+    jne .ordinary
+    cmp dword [T + TC.layer], 0
     je .scan
+    mov rsi, r9
+    sub rsi, r13
+    mov rcx, [rsi]
+    sub rsi, r13
+    or rcx, [rsi]
+    or rcx, [r9 + r13]
+    or rcx, [r9 + r13 * 2]
+    andn rax, rcx, rax
+    jmp .scan
+.ordinary:
     mov rcx, [r9 + r14]
     cmp dword [T + TC.turned], 0
     jne .mask
@@ -772,6 +891,19 @@ phase_ribs:
     imul eax, [cell_step]
     cmp eax, 30000
     jb .done
+    cmp r11d, ROLE_LOW
+    jne .classify
+    cmp dword [T + TC.layer], 0
+    je .valid
+    cmp eax, 200000
+    jb .done
+    mov ecx, [T + TC.layer]
+    xor ecx, [T + TC.turned]
+    and ecx, 1
+    shl ecx, 4
+    or r11d, ecx
+    jmp .valid
+.classify:
     cmp dword [T + TC.rib_kind], ROLE_SUPPORT
     jne .valid
     cmp eax, 100000
@@ -1034,7 +1166,7 @@ ground_ribs:
     cmp rsi, [r12 + LAYER.limit - LAYER_BYTES]
     jae .rib
     cmp dword [rsi + 12], ROLE_LOW
-    je .skip
+    jae .skip
     mov eax, [rsi + 8]
     shr eax, 16
     mov ecx, [T + LINE_FIRST + rax * 4]
@@ -1048,7 +1180,7 @@ ground_ribs:
     cmp rbx, [r12 + LAYER.limit]
     jae .next
     cmp dword [rbx + 12], ROLE_FOOT
-    je .keep
+    jae .keep
     mov r8d, [rbx]
     mov r9d, [rbx + 4]
     mov r10d, [rbx + 8]
@@ -1153,6 +1285,9 @@ support_paths:
     mov ecx, [rbx + 12]
     mov edx, esi
     xor r14d, r14d
+    cmp ecx, ROLES
+    jb .append
+    xchg r12, r13
 .append:
     cmp edx, POINTS - PATHS
     jae too_complex
@@ -1168,6 +1303,11 @@ support_paths:
     add rbx, 16
     cmp rbx, rbp
     jae .flush
+    cmp ecx, ROLE_LOW
+    jb .link
+    cmp dword [T + TC.layer], 0
+    jne .flush
+.link:
     cmp ecx, [rbx + 12]
     jne .flush
     cmp eax, [rbx + r14 * 4]
@@ -1237,6 +1377,11 @@ support_paths:
     jnc .flush
     jmp .append
 .flush:
+    cmp ecx, ROLES
+    jb .store
+    and ecx, ROLES - 1
+    xchg r12, r13
+.store:
     sub edx, esi
     vcvtsd2ss xmm0, xmm0, [width_inner]
     call add_path
