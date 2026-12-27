@@ -1002,11 +1002,92 @@ Lphase_ribs_base:
     b.hs Lphase_ribs_count_low
     ldur w12, [x0, #-4]
     cmp w12, #14
-    b.lo phase_ribs
+    b.lo Lphase_contacts
 Lphase_ribs_count_low:
     mov w0, #1
     add x16, x25, #low_layer
     ldaddal w0, wzr, [x16]
+Lphase_contacts:
+    ldr w12, [x25, #gap_steps]
+    cmp w12, #1
+    b.ne phase_ribs
+    ldr w20, [x28, #TC.layer]
+    cbz w20, phase_ribs
+    mov x21, x19
+    ldr x19, [x21, #LAYER.ribs]
+    ldr x22, [x21, #LAYER.limit]
+    ldr w8, [x25, #raster_stride]
+    lsl w8, w8, #3
+    ldr w14, [x24, #cell_step]
+Lphase_contact:
+    ldp w10, w12, [x19, #8]
+    cmp w12, #14
+    b.hs phase_ribs
+    sub w0, w20, #1
+    invoke Lground_ribs_project
+    umov w13, v2.s[2]
+    mul w13, w13, w14
+    cmp w10, w13
+    cset w3, lo
+    sub w0, w0, #1
+    sub w0, w0, w8
+    cmp w4, #1
+    b.eq Lphase_contact_wide
+    sub w0, w0, w3
+    sub w1, w1, #1
+    add w1, w1, w8
+    sub w1, w1, w3
+    and w11, w0, #7
+Lphase_contact_column:
+    lsr w2, w0, #3
+    ldrh w2, [x5, x2]
+    lsr w2, w2, w11
+    tst w2, #15
+    b.ne Lphase_contact_foot
+    add w0, w0, w8
+    cmp w0, w1
+    b.le Lphase_contact_column
+    b Lphase_contact_next
+Lphase_contact_wide:
+    mul w3, w3, w8
+    sub w0, w0, w3
+    sub w1, w1, w8
+    sub w1, w1, w3
+    add w1, w1, #1
+    mov x11, #-1
+    lsl x11, x11, x0
+    and w0, w0, #-64
+    sub w1, w1, w0
+    add x5, x5, x0, lsr #3
+    add x6, x5, x8, lsr #3
+    add x7, x5, x8, lsr #2
+    add x9, x6, x8, lsr #2
+Lphase_contact_word:
+    ldr x0, [x5], #8
+    ldr x2, [x6], #8
+    ldr x3, [x7], #8
+    ldr x4, [x9], #8
+    orr x0, x0, x2
+    orr x3, x3, x4
+    orr x0, x0, x3
+    and x0, x0, x11
+    mov x11, #-1
+    cmp w1, #64
+    b.lo Lphase_contact_tail
+    cbnz x0, Lphase_contact_foot
+    sub w1, w1, #64
+    b Lphase_contact_word
+Lphase_contact_tail:
+    mvn w1, w1
+    lsl x0, x0, x1
+    cbz x0, Lphase_contact_next
+Lphase_contact_foot:
+    mov w12, #13
+    str w12, [x19, #12]
+Lphase_contact_next:
+    add x19, x19, #16
+    cmp x19, x22
+    b.lo Lphase_contact
     b phase_ribs
 Lphase_ribs_recess:
     ldr w0, [x28, #TC.layer]
@@ -1420,88 +1501,81 @@ Lground_ribs_layer:
     add x21, x21, #LAYER_size
     ldr x23, [x21, #LAYER.ribs]
     mov x19, x23
+    ldr x13, [x21, #LAYER.limit]
+    cmp x19, x13
+    b.hs Lground_ribs_next
+    area x15, LINE_FIRST
+    area x14, RAW_X
+    add x16, x25, #bed_limit
+    ldp w0, w1, [x16]
+    cmp w0, w1
+    csel w0, w0, w1, hi
+    add w0, w0, w22
+    lsr w0, w0, #20
+    mov x1, x15
+    movi v0.2d, #0
+Lground_ribs_clear:
+    stp q0, q0, [x1], #32
+    stp q0, q0, [x1], #32
+    subs w0, w0, #1
+    b.hs Lground_ribs_clear
+    ldur x4, [x21, #(LAYER.ribs - LAYER_size)]
+    ldur x5, [x21, #(LAYER.limit - LAYER_size)]
+    mov w2, #1
+Lground_ribs_index:
+    cmp x4, x5
+    b.hs Lground_ribs_rib
+    ldp w0, w1, [x4, #8]
+    cmp w1, #14
+    b.hs Lground_ribs_unindexed
+    lsr w0, w0, #16
+    ldr w1, [x15, x0, lsl #2]
+    str w2, [x15, x0, lsl #2]
+    str w1, [x14, x2, lsl #2]
+Lground_ribs_unindexed:
+    add x4, x4, #16
+    add w2, w2, #1
+    b Lground_ribs_index
 Lground_ribs_rib:
     ldr x13, [x21, #LAYER.limit]
     cmp x19, x13
     b.hs Lground_ribs_next
     ldr w12, [x19, #12]
-    cmp w12, #14
+    cmp w12, #13
     b.hs Lground_ribs_keep
-    ldr w12, [x25, #gap_steps]
-    cmp w12, #1
-    b.ne Lground_ribs_ground
-    ldr w10, [x19, #8]
-    mov w0, w20
-    sub w0, w0, #1
-    invoke Lground_ribs_project
-    ldr w8, [x25, #raster_stride]
-    lsl w8, w8, #3
-    umov w13, v2.s[2]
-    ldr w14, [x24, #cell_step]
-    mul w13, w13, w14
-    cmp w10, w13
-    cset w3, lo
-    cmp w4, #1
-    mov w6, #3
-    mov w7, #15
-    b.ne Lground_ribs_vertical
-    mul w3, w3, w8
-    mov w6, #4
-    mov w7, #7
-Lground_ribs_vertical:
-    add w3, w3, #1
-    add w3, w3, w8
-Lground_ribs_near:
-    sub w2, w0, w3
-    mov w9, w6
-Lground_ribs_row:
-    lsr w10, w2, #3
-    and w11, w2, #7
-    ldrh w10, [x5, x10]
-    lsr w10, w10, w11
-    tst w10, w7
-    b.ne Lground_ribs_foot
-    add w2, w2, w8
-    subs w9, w9, #1
-    b.ne Lground_ribs_row
-    add w0, w0, w4
-    cmp w0, w1
-    b.le Lground_ribs_near
-    b Lground_ribs_ground
-Lground_ribs_foot:
-    mov w13, #13
-    str w13, [x19, #12]
-    b Lground_ribs_keep
-Lground_ribs_ground:
     ldr w8, [x19]
     ldr w9, [x19, #4]
     ldr w10, [x19, #8]
     sub w8, w8, w22
     add w9, w9, w22
-    ldur x4, [x21, #(LAYER.ribs - LAYER_size)]
+    cmp w8, #0
+    csel w11, wzr, w8, lt
+    lsr w11, w11, #16
+    lsr w12, w9, #16
+    ldur x5, [x21, #(LAYER.ribs - LAYER_size)]
+    sub x5, x5, #16
+    sub w6, w10, w22
+    add w7, w10, w22
+Lground_ribs_bucket:
+    ldr w2, [x15, x11, lsl #2]
+    cbz w2, Lground_ribs_more
 Lground_ribs_scan:
-    ldur x13, [x21, #(LAYER.limit - LAYER_size)]
-    cmp x4, x13
-    b.hs Lground_ribs_model
+    add x4, x5, x2, lsl #4
     ldr w0, [x4, #8]
     cmp w0, w8
-    b.lt Lground_ribs_skip
-    cmp w0, w9
+    ccmp w0, w9, #0, ge
     b.gt Lground_ribs_skip
-    ldr w0, [x4]
-    sub w0, w0, w22
-    cmp w10, w0
-    b.lt Lground_ribs_skip
-    ldr w0, [x4, #4]
-    add w0, w0, w22
-    cmp w10, w0
-    b.gt Lground_ribs_skip
-    ldr w12, [x4, #12]
-    cmp w12, #14
-    b.lo Lground_ribs_keep
+    ldp w0, w1, [x4]
+    cmp w0, w7
+    ccmp w6, w1, #0, le
+    b.le Lground_ribs_keep
 Lground_ribs_skip:
-    add x4, x4, #16
-    b Lground_ribs_scan
+    ldr w2, [x14, x2, lsl #2]
+    cbnz w2, Lground_ribs_scan
+Lground_ribs_more:
+    add w11, w11, #1
+    cmp w11, w12
+    b.ls Lground_ribs_bucket
 Lground_ribs_model:
     mov w0, w20
     ldr w13, [x25, #gap_steps]
