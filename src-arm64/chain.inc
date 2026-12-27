@@ -60,131 +60,101 @@ Lchain_layer_some:
     area x5, SEGS
     invoke cut_layer
     area x4, SEGS
-    add w0, w21, w21, lsr #1
-    lsr w0, w0, #3
+    lsl w0, w21, #2
+    sub w0, w0, #1
     orr w0, w0, #63
     clz w0, w0
-    mov w23, #64
-    sub w22, w23, #32
-    sub w22, w22, w0
-    sub w23, w23, w22
+    add w23, w0, #32
     mov w1, #1
-    lsl w22, w1, w22
-    area x8, LINK_TAGS
-    area x15, LINK_USED
-    area x14, LINK_IDS
+    neg w0, w0
+    lsl w1, w1, w0
+    area x8, LINK_TABLE
+    area x10, SUCC
+    area x15, UNLINKED
     movi v0.2d, #0
     mov x5, x8
-    mov w1, w22
-Lchain_layer_clear_tags:
+Lchain_layer_clear:
     stp q0, q0, [x5], #32
     stp q0, q0, [x5], #32
-    subs w1, w1, #4
-    b.ne Lchain_layer_clear_tags
-    mov x5, x15
-    mov w1, w22
-Lchain_layer_clear_used:
-    stp q0, q0, [x5], #32
-    subs w1, w1, #32
-    b.ne Lchain_layer_clear_used
-    sub w22, w22, #1
-    sub w7, w23, #16
-    movz x19, #0x7c15, lsl #0
+    subs w1, w1, #16
+    b.ne Lchain_layer_clear
+    movz x19, #0x7c15
     movk x19, #0x7f4a, lsl #16
     movk x19, #0x79b9, lsl #32
     movk x19, #0x9e37, lsl #48
-    mov x5, x4
-    mov w1, #0
+    sub x16, x4, #16
+    sub x14, x10, #4
+    add x17, x4, x21, lsl #4
+    mov x5, x17
+    mov w1, w21
 Lchain_layer_insert:
-    ldp x0, x13, [x5], #16
-    add w1, w1, #1
+    ldp x0, x13, [x5, #-16]!
     cmp x0, x13
     b.eq Lchain_layer_insert_next
     mul x0, x0, x19
     lsr x2, x0, x23
-    lsr x0, x0, x7
-    orr w0, w0, #1
-Lchain_layer_insert_place:
-    ldrb w12, [x15, x2]
-    cmp w12, #8
-    b.eq Lchain_layer_insert_full
-    add w13, w12, #1
-    strb w13, [x15, x2]
-    add w12, w12, w2, lsl #3
-    strh w0, [x8, x12, lsl #1]
-    str w1, [x14, x12, lsl #2]
+    ldr w12, [x8, x2, lsl #2]
+    str w1, [x8, x2, lsl #2]
+    str w12, [x14, x1, lsl #2]
 Lchain_layer_insert_next:
-    cmp w1, w21
-    b.lo Lchain_layer_insert
-    b Lchain_layer_inserted
-Lchain_layer_insert_full:
-    add w2, w2, #1
-    and w2, w2, w22
-    b Lchain_layer_insert_place
-Lchain_layer_inserted:
-    area x10, SUCC
-    mov x5, x4
-    mov x6, x10
-    sub x16, x4, #16
-    add x17, x4, x21, lsl #4
+    subs w1, w1, #1
+    b.ne Lchain_layer_insert
     mov w20, #0
 Lchain_layer_link:
-    ldp x13, x11, [x5], #16
+    ldp x13, x11, [x5]
     mov w0, #-2
     cmp x11, x13
     b.eq Lchain_layer_link_store
     mul x12, x11, x19
     lsr x2, x12, x23
-    lsr x12, x12, x7
-    orr w12, w12, #1
-    dup v1.8h, w12
-Lchain_layer_link_bucket:
-    ldr q0, [x8, x2, lsl #4]
-    cmeq v0.8h, v0.8h, v1.8h
-    xtn v0.8b, v0.8h
-    fmov x3, d0
-    cbz x3, Lchain_layer_link_absent
+    add x2, x8, x2, lsl #2
 Lchain_layer_link_try:
-    rbit x12, x3
-    clz x12, x12
-    lsr w12, w12, #3
-    add w12, w12, w2, lsl #3
-    ldr w0, [x14, x12, lsl #2]
+    ldr w0, [x2]
+    cbz w0, Lchain_layer_link_absent
     add x13, x16, x0, lsl #4
+    ldr w12, [x14, x0, lsl #2]
     ldr x13, [x13]
     cmp x13, x11
     b.ne Lchain_layer_link_other
-    strh wzr, [x8, x12, lsl #1]
+    str w12, [x2]
 Lchain_layer_link_store:
-    str w0, [x6], #4
+    lsl w0, w0, #4
+    str w0, [x5, #8]
+Lchain_layer_link_next:
+    add x5, x5, #16
     cmp x5, x17
     b.lo Lchain_layer_link
     b Lchain_layer_linked
 Lchain_layer_link_other:
-    and w12, w12, #7
-    lsl w12, w12, #3
-    mov x13, #255
-    lsl x13, x13, x12
-    bics x3, x3, x13
-    b.ne Lchain_layer_link_try
+    add x2, x14, x0, lsl #2
+    b Lchain_layer_link_try
 Lchain_layer_link_absent:
-    ldrb w12, [x15, x2]
-    cmp w12, #8
-    b.eq Lchain_layer_link_further
-    mov w0, #0
+    sub x0, x5, x4
+    lsr w0, w0, #4
+    str w0, [x15, x20, lsl #2]
     add w20, w20, #1
-    b Lchain_layer_link_store
-Lchain_layer_link_further:
-    add w2, w2, #1
-    and w2, w2, w22
-    b Lchain_layer_link_bucket
+    b Lchain_layer_link_next
 Lchain_layer_linked:
     str wzr, [x28, #TC.nopen]
     str wzr, [x28, #TC.nopenpt]
-    cbz w20, Lchain_layer_closed
+    cbz w20, Lchain_layer_closed_fast
     add x16, x25, #repairs
     mov w12, #1
     stadd w12, [x16]
+    add x5, x4, #8
+    mov w1, #0
+Lchain_layer_successors:
+    ldr w0, [x5], #16
+    asr w0, w0, #4
+    str w0, [x10, x1, lsl #2]
+    add w1, w1, #1
+    cmp w1, w21
+    b.lo Lchain_layer_successors
+Lchain_layer_unlinked:
+    subs w20, w20, #1
+    ldr w0, [x15, x20, lsl #2]
+    str wzr, [x10, x0, lsl #2]
+    b.ne Lchain_layer_unlinked
     invoke collect_open
 Lchain_layer_closed:
     mov w19, #0
@@ -229,6 +199,45 @@ Lchain_layer_loop_next:
     b.lo Lchain_layer_loop
     ldr w12, [x28, #TC.nopen]
     cbnz w12, join_open
+    ret
+
+Lchain_layer_closed_fast:
+    mov x19, x4
+    mov w14, #-32
+    sub x10, x4, #16
+    ldr x22, [x28, #TC.setA + SET.x]
+    ldr x23, [x28, #TC.setA + SET.y]
+Lchain_layer_fast_loop:
+    ldr w2, [x19, #8]
+    cmp w2, #0
+    b.le Lchain_layer_fast_next
+    ldr w20, [x28, #TC.setA + SET.ns]
+    add w1, w20, w21
+    mov w13, #0x1ff00
+    cmp w1, w13
+    b.hi too_complex
+    mov w1, w20
+    mov x3, x19
+Lchain_layer_fast_point:
+    ldp w8, w9, [x3]
+    str w14, [x3, #8]
+    add x3, x10, x2
+    ldr w2, [x3, #8]
+    str w8, [x22, x1, lsl #2]
+    str w9, [x23, x1, lsl #2]
+    add w1, w1, #1
+    cmp w2, #0
+    b.gt Lchain_layer_fast_point
+    sub w1, w1, w20
+    cmp w1, #3
+    b.lo Lchain_layer_fast_next
+    mov w0, w20
+    add x5, x28, #TC.setA
+    invoke close_contour
+Lchain_layer_fast_next:
+    add x19, x19, #16
+    cmp x19, x17
+    b.lo Lchain_layer_fast_loop
     ret
 
 collect_open:
