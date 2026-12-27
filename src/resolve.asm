@@ -1512,6 +1512,8 @@ resolve:
     je .finish
     cmp dword [T + TC.med_role], ROLE_OUTER
     jne .finish
+    cmp r14d, [T + CH_HI + rbx * 4]
+    je .finish
     mov r8, [rdi + SET.x]
     mov r9, [rdi + SET.y]
     LOADPT xmm0, r8, r9, rax
