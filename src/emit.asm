@@ -236,6 +236,8 @@ measure:
     mov edx, [r8 + rcx * 4]
     mov esi, [r9 + rcx * 4]
     dec esi
+    cmp byte [T + PA_SPLIT + rcx], 0
+    jne .split
 %ifdef AVX2
 %include "src-avx2/measure.inc"
 %else
@@ -270,8 +272,26 @@ measure:
     lea rsi, [role_speed]
     vdivsd xmm0, xmm0, [rsi + rax * 8]
     vaddsd xmm9, xmm9, xmm0
+.next:
     inc ecx
     jmp .path
+.split:
+    LOADPT xmm0, r11, rbx, rdx
+    lea rbp, [role_speed]
+.piece:
+    movzx eax, byte [T + PV_ROLE + rdx]
+    inc edx
+    LOADPT xmm1, r11, rbx, rdx
+    vsubpd xmm0, xmm0, xmm1
+    vmulpd xmm0, xmm0, xmm0
+    vhaddpd xmm0, xmm0, xmm0
+    vsqrtsd xmm0, xmm0, xmm0
+    vdivsd xmm0, xmm0, [rbp + rax * 8]
+    vaddsd xmm9, xmm9, xmm0
+    vmovapd xmm0, xmm1
+    dec esi
+    jnz .piece
+    jmp .next
 .done:
     vmulsd xmm9, xmm9, [per_unit]
     vdivsd xmm9, xmm9, [layer_seconds]
@@ -515,8 +535,6 @@ emit_group:
     ret
 
 emit_path:
-    push rbx
-    push rbp
     lea r8, [T + PA_S]
     mov esi, [r8 + rcx * 4]
     lea r8, [T + PA_C]
@@ -525,11 +543,10 @@ emit_path:
     mov r13d, [r8 + rcx * 4]
     lea r8, [T + PA_W]
     vmovss xmm12, [r8 + rcx * 4]
-%ifdef AVX2
-    vbroadcastsd ymm10, [per_hundred]
-%else
-    vbroadcastsd zmm10, [per_hundred]
-%endif
+    movzx eax, byte [T + PA_SPLIT + rcx]
+    push rax
+    push rbx
+    push rbp
     lea r8, [T + PV_X]
     lea r9, [T + PV_Y]
     lea r8, [r8 + rsi * 4]
@@ -538,6 +555,59 @@ emit_path:
     jne .selected
     call nearest_vertex
 .selected:
+    pop rbp
+    pop rbx
+    pop rax
+    test eax, eax
+    jz emit_span
+    lea r10, [T + PV_ROLE + rsi]
+    lea rax, [T + MD_X]
+    cmp r8, rax
+    jne .run
+    lea r10, [T + MD_W]
+.run:
+    movzx r13d, byte [r10]
+    mov ecx, 1
+.more:
+    lea eax, [rcx + 1]
+    cmp eax, r12d
+    jae emit_span
+    cmp [r10 + rcx], r13b
+    jne .cut
+    inc ecx
+    jmp .more
+.cut:
+    sub r12d, ecx
+    push r12
+    lea rax, [r8 + rcx * 4]
+    push rax
+    lea rax, [r9 + rcx * 4]
+    push rax
+    add r10, rcx
+    push r10
+    push rsi
+    vmovd eax, xmm12
+    push rax
+    lea r12d, [rcx + 1]
+    call emit_span
+    pop rax
+    vmovd xmm12, eax
+    pop rsi
+    pop r10
+    pop r9
+    pop r8
+    pop r12
+    xor edx, edx
+    jmp .run
+
+emit_span:
+    push rbx
+    push rbp
+%ifdef AVX2
+    vbroadcastsd ymm10, [per_hundred]
+%else
+    vbroadcastsd zmm10, [per_hundred]
+%endif
     lea r10, [T + UMX]
     lea r11, [T + UMY]
     xor ecx, ecx

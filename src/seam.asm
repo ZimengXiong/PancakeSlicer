@@ -38,6 +38,9 @@ nearest_vertex:
     jz .done
     lea ebx, [r12 - 1]
 .copy:
+    lea eax, [rsi + rbp]
+    mov al, [T + PV_ROLE + rax]
+    mov [T + MD_W + rcx], al
     mov eax, [r8 + rbp * 4]
     mov [T + MD_X + rcx * 4], eax
     mov eax, [r9 + rbp * 4]

@@ -165,6 +165,7 @@ emit_dot:
 
 add_path:
     mov eax, [T + TC.npath]
+    mov byte [T + PA_SPLIT + rax], 0
     lea rdi, [T + PA_S]
     mov [rdi + rax * 4], esi
     lea rdi, [T + PA_C]
