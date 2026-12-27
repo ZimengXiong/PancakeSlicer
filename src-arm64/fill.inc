@@ -348,8 +348,8 @@ Lput_solid_store:
     movk w13, #0xf000, lsl #0
     cmp w1, w13
     b.hi too_complex
-    cmp w5, #15
-    b.ne Lput_solid_new
+    ldr w12, [x28, #TC.scoring]
+    cbnz w12, Lput_solid_new
     ldr w13, [sp, #48]
     cmp w0, w13
     b.eq Lput_solid_new
@@ -363,10 +363,33 @@ Lput_solid_store:
     area_add x16, x16, SO_KIND-4
     ldr w13, [x16]
     cmp w5, w13
+    b.eq Lput_solid_combine
+    ldr w12, [x28, #TC.anchor]
+    cmp w5, #4
+    b.eq Lput_solid_right_solid
+    cmp w13, #4
     b.ne Lput_solid_new
-    add x16, x28, x1, lsl #2
-    area_add x16, x16, SO_B-4
-    str w11, [x16]
+    area x4, SO_A-4
+    ldr w13, [x4, x1, lsl #2]
+    sub w13, w0, w13
+    cmp w13, w12, lsl #1
+    b.hi Lput_solid_new
+    str w5, [x16]
+    b Lput_solid_combine
+Lput_solid_right_solid:
+    sub w13, w11, w0
+    cmp w13, w12, lsl #1
+    b.hi Lput_solid_new
+Lput_solid_combine:
+    area x4, SO_B-4
+    str w11, [x4, x1, lsl #2]
+    ldr w13, [x28, #TC.save + 92]
+    cmp w11, w13
+    b.ne Lput_solid_advance
+    area x4, SO_IB-4
+    ldr w13, [x4, x1, lsl #2]
+    and w13, w13, #1
+    str w13, [x4, x1, lsl #2]
     b Lput_solid_advance
 Lput_solid_new:
     add x16, x28, x1, lsl #2
@@ -385,6 +408,16 @@ Lput_solid_new:
     add x16, x28, x1, lsl #2
     area_add x16, x16, SO_IA
     str w5, [x16]
+    ldr w12, [x28, #TC.scoring]
+    cbnz w12, Lput_solid_held
+    ldr w13, [x28, #TC.save + 100]
+    cmp w0, w13
+    cset w2, ne
+    ldr w13, [x28, #TC.save + 92]
+    cmp w11, w13
+    orr w13, w2, #2
+    csel w2, w2, w13, eq
+Lput_solid_held:
     add x16, x28, x1, lsl #2
     area_add x16, x16, SO_IB
     str w2, [x16]
@@ -1169,10 +1202,8 @@ Lfill_anchor_left:
     ldr w13, [x16]
     add w0, w0, w13
 Lfill_sized:
-    mov w1, w11
-    sub w1, w1, w0
-    add x16, x24, #solid_least
-    ldr w13, [x16]
+    sub w1, w11, w0
+    ldr w13, [x28, #TC.anchor]
     cmp w1, w13
     b.lt Lfill_sub
     str x11, [sp, #-16]!
@@ -1341,6 +1372,12 @@ Llink_solid_picked:
     ldr w13, [x16]
     cmp w9, w13
     b.gt Llink_solid_finish
+    area x4, SO_IB
+    ldr w0, [x4, x20, lsl #2]
+    ldr w1, [x4, x10, lsl #2]
+    orr w0, w0, w1
+    lsr w0, w0, w23
+    tbnz w0, #0, Llink_solid_finish
     mov w20, w10
     b Llink_solid_walk
 Llink_solid_finish:
@@ -1471,6 +1508,33 @@ Llink_sparse_picked:
     cmp w9, w13
     b.gt Llink_sparse_finish
     ldr w2, [x5, x10, lsl #2]
+    area x4, SP_J
+    ldr w0, [x4, x20, lsl #2]
+    ldr w1, [x4, x10, lsl #2]
+    address x4, x28, LINE_SOLID
+    add x16, x4, x0, lsl #2
+    ldr w0, [x16, #4]
+    ldr w1, [x4, x1, lsl #2]
+    cmp w0, w1
+    b.hs Llink_sparse_clear
+    cmp w2, w22
+    csel w8, w2, w22, lt
+    csel w9, w22, w2, lt
+    ldr w13, [x28, #TC.anchor]
+    sub w8, w8, w13
+    add w9, w9, w13
+    area x4, SO_A
+    area x5, SO_B
+Llink_sparse_check:
+    ldr w12, [x4, x0, lsl #2]
+    ldr w13, [x5, x0, lsl #2]
+    cmp w9, w12
+    ccmp w8, w13, #0, ge
+    b.le Llink_sparse_finish
+    add w0, w0, #1
+    cmp w0, w1
+    b.lo Llink_sparse_check
+Llink_sparse_clear:
     area x4, SP_IB
     area x5, SP_IA
     cmp w23, #0
