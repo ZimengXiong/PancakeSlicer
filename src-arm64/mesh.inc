@@ -530,6 +530,13 @@ phase_count:
     ld1r {v24.2d}, [x16]
     add x16, x24, #tolerance
     ld1r {v25.2d}, [x16]
+    add x16, x24, #tiny
+    ld1r {v23.2d}, [x16]
+    ldr w13, [x25, #nlayers]
+    subs w13, w13, #1
+    scvtf d27, w13
+    fcsel d27, d26, d27, eq
+    dup v27.2d, v27.d[0]
 Lphase_count_claim:
     mov w0, #1
     add x16, x25, #count_chunk
@@ -586,13 +593,22 @@ Lphase_count_tri2:
     fmla v16.2d, v0.2d, v30.2d
     fmla v17.2d, v2.2d, v30.2d
     fmla v18.2d, v4.2d, v30.2d
-    fadd v16.2d, v16.2d, v25.2d
+    fadd v20.2d, v16.2d, v25.2d
+    fsub v16.2d, v16.2d, v23.2d
+    fcmge v21.2d, v20.2d, v27.2d
+    bit v16.16b, v20.16b, v21.16b
     frintm v0.2d, v16.2d
     fadd v0.2d, v0.2d, v24.2d
-    fadd v17.2d, v17.2d, v25.2d
+    fadd v20.2d, v17.2d, v25.2d
+    fsub v17.2d, v17.2d, v23.2d
+    fcmge v21.2d, v20.2d, v27.2d
+    bit v17.16b, v20.16b, v21.16b
     frintm v2.2d, v17.2d
     fadd v2.2d, v2.2d, v24.2d
-    fadd v18.2d, v18.2d, v25.2d
+    fadd v20.2d, v18.2d, v25.2d
+    fsub v18.2d, v18.2d, v23.2d
+    fcmge v21.2d, v20.2d, v27.2d
+    bit v18.16b, v20.16b, v21.16b
     frintm v4.2d, v18.2d
     fadd v4.2d, v4.2d, v24.2d
     fcmge v6.2d, v16.2d, v26.2d
@@ -694,10 +710,16 @@ Lphase_count_tri1:
     mov v17.16b, v28.16b
     fmla v16.2d, v0.2d, v30.2d
     fmla v17.2d, v2.2d, v30.2d
-    fadd v16.2d, v16.2d, v25.2d
+    fadd v20.2d, v16.2d, v25.2d
+    fsub v16.2d, v16.2d, v23.2d
+    fcmge v21.2d, v20.2d, v27.2d
+    bit v16.16b, v20.16b, v21.16b
     frintm v0.2d, v16.2d
     fadd v0.2d, v0.2d, v24.2d
-    fadd v17.2d, v17.2d, v25.2d
+    fadd v20.2d, v17.2d, v25.2d
+    fsub v17.2d, v17.2d, v23.2d
+    fcmge v21.2d, v20.2d, v27.2d
+    bit v17.16b, v20.16b, v21.16b
     frintm v2.2d, v17.2d
     fadd v2.2d, v2.2d, v24.2d
     fcmge v6.2d, v16.2d, v26.2d

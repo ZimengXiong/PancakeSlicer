@@ -496,13 +496,22 @@ plan_beads:
 %endmacro
 
 phase_count:
+    mov eax, [nlayers]
+    dec eax
+    vcvtsi2sd xmm10, xmm10, eax
+    jnz .last
+    vmovsd xmm10, [first_plane]
+.last:
 %ifdef AVX2
+    vbroadcastsd ymm10, xmm10
     vbroadcastsd ymm15, [levels_per]
     vbroadcastsd ymm14, [level_shift]
     vbroadcastsd ymm13, [first_plane]
     vbroadcastsd ymm12, [one]
     vbroadcastsd ymm11, [tolerance]
+    vbroadcastsd ymm9, [tiny]
 %else
+    vbroadcastsd zmm26, xmm10
     vbroadcastsd zmm31, [levels_per]
     vbroadcastsd zmm30, [level_shift]
     vbroadcastsd zmm29, [first_plane]
@@ -528,8 +537,14 @@ phase_count:
     vcvtps2pd ymm4, [rsi + 16]
     vfmadd213pd ymm3, ymm15, ymm14
     vfmadd213pd ymm4, ymm15, ymm14
-    vaddpd ymm3, ymm3, ymm11
-    vaddpd ymm4, ymm4, ymm11
+    vaddpd ymm5, ymm3, ymm11
+    vaddpd ymm7, ymm4, ymm11
+    vsubpd ymm3, ymm3, ymm9
+    vsubpd ymm4, ymm4, ymm9
+    vcmppd ymm6, ymm5, ymm10, GE
+    vcmppd ymm8, ymm7, ymm10, GE
+    vblendvpd ymm3, ymm3, ymm5, ymm6
+    vblendvpd ymm4, ymm4, ymm7, ymm8
     vroundpd ymm5, ymm3, 9
     vroundpd ymm7, ymm4, 9
     vaddpd ymm5, ymm5, ymm12
@@ -550,8 +565,14 @@ phase_count:
     vcvtps2pd zmm4, [rsi + 32]
     vfmadd213pd zmm3, zmm31, zmm30
     vfmadd213pd zmm4, zmm31, zmm30
-    vaddpd zmm3, zmm3, zmm27
-    vaddpd zmm4, zmm4, zmm27
+    vaddpd zmm5, zmm3, zmm27
+    vaddpd zmm6, zmm4, zmm27
+    vcmppd k1, zmm5, zmm26, LT
+    vcmppd k2, zmm6, zmm26, LT
+    vsubpd zmm5{k1}, zmm3, [tiny]{1to8}
+    vsubpd zmm6{k2}, zmm4, [tiny]{1to8}
+    vmovapd zmm3, zmm5
+    vmovapd zmm4, zmm6
     vrndscalepd zmm5, zmm3, 9
     vrndscalepd zmm6, zmm4, 9
     vaddpd zmm5, zmm5, zmm28
@@ -799,6 +820,7 @@ phase_cut:
     vmovsd xmm21, [first_plane]
 %%plane:
     vbroadcastsd zmm21, xmm21
+    vbroadcastsd zmm20, xmm15
     vpbroadcastd ymm26, [int_min]
     vbroadcastss ymm25, [rot_c]
     vbroadcastss ymm24, [rot_s]
@@ -896,7 +918,7 @@ phase_cut:
     vfmadd213pd zmm11, zmm29, zmm22
     vfmadd213pd zmm12, zmm29, zmm23
     vfmadd213pd zmm13, zmm29, zmm22
-    vaddpd zmm14, zmm9, [tolerance]{1to8}
+    vaddpd zmm14, zmm9, zmm20
     vcmppd k3, zmm21, zmm14, GT
     vmovapd zmm14, zmm6
     vmovapd zmm14{k3}, zmm12
@@ -959,6 +981,13 @@ cut_layer:
     mov rsi, [rsi + rax * 8]
     shl rsi, 2
     add rsi, [crossed]
+    vmovsd xmm15, [tolerance]
+    lea edx, [rax + 1]
+    cmp edx, [nlayers]
+    je .final
+    vmovsd xmm15, [tiny]
+    vxorpd xmm15, xmm15, [sign_both]
+.final:
     CUT_CONSTANTS
     lea rdi, [T + SEGS]
     mov r8, [tris]

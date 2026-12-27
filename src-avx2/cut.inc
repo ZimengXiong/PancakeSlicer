@@ -15,6 +15,7 @@
 %define K_SIN (CUT_K + 320)
 %define K_MIDDLE (CUT_K + 336)
 %define K_TURN (CUT_K + 352)
+%define K_BIAS (CUT_K + 384)
 %macro KEEP_D 2
     vbroadcastsd ymm0, %2
     vmovupd [T + %1], ymm0
@@ -29,6 +30,8 @@
     KEEP_D K_UNITS, [units_per]
     KEEP_D K_SHIFT_X, [shift_xy]
     KEEP_D K_SHIFT_Y, [shift_xy + 8]
+    vbroadcastsd ymm15, xmm15
+    vmovupd [T + K_BIAS], ymm15
     KEEP_D K_ONE, [one]
     KEEP_D K_FIRST, [first_plane]
     KEEP_S K_SIGN, [int_min]
@@ -144,8 +147,7 @@
     vfmadd213pd ymm0, ymm15, ymm13
     vfmadd213pd ymm1, ymm15, ymm14
     vmovupd ymm13, [T + K_PLANE]
-    vbroadcastsd ymm3, [tolerance]
-    vaddpd ymm3, ymm3, ymm2
+    vaddpd ymm3, ymm2, [T + K_BIAS]
     vcmppd ymm3, ymm3, ymm13, GE
     vblendvpd ymm6, ymm0, ymm4, ymm3
     vblendvpd ymm9, ymm1, ymm5, ymm3
