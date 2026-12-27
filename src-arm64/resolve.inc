@@ -1967,15 +1967,33 @@ Lstart_winding_gap_first:
     fmadd d10, d12, d12, d10
     fsub d12, d2, d0
     fmul d12, d12, d12
+    fmul d12, d10, d12
+    fcmp d12, d8
+    b.le Lstart_winding_gap_tail
+    mov v8.16b, v12.16b
+    fadd d14, d0, d2
+    mov w4, w1
+    mov w19, w0
+Lstart_winding_gap_tail:
+    add w1, w1, #1
+    ldr w13, [x28, #TC.nseq]
+    cmp w1, w13
+    b.hs Lstart_winding_tail
+    ldr w12, [x11, x1, lsl #2]
+    cmp w0, w12
+    b.eq Lstart_winding_gap_next
+Lstart_winding_tail:
+    fmov d0, #1.0
+    fsub d12, d0, d2
+    fmul d12, d12, d12
     fmul d10, d10, d12
     fcmp d10, d8
     b.le Lstart_winding_gap_next
     mov v8.16b, v10.16b
     fadd d14, d0, d2
     mov w4, w1
+    mov w19, w0
 Lstart_winding_gap_next:
-    add w1, w1, #1
-    ldr w13, [x28, #TC.nseq]
     cmp w1, w13
     b.hs Lstart_winding_gap_done
     cmp w1, #64
@@ -1984,7 +2002,7 @@ Lstart_winding_gap_done:
     str x4, [sp, #-16]!
     str x22, [sp, #-16]!
     str x23, [sp, #-16]!
-    ldr w0, [x11, x4, lsl #2]
+    mov w0, w19
     area x9, RAW_X
     area x5, RAW_Y
     ldr w1, [x9, x0, lsl #2]
@@ -2007,7 +2025,9 @@ Lstart_winding_gap_done:
     ldr x23, [sp], #16
     ldr x22, [sp], #16
     ldr x4, [sp], #16
-    mov w1, w4
+    ldr w13, [x28, #TC.nseq]
+    cmp w4, w13
+    csel w1, w4, wzr, lo
     ret
 
 offset:

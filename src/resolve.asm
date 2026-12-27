@@ -1646,14 +1646,31 @@ start_winding:
     vfmadd231sd xmm5, xmm6, xmm6
     vsubsd xmm6, xmm1, xmm0
     vmulsd xmm6, xmm6, xmm6
+    vmulsd xmm6, xmm5, xmm6
+    vucomisd xmm6, xmm4
+    jbe .gap_tail
+    vmovapd xmm4, xmm6
+    vaddsd xmm7, xmm0, xmm1
+    mov esi, ecx
+    mov ebx, eax
+.gap_tail:
+    inc ecx
+    cmp ecx, [T + TC.nseq]
+    jae .tail
+    cmp eax, [r11 + rcx * 4]
+    je .gap_next
+.tail:
+    vmovsd xmm0, [one]
+    vsubsd xmm6, xmm0, xmm1
+    vmulsd xmm6, xmm6, xmm6
     vmulsd xmm5, xmm5, xmm6
     vucomisd xmm5, xmm4
     jbe .gap_next
     vmovapd xmm4, xmm5
     vaddsd xmm7, xmm0, xmm1
     mov esi, ecx
+    mov ebx, eax
 .gap_next:
-    inc ecx
     cmp ecx, [T + TC.nseq]
     jae .gap_done
     cmp ecx, 64
@@ -1662,7 +1679,7 @@ start_winding:
     push rsi
     push r13
     push r14
-    mov eax, [r11 + rsi * 4]
+    mov eax, ebx
     lea r9, [T + RAW_X]
     lea rdi, [T + RAW_Y]
     mov ecx, [r9 + rax * 4]
@@ -1683,7 +1700,9 @@ start_winding:
     pop r14
     pop r13
     pop rsi
-    mov ecx, esi
+    xor ecx, ecx
+    cmp esi, [T + TC.nseq]
+    cmovb ecx, esi
     ret
 
 offset:
