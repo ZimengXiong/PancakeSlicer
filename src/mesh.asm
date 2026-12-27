@@ -506,57 +506,74 @@ plan_bias:
     add ecx, 2
     mov rax, [tolerance]
     rep stosq
-    mov edx, [nlayers]
-    dec edx
+    mov r10d, [nlayers]
+    dec r10d
     jz .done
-    mov ecx, [ntri]
-    mov rsi, [tris]
-    vmovsd xmm6, [levels_per]
-    vmovsd xmm7, [level_shift]
+    vbroadcastsd ymm6, [levels_per]
+    vbroadcastsd ymm7, [level_shift]
     vmovsd xmm8, [tiny]
     vxorpd xmm8, xmm8, [sign_both]
-.next:
-    vmovss xmm0, [rsi + 8]
-    vmovss xmm1, [rsi + 20]
-    vmovss xmm2, [rsi + 32]
-    vminss xmm3, xmm0, xmm1
-    vmaxss xmm4, xmm0, xmm1
-    vminss xmm3, xmm3, xmm2
-    vmaxss xmm4, xmm4, xmm2
-    vucomiss xmm3, xmm4
-    je .advance
-    vcvtss2sd xmm3, xmm3, xmm3
-    vfmadd213sd xmm3, xmm6, xmm7
-    vcvtsd2si eax, xmm3
-    cmp eax, edx
-    jae .advance
-    vcvtsi2sd xmm4, xmm4, eax
-    test eax, eax
-    jnz .plane
-    vmovsd xmm4, [first_plane]
-.plane:
-    vsubsd xmm3, xmm3, xmm4
-    vandpd xmm3, xmm3, [abs_mask]
-    vucomisd xmm3, [tolerance]
-    ja .advance
+    vbroadcastsd ymm9, [abs_mask]
+    vbroadcastsd ymm10, [first_plane]
+    vbroadcastsd ymm11, [tolerance]
+    vxorpd xmm12, xmm12, xmm12
+    lea r11, [chunk_spans]
+    xor r9d, r9d
+.chunk:
+    mov eax, r9d
+    mov rsi, [r11 + r9 * 8]
+    CHUNK_COUNT
+.batch:
+%assign pos 0
+%rep SPAN_LANES / 4
+    vmovups xmm0, [rsi + pos]
+    vcmpps xmm1, xmm0, [rsi + SPAN_LANES * 4 + pos], LT
+    vmovmskps ecx, xmm1
+    vcvtps2pd ymm0, xmm0
+    vfmadd213pd ymm0, ymm6, ymm7
+    vroundpd ymm1, ymm0, 8
+    vcmppd ymm2, ymm1, ymm12, 0
+    vblendvpd ymm2, ymm1, ymm10, ymm2
+    vsubpd ymm0, ymm0, ymm2
+    vandpd ymm0, ymm0, ymm9
+    vcmppd ymm0, ymm0, ymm11, LE
+    vmovmskpd eax, ymm0
+    and ecx, eax
+    jz .next%[pos]
+    vcvttpd2dq xmm1, ymm1
+    vmovdqu [T + SCRATCH], xmm1
+.plane%[pos]:
+    tzcnt eax, ecx
+    blsr ecx, ecx
+    mov eax, [T + SCRATCH + rax * 4]
+    cmp eax, r10d
+    jae .skip%[pos]
     vmovsd [r8 + rax * 8], xmm8
-.advance:
-    add rsi, 50
-    dec ecx
-    jnz .next
+.skip%[pos]:
+    test ecx, ecx
+    jnz .plane%[pos]
+.next%[pos]:
+%assign pos pos + 16
+%endrep
+    add rsi, SPAN_LANES * 8
+    sub edx, SPAN_LANES
+    jg .batch
+    inc r9d
+    cmp r9d, [nchunks]
+    jb .chunk
 .done:
     ret
 
 phase_count:
     mov r10, [plane_bias]
 %ifdef AVX2
-    vpxor xmm10, xmm10, xmm10
     vbroadcastsd ymm15, [levels_per]
     vbroadcastsd ymm14, [level_shift]
     vbroadcastsd ymm13, [first_plane]
     vbroadcastsd ymm12, [one]
 %else
-    vxorpd xmm26, xmm26, xmm26
+    vbroadcastsd zmm26, [tiny]
+    vbroadcastsd zmm27, [tolerance]
     vbroadcastsd zmm31, [levels_per]
     vbroadcastsd zmm30, [level_shift]
     vbroadcastsd zmm29, [first_plane]
@@ -581,22 +598,28 @@ phase_count:
     vcvtps2pd ymm4, [rsi + 16]
     vfmadd213pd ymm3, ymm15, ymm14
     vfmadd213pd ymm4, ymm15, ymm14
-    vmaxpd ymm5, ymm3, ymm10
-    vmaxpd ymm7, ymm4, ymm10
-    vcvtpd2dq xmm5, ymm5
-    vcvtpd2dq xmm7, ymm7
-    vpcmpeqd ymm6, ymm6, ymm6
-    vpcmpeqd ymm8, ymm8, ymm8
-    vgatherdpd ymm9, [r10 + xmm5 * 8], ymm6
-    vgatherdpd ymm11, [r10 + xmm7 * 8], ymm8
-    vaddpd ymm3, ymm3, ymm9
-    vaddpd ymm4, ymm4, ymm11
+    vbroadcastsd ymm0, [tiny]
+    vbroadcastsd ymm1, [tolerance]
+    vsubpd ymm9, ymm3, ymm0
+    vsubpd ymm11, ymm4, ymm0
+    vaddpd ymm3, ymm3, ymm1
+    vaddpd ymm4, ymm4, ymm1
     vroundpd ymm5, ymm3, 9
     vroundpd ymm7, ymm4, 9
+    vcmppd ymm6, ymm5, ymm12, LT
+    vcmppd ymm8, ymm7, ymm12, LT
+    vblendvpd ymm6, ymm5, ymm13, ymm6
+    vblendvpd ymm8, ymm7, ymm13, ymm8
+    vcmppd ymm9, ymm9, ymm6, LT
+    vcmppd ymm11, ymm11, ymm8, LT
     vaddpd ymm5, ymm5, ymm12
     vaddpd ymm7, ymm7, ymm12
     vcmppd ymm6, ymm3, ymm13, GE
     vcmppd ymm8, ymm4, ymm13, GE
+    vandpd ymm9, ymm9, ymm6
+    vandpd ymm11, ymm11, ymm8
+    vmovmskpd eax, ymm9
+    vmovmskpd ecx, ymm11
     vmaxpd ymm5, ymm5, ymm12
     vmaxpd ymm7, ymm7, ymm12
     vandpd ymm5, ymm5, ymm6
@@ -611,22 +634,26 @@ phase_count:
     vcvtps2pd zmm4, [rsi + 32]
     vfmadd213pd zmm3, zmm31, zmm30
     vfmadd213pd zmm4, zmm31, zmm30
-    vmaxpd zmm5, zmm3, zmm26
-    vmaxpd zmm6, zmm4, zmm26
-    vcvtpd2dq ymm5, zmm5
-    vcvtpd2dq ymm6, zmm6
-    kxnorw k1, k1, k1
-    kxnorw k2, k2, k2
-    vgatherdpd zmm7{k1}, [r10 + ymm5 * 8]
-    vgatherdpd zmm8{k2}, [r10 + ymm6 * 8]
-    vaddpd zmm3, zmm3, zmm7
-    vaddpd zmm4, zmm4, zmm8
+    vsubpd zmm7, zmm3, zmm26
+    vsubpd zmm8, zmm4, zmm26
+    vaddpd zmm3, zmm3, zmm27
+    vaddpd zmm4, zmm4, zmm27
     vrndscalepd zmm5, zmm3, 9
     vrndscalepd zmm6, zmm4, 9
+    vcmppd k1, zmm5, zmm28, LT
+    vcmppd k4, zmm6, zmm28, LT
+    vmovapd zmm9, zmm5
+    vmovapd zmm10, zmm6
+    vmovapd zmm9{k1}, zmm29
+    vmovapd zmm10{k4}, zmm29
     vaddpd zmm5, zmm5, zmm28
     vaddpd zmm6, zmm6, zmm28
     vcmppd k2, zmm3, zmm29, GE
     vcmppd k3, zmm4, zmm29, GE
+    vcmppd k1{k2}, zmm7, zmm9, LT
+    vcmppd k4{k3}, zmm8, zmm10, LT
+    kmovw eax, k1
+    kmovw ecx, k4
     vmaxpd zmm5{k2}{z}, zmm5, zmm28
     vmaxpd zmm6{k3}{z}, zmm6, zmm28
     vcvttpd2dq ymm0, zmm5
@@ -635,6 +662,24 @@ phase_count:
     vpord ymm2, ymm1, ymm0
     vmovdqu [rbx], ymm2
 %endif
+    mov r8d, eax
+    or r8d, ecx
+    jz .indexed
+    mov r8d, 0x5555
+    pdep eax, eax, r8d
+    pdep ecx, ecx, r8d
+    lea r8d, [rax + rcx * 2]
+.tied:
+    tzcnt eax, r8d
+    blsr r8d, r8d
+    movzx ecx, word [rbx + rax * 2]
+    cmp qword [r10 + rcx * 8 - 8], 0
+    jns .tied_next
+    dec word [rbx + rax * 2]
+.tied_next:
+    test r8d, r8d
+    jnz .tied
+.indexed:
     cmp edx, SPAN_LANES
     jb .partial
 %assign lane 0
