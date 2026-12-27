@@ -523,19 +523,14 @@ plan_bias:
     ldr x8, [x25, #layer_shift]
     ldr w2, [x25, #nlayers]
     ldr d5, [x24, #tolerance]
-    add w1, w2, #1
-Lplan_bias_init:
-    str d5, [x8, x1, lsl #3]
-    subs w1, w1, #1
-    b.ge Lplan_bias_init
+    ldr d8, [x24, #tiny]
+    fneg d8, d8
     subs w2, w2, #1
-    b.eq Lplan_bias_done
+    b.eq Lplan_bias_select
     ldr w1, [x25, #ntri]
     ldr x4, [x25, #tris]
     ldr d6, [x25, #levels_per]
     ldr d7, [x25, #level_shift]
-    ldr d8, [x24, #tiny]
-    fneg d8, d8
     ldr d9, [x25, #first_plane]
 Lplan_bias_next:
     ldr s0, [x4, #8]
@@ -546,7 +541,7 @@ Lplan_bias_next:
     fmin s3, s3, s2
     fmax s4, s4, s2
     fcmp s3, s4
-    b.eq Lplan_bias_advance
+    cset w11, ne
     fcvt d3, s3
     fmadd d3, d3, d6, d7
     fcvtns w0, d3
@@ -559,12 +554,42 @@ Lplan_bias_next:
     fabs d3, d3
     fcmp d3, d5
     b.gt Lplan_bias_advance
-    str d8, [x8, x0, lsl #3]
+    cbnz w11, Lplan_bias_mark
+    ldr d0, [x4]
+    ldr d1, [x4, #12]
+    ldr d2, [x4, #24]
+    fcvtl v0.2d, v0.2s
+    fcvtl v1.2d, v1.2s
+    fcvtl v2.2d, v2.2s
+    fsub v1.2d, v1.2d, v0.2d
+    fsub v2.2d, v2.2d, v0.2d
+    ext v2.16b, v2.16b, v2.16b, #8
+    fmul v1.2d, v1.2d, v2.2d
+    dup d2, v1.d[1]
+    fcmp d1, d2
+    b.eq Lplan_bias_advance
+    cset w12, lt
+    ldr w13, [x25, #flip]
+    eor w12, w12, w13
+    mov w11, #2
+    lsl w11, w11, w12
+Lplan_bias_mark:
+    ldr x12, [x8, x0, lsl #3]
+    orr w12, w12, w11
+    str x12, [x8, x0, lsl #3]
 Lplan_bias_advance:
     add x4, x4, #50
     subs w1, w1, #1
     b.ne Lplan_bias_next
-Lplan_bias_done:
+Lplan_bias_select:
+    ldr w1, [x25, #nlayers]
+Lplan_bias_fill:
+    ldr x12, [x8, x1, lsl #3]
+    cmp w12, #3
+    fcsel d0, d8, d5, eq
+    str d0, [x8, x1, lsl #3]
+    subs w1, w1, #1
+    b.ge Lplan_bias_fill
     ret
 
 phase_count:

@@ -501,18 +501,11 @@ plan_beads:
 
 plan_bias:
     mov r8, rax
-    mov rdi, rax
-    mov ecx, [nlayers]
-    add ecx, 2
-    mov rax, [tolerance]
-    rep stosq
     mov r10d, [nlayers]
     dec r10d
-    jz .done
+    jz .bias
     vbroadcastsd ymm6, [levels_per]
     vbroadcastsd ymm7, [level_shift]
-    vmovsd xmm8, [tiny]
-    vxorpd xmm8, xmm8, [sign_both]
     vbroadcastsd ymm9, [abs_mask]
     vbroadcastsd ymm10, [first_plane]
     vbroadcastsd ymm11, [tolerance]
@@ -523,13 +516,12 @@ plan_bias:
     mov eax, r9d
     mov rsi, [r11 + r9 * 8]
     CHUNK_COUNT
+    imul r12, rcx, 50
+    add r12, [tris]
 .batch:
 %assign pos 0
 %rep SPAN_LANES / 4
-    vmovups xmm0, [rsi + pos]
-    vcmpps xmm1, xmm0, [rsi + SPAN_LANES * 4 + pos], LT
-    vmovmskps ecx, xmm1
-    vcvtps2pd ymm0, xmm0
+    vcvtps2pd ymm0, [rsi + pos]
     vfmadd213pd ymm0, ymm6, ymm7
     vroundpd ymm1, ymm0, 8
     vcmppd ymm2, ymm1, ymm12, 0
@@ -537,18 +529,43 @@ plan_bias:
     vsubpd ymm0, ymm0, ymm2
     vandpd ymm0, ymm0, ymm9
     vcmppd ymm0, ymm0, ymm11, LE
-    vmovmskpd eax, ymm0
-    and ecx, eax
+    vmovmskpd ecx, ymm0
+    test ecx, ecx
     jz .next%[pos]
     vcvttpd2dq xmm1, ymm1
     vmovdqu [T + SCRATCH], xmm1
 .plane%[pos]:
     tzcnt eax, ecx
     blsr ecx, ecx
+    lea ebx, [rax + pos / 4]
+    cmp ebx, edx
+    jae .next%[pos]
     mov eax, [T + SCRATCH + rax * 4]
     cmp eax, r10d
     jae .skip%[pos]
-    vmovsd [r8 + rax * 8], xmm8
+    vmovss xmm0, [rsi + rbx * 4]
+    vucomiss xmm0, [rsi + rbx * 4 + SPAN_LANES * 4]
+    mov edi, 1
+    jne .mark%[pos]
+    imul rdi, rbx, 50
+    add rdi, r12
+    vcvtps2pd xmm0, [rdi]
+    vcvtps2pd xmm1, [rdi + 12]
+    vcvtps2pd xmm2, [rdi + 24]
+    vsubpd xmm1, xmm1, xmm0
+    vsubpd xmm2, xmm2, xmm0
+    vpermilpd xmm2, xmm2, 1
+    vmulpd xmm1, xmm1, xmm2
+    vpermilpd xmm2, xmm1, 1
+    vucomisd xmm1, xmm2
+    je .skip%[pos]
+    setb bl
+    xor bl, [flip]
+    mov edi, 2
+    jz .mark%[pos]
+    add edi, edi
+.mark%[pos]:
+    or [r8 + rax * 8], edi
 .skip%[pos]:
     test ecx, ecx
     jnz .plane%[pos]
@@ -556,12 +573,24 @@ plan_bias:
 %assign pos pos + 16
 %endrep
     add rsi, SPAN_LANES * 8
+    add r12, SPAN_LANES * 50
     sub edx, SPAN_LANES
     jg .batch
     inc r9d
     cmp r9d, [nchunks]
     jb .chunk
-.done:
+.bias:
+    mov ecx, [nlayers]
+    mov rdx, [tiny]
+    xor rdx, [sign_both]
+    mov rdi, [tolerance]
+.fill:
+    cmp dword [r8 + rcx * 8], 3
+    mov rax, rdi
+    cmove rax, rdx
+    mov [r8 + rcx * 8], rax
+    dec ecx
+    jns .fill
     ret
 
 phase_count:
