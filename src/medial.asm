@@ -81,6 +81,13 @@ medial:
     jne .contour
     cmp dword [T + TC.med_role], ROLE_OUTER
     jne .contour
+    mov ecx, r13d
+.check_dot:
+    cmp byte [T + FLAG + rcx], 0
+    je .contour
+    inc ecx
+    cmp ecx, r14d
+    jb .check_dot
     call emit_dot
     jmp .contour
 .done:
@@ -918,6 +925,11 @@ flush_medial:
     vhaddpd xmm8, xmm8, xmm8
     vsqrtsd xmm8, xmm8, xmm8
     vaddsd xmm9, xmm9, xmm8
+    cmp dword [T + TC.med_role], ROLE_GAP
+    jne .thin
+    vucomisd xmm9, [units]
+    jb .drop
+.thin:
     vucomisd xmm9, [medial_least]
     jb .drop
     mov esi, [T + TC.npoint]

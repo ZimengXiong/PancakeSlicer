@@ -689,6 +689,33 @@ resolve:
     je .whole_drop
     inc dword [T + TC.dropped]
 .whole:
+    cmp dword [T + TC.track], 0
+    je .copy
+    mov eax, r14d
+    sub eax, r13d
+    cmp eax, 8
+    ja .copy
+    lea r8, [T + RAW_X]
+    lea r9, [T + RAW_Y]
+    vpbroadcastd xmm0, [int_max]
+    vpbroadcastd xmm1, [int_min]
+    mov eax, r13d
+.bounds:
+    vmovd xmm2, [r8 + rax * 4]
+    vpinsrd xmm2, xmm2, [r9 + rax * 4], 1
+    vpminsd xmm0, xmm0, xmm2
+    vpmaxsd xmm1, xmm1, xmm2
+    inc eax
+    cmp eax, r14d
+    jb .bounds
+    vpsubd xmm1, xmm1, xmm0
+    vmovd eax, xmm1
+    vpextrd edx, xmm1, 1
+    cmp eax, 50
+    jb .whole_drop
+    cmp edx, 50
+    jb .whole_drop
+.copy:
     push rbp
     mov rax, [T + TC.dst]
     mov edi, [rax + SET.ns]

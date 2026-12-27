@@ -545,3 +545,91 @@ raw_offset:
     mov [rax + rsi * 4], ecx
     inc esi
     ret
+
+reject_collapsed:
+    mov r8, [r12 + SET.x]
+    mov r9, [r12 + SET.y]
+    mov r10, [r12 + SET.cs]
+    mov r11, [r12 + SET.cn]
+    mov rax, [T + TC.parent]
+    mov r13, [rax + SET.x]
+    mov r14, [rax + SET.y]
+    vmovsd xmm0, [T + TC.save + 128]
+    vmulsd xmm0, xmm0, [half]
+    vcvtsd2si ebp, xmm0
+    xor ebx, ebx
+    xor edi, edi
+.loop:
+    cmp ebx, [r12 + SET.nc]
+    jae .done
+    mov eax, [r10 + rbx * 4]
+    mov ecx, [r11 + rbx * 4]
+    inc ebx
+    cmp ecx, 8
+    ja .keep
+    lea edx, [rcx + rax]
+    mov esi, eax
+    vmovd xmm0, [r8 + rax * 4]
+    vpinsrd xmm0, xmm0, [r9 + rax * 4], 1
+    vmovdqa xmm1, xmm0
+.bounds:
+    vmovd xmm2, [r8 + rsi * 4]
+    vpinsrd xmm2, xmm2, [r9 + rsi * 4], 1
+    vpminsd xmm0, xmm0, xmm2
+    vpmaxsd xmm1, xmm1, xmm2
+    inc esi
+    cmp esi, edx
+    jb .bounds
+    vpsubd xmm1, xmm1, xmm0
+    vmovd esi, xmm1
+    shr esi, 1
+    cmp esi, ebp
+    ja .keep
+    vpextrd esi, xmm1, 1
+    shr esi, 1
+    cmp esi, ebp
+    ja .keep
+    vpaddd xmm1, xmm1, xmm0
+    vpaddd xmm1, xmm1, xmm0
+    vpsrad xmm1, xmm1, 1
+    mov rdx, [T + TC.parent]
+    mov esi, [rdx + SET.nc]
+    push rbx
+    push rdi
+.parent:
+    dec esi
+    js .clear
+    mov rbx, [rdx + SET.cs]
+    mov edi, [rbx + rsi * 4]
+    mov rbx, [rdx + SET.cn]
+    mov ebx, [rbx + rsi * 4]
+.match:
+    vmovd xmm0, [r13 + rdi * 4]
+    vpinsrd xmm0, xmm0, [r14 + rdi * 4], 1
+    vpsubd xmm0, xmm0, xmm1
+    vpabsd xmm0, xmm0
+    vpshufd xmm2, xmm0, 0xb1
+    vpmaxsd xmm2, xmm0, xmm2
+    vmovd r8d, xmm2
+    cmp r8d, ebp
+    mov r8, [r12 + SET.x]
+    jb .reject
+    inc edi
+    dec ebx
+    jnz .match
+    jmp .parent
+.reject:
+    pop rdi
+    pop rbx
+    jmp .loop
+.clear:
+    pop rdi
+    pop rbx
+.keep:
+    mov [r10 + rdi * 4], eax
+    mov [r11 + rdi * 4], ecx
+    inc edi
+    jmp .loop
+.done:
+    mov [r12 + SET.nc], edi
+    ret

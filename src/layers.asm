@@ -193,8 +193,10 @@ inner_walls:
     vmovsd [T + TC.md_deduct], xmm2
     PARAM save + 136, margin_wall
     mov rbx, r12
+    mov [T + TC.parent], rbx
     call other_set
     call shrink
+    call reject_collapsed
     mov rsi, r12
     mov ecx, ROLE_INNER
     push r12

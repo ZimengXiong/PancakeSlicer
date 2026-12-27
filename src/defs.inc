@@ -356,6 +356,7 @@ struc TC
 .small resd 1
 .kind resd 1
 .solid_dir resd 1
+.parent resq 1
 endstruc
 %if TC_size > 4096
 %error thread header too large
