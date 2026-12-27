@@ -1726,6 +1726,8 @@ map_buffers:
     cmove ecx, eax
     mov [layer_pool], ecx
     mov ecx, [nthreads]
+    cmp dword [opt_threads], 0
+    cmovne ecx, [ncpus]
     mov edx, [nlayers]
     mov rax, [layer_first]
     cmp qword [rax + rdx * 8], 1500000

@@ -13,7 +13,12 @@ _start:
     cmp dword [ntri], SMALL_MESH
     ja .large
     cmp dword [opt_threads], 0
-    jne .large
+    je .small
+    cmp dword [nthreads], 1
+    je .large
+    cmp dword [ntri], 4096
+    ja .large
+.small:
     mov dword [small_mesh], 1
     mov dword [nthreads], 1
 .large:
@@ -111,7 +116,14 @@ worker:
     call barrier
     cmp dword [small_mesh], 0
     je .together
+    cmp dword [opt_threads], 0
+    jne .explicit
     call size_team
+    jmp .spawn
+.explicit:
+    mov eax, [ncpus]
+    mov [nthreads], eax
+.spawn:
     mov dword [late_start], 1
 .helper:
     call spawn_children
