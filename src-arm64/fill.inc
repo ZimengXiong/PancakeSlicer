@@ -1578,6 +1578,8 @@ Llink_solid_picked:
     ldr w13, [x16]
     cmp w9, w13
     b.gt Llink_solid_finish
+    ldr w12, [x28, #TC.grounded]
+    cbz w12, Llink_solid_connect
     ldr w12, [x28, #TC.kind]
     cmp w12, #7
     b.hs Llink_solid_connect

@@ -1509,6 +1509,8 @@ put_point:
 %ifidn %2, SO
     cmp r9d, [solid_reach]
     jg .finish
+    cmp dword [T + TC.grounded], 0
+    je .link
     cmp dword [T + TC.kind], ROLE_BRIDGE
     jae .link
     mov eax, [T + SO_IB + rbp * 4]
