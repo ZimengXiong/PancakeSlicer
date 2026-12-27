@@ -276,7 +276,7 @@ put_solid:
     mov ecx, [T + TC.nsolid]
     cmp ecx, SLOTS - 65536
     ja too_complex
-    cmp edi, ROLE_ROOF
+    cmp dword [T + TC.scoring], 0
     jne .new
     cmp eax, [rsp + 24]
     je .new
@@ -284,9 +284,33 @@ put_solid:
     jz .new
     cmp eax, [T + SO_B + rcx * 4 - 4]
     jne .new
-    cmp edi, [T + SO_KIND + rcx * 4 - 4]
+    mov esi, [T + SO_KIND + rcx * 4 - 4]
+    cmp edi, esi
+    je .combine
+    cmp edi, ROLE_SOLID
+    je .right_solid
+    cmp esi, ROLE_SOLID
     jne .new
+    mov esi, eax
+    sub esi, [T + SO_A + rcx * 4 - 4]
+    mov edx, [T + TC.anchor]
+    add edx, edx
+    cmp esi, edx
+    ja .new
+    mov [T + SO_KIND + rcx * 4 - 4], edi
+    jmp .combine
+.right_solid:
+    mov esi, r11d
+    sub esi, eax
+    mov edx, [T + TC.anchor]
+    add edx, edx
+    cmp esi, edx
+    ja .new
+.combine:
     mov [T + SO_B + rcx * 4 - 4], r11d
+    cmp r11d, [T + TC.save + 92]
+    jne .advance
+    and dword [T + SO_IB + rcx * 4 - 4], 1
     jmp .advance
 .new:
     mov [T + SO_A + rcx * 4], eax
@@ -295,6 +319,15 @@ put_solid:
     mov [T + SO_J + rcx * 4], ebp
     mov edi, [T + TC.owner]
     mov [T + SO_IA + rcx * 4], edi
+    cmp dword [T + TC.scoring], 0
+    jne .held
+    xor edx, edx
+    cmp eax, [T + TC.save + 100]
+    setne dl
+    cmp r11d, [T + TC.save + 92]
+    je .held
+    or edx, 2
+.held:
     mov [T + SO_IB + rcx * 4], edx
     inc dword [T + TC.nsolid]
 .advance:
@@ -1103,7 +1136,7 @@ fill:
 .sized:
     mov ecx, r11d
     sub ecx, eax
-    cmp ecx, [solid_least]
+    cmp ecx, [T + TC.anchor]
     jl .sub
     push r11
     push rdx
@@ -1270,6 +1303,10 @@ put_point:
 %ifidn %2, SO
     cmp r9d, [solid_reach]
     jg .finish
+    mov eax, [T + SO_IB + rbp * 4]
+    or eax, [T + SO_IB + r10 * 4]
+    bt eax, r14d
+    jc .finish
 %else
     cmp dword [pattern], 1
     je .finish
@@ -1277,7 +1314,30 @@ put_point:
     jae .finish
     cmp r9d, [sparse_reach]
     jg .finish
+    mov eax, [T + SP_J + rbp * 4]
+    mov ecx, [T + SP_J + r10 * 4]
+    mov eax, [T + LINE_SOLID + rax * 4 + 4]
+    mov ecx, [T + LINE_SOLID + rcx * 4]
     mov edx, [rdi + r10 * 4]
+    cmp eax, ecx
+    jae .clear
+    mov r8d, r13d
+    mov r9d, edx
+    cmp edx, r13d
+    cmovl r8d, edx
+    cmovl r9d, r13d
+    sub r8d, [T + TC.anchor]
+    add r9d, [T + TC.anchor]
+.check:
+    cmp r9d, [T + SO_A + rax * 4]
+    jl .next
+    cmp r8d, [T + SO_B + rax * 4]
+    jle .finish
+.next:
+    inc eax
+    cmp eax, ecx
+    jb .check
+.clear:
     lea rsi, [T + SP_IB]
     lea rdi, [T + SP_IA]
     test r14d, r14d
