@@ -66,20 +66,7 @@ contour_layer:
     lea ecx, [rcx * 4 + 63]
     shr ecx, 6
     lea rcx, [rcx + 1]
-%%copy:
-%ifdef AVX2
-    vmovdqu ymm0, [rsi]
-    vmovdqu ymm1, [rsi + 32]
-    vmovdqu [rdi], ymm0
-    vmovdqu [rdi + 32], ymm1
-%else
-    vmovdqu32 zmm0, [rsi]
-    vmovdqu32 [rdi], zmm0
-%endif
-    add rsi, 64
-    add rdi, 64
-    dec ecx
-    jnz %%copy
+    call .copy
 %endmacro
     PERSIST x, ns
     PERSIST y, ns
@@ -102,17 +89,6 @@ contour_layer:
     call persist_hatch
     pop r12
     mov [r12 + LAYER.h1], rax
-%assign orientation 2
-%rep 2
-    push r12
-    mov rsi, r12
-    mov eax, orientation
-    call hatch
-    call persist_hatch
-    pop r12
-    mov [r12 + LAYER.h0 + orientation * 8], rax
-%assign orientation orientation + 1
-%endrep
     cmp dword [pattern], 2
     jne .prepared
     mov dword [T + TC.pass], 2
@@ -136,6 +112,21 @@ contour_layer:
     ja too_complex
     call outer_layer
     jmp rasterize
+.copy:
+%ifdef AVX2
+    vmovdqu ymm0, [rsi]
+    vmovdqu ymm1, [rsi + 32]
+    vmovdqu [rdi], ymm0
+    vmovdqu [rdi + 32], ymm1
+%else
+    vmovdqu32 zmm0, [rsi]
+    vmovdqu32 [rdi], zmm0
+%endif
+    add rsi, 64
+    add rdi, 64
+    dec ecx
+    jnz .copy
+    ret
 
 outer_layer:
     mov dword [T + TC.npath], 0

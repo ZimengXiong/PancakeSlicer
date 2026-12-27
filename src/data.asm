@@ -73,9 +73,7 @@ abs_mask_s: dd 0x7FFFFFFF, 0x7FFFFFFF, 0x7FFFFFFF, 0x7FFFFFFF
 two_lo: dq 2.0, 0.0
 half: dq 0.5, 0.5
 units: dq 100000.0, 100000.0
-minus_half: dq -0.5
 minus_one: dq -1.0
-zero: dq 0.0
 one: dq 1.0
 two: dq 2.0
 ten_d: dq 10.0
@@ -93,7 +91,7 @@ inv_two_pi: dq 0.15915494309189535
 sin_coeff: dq 1.0, -0.16666666666666666, 0.008333333333333333, -0.0001984126984126984, 2.7557319223985893e-6, -2.505210838544172e-8, 1.6059043836821613e-10
 asin_coeff: dq 1.0, 0.16666666666666666, 0.075, 0.04464285714285714, 0.03038194444444444, 0.02237215909090909, 0.01735276442307692, 0.01396484375, 0.0115518008961397
 skirt_gap: dq 3.0
-clip_inv: dq 0.0001
+clip_inv equ sample_inv
 cell_inv: dq 0.00005
 cell_units: dq 20000.0
 five: dq 5.0
@@ -109,8 +107,14 @@ radians: dq 0.017453292519943295
 twelve: dq 12.0
 grams: dq 0.00298254952550181
 pwm: dq 2.55
-rotate_idx: dd 1,0,2,4,3,5,7,6,8,9,10,11,12,13,14,15
-rotate_flip: dd 0x80000000,0,0,0x80000000,0,0,0x80000000,0,0,0,0,0,0,0,0,0
+rotate_idx: dd 1,0,2,4,3,5,7,6
+%ifndef AVX2
+    dd 8,9,10,11,12,13,14,15
+%endif
+rotate_flip: dd 0x80000000,0,0,0x80000000,0,0,0x80000000,0
+%ifndef AVX2
+    times 8 dd 0
+%endif
 wall_overlap: dq 0.25
 gap_limit2: dq 360000000000.0
 bevel_cos: dq -0.02
@@ -156,6 +160,7 @@ dot_width: dq 30000.0
 dot_length: dq 20000.0
 follow_limit: dq 1200000.0
 layer_seconds: dq 6.0
+full_speed_time: dq 600000.0
 slowest: dq 15.0
 ten_q: dq 10
 ascii_zero: dq '0'
@@ -172,8 +177,6 @@ minus_half_s: dd -0.5
 int_max: dd 0x7FFFFFFF
 int_min: dd 0x80000000
 int_one: dd 1
-int_three: dd 3
-int_seven: dd 7
 int_sixteen: dd 16
 int_bias: dd BIAS
 jitter_table: dd 29, 26, 7, 3, 25, 18, 127, 63
@@ -410,7 +413,6 @@ last_xy: resq 1
 first_spacing: resq 1
 floating: resd 1
 nthreads:
-nthreads_q: resq 1
 ncpus: resd 1
 small_mesh: resd 1
 late_start: resd 1

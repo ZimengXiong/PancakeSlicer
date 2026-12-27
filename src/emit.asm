@@ -217,9 +217,19 @@ take_path:
     xor edx, edx
     vucomiss xmm4, xmm2
     setb dl
+%macro MOVE_END 1
+    mov ebx, [%1 + rsi * 4]
+    mov [%1 + rax * 4], ebx
+%endmacro
+    MOVE_END r8
+    MOVE_END r9
+    MOVE_END r10
+    MOVE_END r11
+    mov ebx, [T + NN_ID + rsi * 4]
+    mov [T + NN_ID + rax * 4], ebx
     vmovss xmm0, [far_away]
-    vmovss [r8 + rax * 4], xmm0
-    vmovss [r10 + rax * 4], xmm0
+    vmovss [r8 + rsi * 4], xmm0
+    vmovss [r10 + rsi * 4], xmm0
     jmp emit_path
 
 measure:
@@ -273,6 +283,8 @@ measure:
     vdivsd xmm0, xmm0, [rsi + rax * 8]
     vaddsd xmm9, xmm9, xmm0
 .next:
+    vucomisd xmm9, [full_speed_time]
+    jae .done
     inc ecx
     jmp .path
 .split:
@@ -450,19 +462,23 @@ emit_layer:
     mov [T + TC.layer_z], eax
     call lift
 .adhesion:
+    cmp dword [T + TC.layer], 0
+    jne .supports
     mov eax, 1 << ROLE_SKIRT
     call emit_group
     mov eax, 1 << ROLE_BRIM
     call emit_group
+.supports:
+    cmp dword [supports], 0
+    je .walls
     mov eax, 1 << ROLE_SUPPORT | 1 << ROLE_INTERFACE | 1 << ROLE_FOOT
     call emit_group
+.walls:
     push OUT
     mov dword [T + TC.nn_n], 0
     mov eax, 1 << ROLE_INNER
     call nn_build
     mov [T + TC.save + 8], eax
-    mov eax, [T + TC.nn_n]
-    mov [T + TC.save + 16], eax
     mov eax, 1 << ROLE_OUTER | 1 << ROLE_OVERHANG
     call nn_build
     mov [T + TC.save + 12], eax
@@ -475,7 +491,7 @@ emit_layer:
     cmp dword [T + TC.save + 8], 0
     je .no_inner
     xor eax, eax
-    mov edx, [T + TC.save + 16]
+    mov edx, [T + TC.save + 8]
     call nn_find
     mov ebp, eax
     vsqrtss xmm15, xmm0, xmm0
@@ -497,11 +513,14 @@ emit_layer:
     cmp dword [T + TC.save + 8], 0
     je .outer
     dec dword [T + TC.save + 8]
+    mov esi, [T + TC.save + 8]
     mov eax, ebp
     call take_path
     jmp .wall
 .outer:
     dec dword [T + TC.save + 12]
+    dec dword [T + TC.nn_n]
+    mov esi, [T + TC.nn_n]
     mov eax, ebx
     call take_path
     jmp .wall
@@ -526,15 +545,15 @@ emit_group:
     push OUT
     mov dword [T + TC.nn_n], 0
     call nn_build
-    mov [T + TC.save + 8], eax
     pop OUT
 .rest:
-    cmp dword [T + TC.save + 8], 0
-    je .finished
-    dec dword [T + TC.save + 8]
-    xor eax, eax
     mov edx, [T + TC.nn_n]
+    test edx, edx
+    jz .finished
+    xor eax, eax
     call nn_find
+    dec dword [T + TC.nn_n]
+    mov esi, [T + TC.nn_n]
     call take_path
     jmp .rest
 .finished:

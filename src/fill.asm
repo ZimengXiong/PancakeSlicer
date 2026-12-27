@@ -397,6 +397,60 @@ put_sparse:
 .done:
     ret
 
+prepare_axes:
+    mov r12d, [T + TC.layer]
+    mov r13d, r12d
+    add r13d, [opt_top]
+    add r13d, 2
+    cmp r13d, [nlayers]
+    cmova r13d, [nlayers]
+    mov eax, [opt_bottom]
+    cmp eax, 1
+    adc eax, 0
+    sub r12d, eax
+    jns .range
+    xor r12d, r12d
+.range:
+    imul r12, LAYER_BYTES
+    imul r13, LAYER_BYTES
+    add r12, [layers]
+    add r13, [layers]
+    jmp .check
+.busy:
+    pause
+.check:
+    mov rax, [r12 + LAYER.h2]
+    test rax, rax
+    jg .next
+    js .busy
+    or rdx, -1
+    lock cmpxchg [r12 + LAYER.h2], rdx
+    jne .check
+    push r13
+    push r12
+    mov rsi, r12
+    mov eax, 3
+    call hatch
+    call persist_hatch
+    mov rsi, [rsp]
+    mov [rsi + LAYER.h3], rax
+    mov eax, 2
+    call hatch
+    call persist_hatch
+    pop r12
+    pop r13
+    mov [r12 + LAYER.h2], rax
+    mov rax, [T + TC.persist]
+    sub rax, T
+    mov rcx, THREAD_BYTES - 67108864
+    cmp rax, rcx
+    ja too_complex
+.next:
+    add r12, LAYER_BYTES
+    cmp r12, r13
+    jb .check
+    ret
+
 fill:
     cmp dword [rsi + SET.nc], 0
     jne .some
@@ -406,6 +460,7 @@ fill:
     call prepare_core
     cmp dword [T + TC.scoring], 0
     je .normal
+    call prepare_axes
     mov dword [T + TC.solid_dir], 3
 .score:
     mov eax, [T + TC.solid_dir]
@@ -563,6 +618,7 @@ fill:
     jb .sparse
     inc r9d
 .sparse:
+    or r9d, [T + TC.scoring]
     mov [T + TC.save + 56], r8d
     mov [T + TC.save + 60], r9d
     xor ebp, ebp
