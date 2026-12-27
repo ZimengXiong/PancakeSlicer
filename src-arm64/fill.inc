@@ -1386,9 +1386,9 @@ Llink_sparse_forward:
     ldr w1, [x16]
     mov w2, w1
     sub w2, w2, w0
+    sub w2, w2, #1
     ldr w0, [x25, #sparse_rate]
     mul x2, x2, x0
-    lsr x2, x2, #1
     movz x13, #0x4000, lsl #16
     cmp x2, x13
     b.hs Llink_sparse_finish
@@ -1440,6 +1440,7 @@ Llink_sparse_picked:
     ldr w13, [x16]
     cmp w9, w13
     b.gt Llink_sparse_finish
+    ldr w2, [x5, x10, lsl #2]
     area x4, SP_IB
     area x5, SP_IA
     cmp w23, #0
@@ -1485,6 +1486,15 @@ Lfollow_edge_apart:
     str x10, [sp, #-16]!
     mov w21, w0
     mov w22, w1
+    area x4, SP_J
+    ldr w1, [x4, x10, lsl #2]
+    invoke put_point
+    sub w2, w2, #1
+    str w2, [x28, #TC.save + 4]
+    fmov s20, w0
+    mov v20.s[1], w1
+    sxtl v20.2d, v20.2s
+    scvtf v20.2d, v20.2d
     area x4, SP_J
     ldr w0, [x4, x20, lsl #2]
     ldr w13, [x28, #TC.jbase]
@@ -1566,6 +1576,10 @@ Lfollow_edge_ahead:
     b.gt Lfollow_edge_ahead_far
     cmp w0, w22
     b.ne Lfollow_edge_ahead
+    mov v2.16b, v20.16b
+    fsub v4.2d, v2.2d, v0.2d
+    invoke Lfollow_edge_slope
+    fadd d6, d6, d4
     b Lfollow_edge_ahead_done
 Lfollow_edge_ahead_far:
     ldr d6, [x24, #plus_inf_d]
@@ -1596,11 +1610,17 @@ Lfollow_edge_back:
     fcmp d8, d29
     b.gt Lfollow_edge_back_far
     cmp w0, w20
-    b.eq Lfollow_edge_back_done
+    b.eq Lfollow_edge_back_end
     cmp w0, w23
     csel w0, w11, w0, eq
     sub w0, w0, #1
     b Lfollow_edge_back
+Lfollow_edge_back_end:
+    mov v2.16b, v20.16b
+    fsub v4.2d, v2.2d, v0.2d
+    invoke Lfollow_edge_slope
+    fadd d8, d8, d4
+    b Lfollow_edge_back_done
 Lfollow_edge_back_far:
     ldr d8, [x24, #plus_inf_d]
 Lfollow_edge_back_done:

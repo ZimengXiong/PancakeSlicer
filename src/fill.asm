@@ -1202,9 +1202,9 @@ put_point:
     mov ecx, [T + SP_J + rdx * 4]
     mov edx, ecx
     sub edx, eax
+    dec edx
     mov eax, [sparse_rate]
     imul rdx, rax
-    shr rdx, 1
     cmp rdx, 1 << 30
     jae .finish
 %else
@@ -1261,6 +1261,7 @@ put_point:
     jae .finish
     cmp r9d, [sparse_reach]
     jg .finish
+    mov edx, [rdi + r10 * 4]
     lea rsi, [T + SP_IB]
     lea rdi, [T + SP_IA]
     test r14d, r14d
@@ -1322,6 +1323,12 @@ follow_edge:
     push r10
     mov r12d, eax
     mov r13d, ecx
+    mov ecx, [T + SP_J + r10 * 4]
+    call put_point
+    dec dword [T + TC.save + 4]
+    vmovd xmm10, eax
+    vpinsrd xmm10, xmm10, ecx, 1
+    vcvtdq2pd xmm10, xmm10
     lea rsi, [T + SP_J]
     mov eax, [rsi + rbp * 4]
     add eax, [T + TC.jbase]
@@ -1386,6 +1393,10 @@ follow_edge:
     ja .ahead_far
     cmp eax, r13d
     jne .ahead
+    vmovapd xmm1, xmm10
+    vsubpd xmm2, xmm1, xmm0
+    call .slope
+    vaddsd xmm3, xmm3, xmm2
     jmp .ahead_done
 .ahead_far:
     vmovsd xmm3, [plus_inf_d]
@@ -1409,11 +1420,17 @@ follow_edge:
     vucomisd xmm4, [follow_limit]
     ja .back_far
     cmp eax, ebp
-    je .back_done
+    je .back_end
     cmp eax, r14d
     cmove eax, r11d
     dec eax
     jmp .back
+.back_end:
+    vmovapd xmm1, xmm10
+    vsubpd xmm2, xmm1, xmm0
+    call .slope
+    vaddsd xmm4, xmm4, xmm2
+    jmp .back_done
 .back_far:
     vmovsd xmm4, [plus_inf_d]
 .back_done:
