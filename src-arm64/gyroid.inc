@@ -352,63 +352,193 @@ Lgyroid_bounds:
     add w2, w2, w21
     add w2, w2, w21
     str w2, [x28, #TC.wave_hi]
-    mov w2, #0
-    udiv w12, w0, w21
-    msub w2, w12, w21, w0
-    mov w0, w12
-    sub w0, w0, #2
-    mov w23, w0
+    udiv w22, w0, w21
+    sub w22, w22, #2
+    and w23, w22, #-2
+    sub w23, w23, #2
     mul w23, w23, w21
-    mov w22, w0
+    ldr w15, [x28, #TC.nlines]
+    add w15, w15, #127
+    lsr w15, w15, #6
+    lsl w15, w15, #3
+    sub w2, w2, w23
+    udiv w2, w2, w21
+    add w2, w2, #4
+    umull x2, w2, w15
+    cmp x2, #((SP_A - LEN) >> 12), lsl #12
+    b.hi too_complex
+    area x9, LEN
+    mov x0, x9
+Lgyroid_clear:
+    str xzr, [x0], #8
+    subs x2, x2, #8
+    b.ne Lgyroid_clear
+    area x3, SP_J
+    area x4, SP_A
+    area x5, SP_B
+    area x6, WAVE_A
+    area x7, WAVE_B
+    lsl w14, w21, #1
+    ldr w19, [x28, #TC.nsparse]
+Lgyroid_interval:
+    sub w19, w19, #1
+    ldr w1, [x3, x19, lsl #2]
+    ldr w8, [x4, x19, lsl #2]
+    ldr w10, [x5, x19, lsl #2]
+    lsr w11, w1, #6
+    add x11, x9, x11, lsl #3
+    mov x12, #1
+    lsl x12, x12, x1
+    sub w8, w8, #1
+    ldr w0, [x6, x1, lsl #2]
+    add w0, w0, w23
+    sub w2, w8, w0
+    udiv w2, w2, w14
+    add w2, w2, #1
+    madd w0, w2, w14, w0
+    cmp w0, w10
+    b.gt Lgyroid_odd
+    lsl w2, w2, #1
+    madd x2, x2, x15, x11
+Lgyroid_even_bit:
+    ldr x13, [x2]
+    orr x13, x13, x12
+    str x13, [x2]
+    add w0, w0, w14
+    add x2, x2, x15, lsl #1
+    cmp w0, w10
+    b.le Lgyroid_even_bit
+Lgyroid_odd:
+    ldr w0, [x7, x1, lsl #2]
+    add w0, w0, w23
+    add w0, w0, w21
+    sub w2, w8, w0
+    udiv w2, w2, w14
+    add w2, w2, #1
+    madd w0, w2, w14, w0
+    cmp w0, w10
+    b.gt Lgyroid_marked
+    add w2, w2, w2
+    add w2, w2, #1
+    madd x2, x2, x15, x11
+Lgyroid_odd_bit:
+    ldr x13, [x2]
+    orr x13, x13, x12
+    str x13, [x2]
+    add w0, w0, w14
+    add x2, x2, x15, lsl #1
+    cmp w0, w10
+    b.le Lgyroid_odd_bit
+Lgyroid_marked:
+    cbnz w19, Lgyroid_interval
+    and w0, w22, #1
+    add w0, w0, #2
+    madd x9, x0, x15, x9
+    mul w23, w22, w21
+    ldr w14, [x28, #TC.nlines]
 Lgyroid_wave:
-    address x8, x28, WAVE_A
-    address x9, x28, WAVE_B
-    mov w13, #1
-    tst w22, w13
-    csel x8, x9, x8, ne
+    tst w22, #1
+    csel x8, x7, x6, ne
     mov w19, #0
+Lgyroid_scan:
+    cmp w19, w14
+    b.hs Lgyroid_next
+    lsr w0, w19, #3
+    ldr x0, [x9, x0]
+    and w1, w19, #7
+    lsr x0, x0, x1
+    cbz x0, Lgyroid_skip
+    rbit x0, x0
+    clz x0, x0
+    add w19, w19, w0
+    mov w11, w19
+Lgyroid_end:
+    lsr w0, w11, #3
+    ldr x0, [x9, x0]
+    mvn x0, x0
+    and w1, w11, #7
+    lsr x0, x0, x1
+    cbnz x0, Lgyroid_found
+    sub w11, w11, w1
+    add w11, w11, #64
+    b Lgyroid_end
+Lgyroid_skip:
+    sub w19, w19, w1
+    add w19, w19, #64
+    b Lgyroid_scan
+Lgyroid_found:
+    rbit x0, x0
+    clz x0, x0
+    add w11, w11, w0
+    sub w0, w11, w19
+    cmp w0, #5
+    b.lo Lgyroid_resume
     ldr w20, [x28, #TC.npoint]
-Lgyroid_sample:
     ldr w10, [x8, x19, lsl #2]
     add w10, w10, w23
-    add x16, x28, x19, lsl #2
-    address x16, x16, LINE_SPARSE
-    ldr w2, [x16]
-    add x16, x28, x19, lsl #2
-    address x16, x16, LINE_SPARSE+4
-    ldr w1, [x16]
-Lgyroid_locate:
-    cmp w2, w1
-    b.hs Lgyroid_outside
-    add x16, x28, x2, lsl #2
-    area_add x16, x16, SP_A
-    ldr w13, [x16]
-    cmp w10, w13
-    b.lt Lgyroid_outside
-    add x16, x28, x2, lsl #2
-    area_add x16, x16, SP_B
-    ldr w13, [x16]
-    cmp w10, w13
-    b.le Lgyroid_inside
-    add w2, w2, #1
-    b Lgyroid_locate
-Lgyroid_inside:
-    str w2, [x28, #TC.save + 104]
-    ldr w13, [x28, #TC.npoint]
-    cmp w20, w13
-    b.ne Lgyroid_regular
     cbz w19, Lgyroid_regular
-    add x16, x8, x19, lsl #2
-    ldr w1, [x16, #-4]
+    sub w0, w19, #1
+    ldr w1, [x8, x0, lsl #2]
     add w1, w1, w23
     mov w4, #-10000
-    invoke Lgyroid_clip
-    b Lgyroid_next
+    invoke Lgyroid_locate
+    b Lgyroid_inner
 Lgyroid_regular:
     mov w4, #0
     mov w1, w10
     invoke Lgyroid_point
-    b Lgyroid_next
+Lgyroid_inner:
+    add w19, w19, #3
+    add w0, w19, #1
+    cmp w0, w11
+    b.hs Lgyroid_last
+    ldr w10, [x8, x19, lsl #2]
+    add w10, w10, w23
+    b Lgyroid_regular
+Lgyroid_last:
+    sub w19, w11, #1
+    ldr w10, [x8, x19, lsl #2]
+    add w10, w10, w23
+    cmp w11, w14
+    b.hs Lgyroid_open
+    ldr w1, [x8, x11, lsl #2]
+    add w1, w1, w23
+    mov w4, #10000
+    invoke Lgyroid_locate
+    b Lgyroid_finish
+Lgyroid_open:
+    mov w1, w10
+    mov w4, #0
+    invoke Lgyroid_point
+Lgyroid_finish:
+    ldr w4, [x28, #TC.npoint]
+    sub w2, w20, w4
+    mov w1, #6
+    ldr d29, [x25, #width_inner]
+    fcvt s0, d29
+    invoke add_path
+Lgyroid_resume:
+    add w19, w11, #1
+    b Lgyroid_scan
+Lgyroid_next:
+    add x9, x9, x15
+    add w22, w22, #1
+    add w23, w23, w21
+    ldr w13, [x28, #TC.wave_hi]
+    cmp w23, w13
+    b.lt Lgyroid_wave
+Lgyroid_done:
+    ret
+Lgyroid_locate:
+    address x16, x28, LINE_SPARSE
+    ldr w2, [x16, x19, lsl #2]
+    area x16, SP_B
+Lgyroid_seek:
+    ldr w0, [x16, x2, lsl #2]
+    cmp w10, w0
+    b.le Lgyroid_clip
+    add w2, w2, #1
+    b Lgyroid_seek
 Lgyroid_clip:
     add x16, x28, x2, lsl #2
     area_add x16, x16, SP_A
@@ -435,8 +565,8 @@ Lgyroid_cut:
 Lgyroid_point:
     ldr w0, [x28, #TC.jbase]
     add w0, w0, w19
-    mov w14, #10000
-    mul w0, w0, w14
+    mov w12, #10000
+    mul w0, w0, w12
     add w0, w0, w4
     ldr w12, [x28, #TC.wave_axis]
     cmp w12, #3
@@ -456,72 +586,4 @@ Lgyroid_xy:
     area_add x16, x16, PV_Y
     str w1, [x16]
     add w20, w20, #1
-    ret
-Lgyroid_outside:
-    ldr w13, [x28, #TC.npoint]
-    cmp w20, w13
-    b.eq Lgyroid_next
-    sub w20, w20, #1
-    sub w19, w19, #1
-    ldr w2, [x28, #TC.save + 104]
-    mov w1, w10
-    ldr w10, [x8, x19, lsl #2]
-    add w10, w10, w23
-    mov w4, #10000
-    invoke Lgyroid_clip
-    add w19, w19, #1
-    invoke Lgyroid_finish
-Lgyroid_next:
-    add w19, w19, #1
-    ldr w13, [x28, #TC.nlines]
-    cmp w19, w13
-    b.lo Lgyroid_sample
-    invoke Lgyroid_finish
-    add w22, w22, #1
-    add w23, w23, w21
-    ldr w13, [x28, #TC.wave_hi]
-    cmp w23, w13
-    b.lt Lgyroid_wave
-Lgyroid_done:
-    ret
-Lgyroid_finish:
-    ldr w4, [x28, #TC.npoint]
-    mov w2, w20
-    sub w2, w2, w4
-    cmp w2, #5
-    b.lo Lgyroid_reset
-    mov w5, w4
-    mov w1, w4
-Lgyroid_keep:
-    add x16, x28, x1, lsl #2
-    area_add x16, x16, PV_X
-    ldr w0, [x16]
-    add x16, x28, x5, lsl #2
-    area_add x16, x16, PV_X
-    str w0, [x16]
-    add x16, x28, x1, lsl #2
-    area_add x16, x16, PV_Y
-    ldr w0, [x16]
-    add x16, x28, x5, lsl #2
-    area_add x16, x16, PV_Y
-    str w0, [x16]
-    add w5, w5, #1
-    mov w0, w1
-    add w0, w0, #1
-    cmp w0, w20
-    b.hs Lgyroid_end
-    add w1, w1, #3
-    sub w0, w20, #1
-    cmp w1, w0
-    csel w1, w0, w1, hi
-    b Lgyroid_keep
-Lgyroid_end:
-    mov w2, w5
-    sub w2, w2, w4
-    mov w1, #6
-    ldr d29, [x25, #width_inner]
-    fcvt s0, d29
-    invoke add_path
-Lgyroid_reset:
-    ldr w20, [x28, #TC.npoint]
     ret
