@@ -806,42 +806,97 @@ cross_support:
     xor eax, eax
     rep stosq
     lea rdi, [T + RAW_X + 2048]
-    xor ebp, ebp
+    mov r10, [raster_size]
+    mov rcx, r11
+    mov ebp, [raster_rows]
+    mov r8, rdi
 .row:
-    xor ebx, ebx
+    mov r9, r12
+    lea rbx, [r12 + r13]
+    mov rdi, r8
 .word:
-    mov rax, [r12 + rbx]
-    test rax, rax
-    jz .next
-.bits:
-    tzcnt rcx, rax
-    mov r9d, ecx
-    blsr rax, rax
-    lea rcx, [rcx + rbx * 8]
-    imul rcx, r11
-    bts [rdi + rcx], ebp
-    mov rdx, [raster_size]
-    lea rsi, [r12 + rbx]
-    mov r8, [rsi + rdx]
-    and r8, [rsi + rdx * 2]
-    bt r8, r9
-    jnc .bit_done
-    add rcx, r14
-    bts [rdi + rcx], ebp
-.bit_done:
-    test rax, rax
-    jnz .bits
+    mov rax, r9
+%assign k 0
+%rep 8
+    vmovq xmm%+k, [rax]
+%if k == 0
+    vmovdqa xmm8, xmm0
+%else
+    vpor xmm8, xmm8, xmm%+k
+%endif
+    add rax, r13
+%assign k k+1
+%endrep
+    vptest xmm8, xmm8
+    jz .empty
+    mov rax, r9
+%assign k 0
+%rep 8
+    vmovq xmm8, [rax + r10]
+    vpand xmm8, xmm8, [rax + r10 * 2]
+    vpand xmm8, xmm8, xmm%+k
+    vinserti128 ymm%+k, ymm%+k, xmm8, 1
+    add rax, r13
+%assign k k+1
+%endrep
+    vpunpcklbw ymm0, ymm0, ymm1
+    vpunpcklbw ymm2, ymm2, ymm3
+    vpunpcklbw ymm4, ymm4, ymm5
+    vpunpcklbw ymm6, ymm6, ymm7
+    vpunpcklwd ymm1, ymm0, ymm2
+    vpunpckhwd ymm3, ymm0, ymm2
+    vpunpcklwd ymm5, ymm4, ymm6
+    vpunpckhwd ymm7, ymm4, ymm6
+    vpunpckldq ymm0, ymm1, ymm5
+    vpunpckhdq ymm2, ymm1, ymm5
+    vpunpckldq ymm4, ymm3, ymm7
+    vpunpckhdq ymm6, ymm3, ymm7
+%macro RIB_BYTES 1
+    vpermq ymm8, %1, 0xd8
+    vptest xmm8, xmm8
+    jz %%next
+    call .tile
+%%next:
+    lea rdi, [rdi + rcx * 8]
+    vextracti128 xmm8, ymm8, 1
+    vptest xmm8, xmm8
+    jz %%skip
+    call .tile
+%%skip:
+    lea rdi, [rdi + rcx * 8]
+%endmacro
+    RIB_BYTES ymm0
+    RIB_BYTES ymm2
+    RIB_BYTES ymm4
+    RIB_BYTES ymm6
+    jmp .next
+.empty:
+    mov rdx, rcx
+    shl rdx, 6
+    add rdi, rdx
 .next:
-    add ebx, 8
-    cmp ebx, r13d
+    add r9, 8
+    cmp r9, rbx
     jb .word
-    add r12, r13
-    inc ebp
-    cmp ebp, [raster_rows]
-    jb .row
-    mov r12, rdi
+    lea r12, [r12 + r13 * 8]
+    inc r8
+    sub ebp, 8
+    jg .row
+    lea r12, [T + RAW_X + 2048]
     mov r13d, r11d
-.done:
+    ret
+.tile:
+    lea rdx, [rdi + rcx * 8]
+    lea rsi, [rdx + r14]
+    vmovdqa xmm9, xmm8
+%rep 8
+    sub rdx, rcx
+    sub rsi, rcx
+    vpmovmskb eax, xmm9
+    vpaddb xmm9, xmm9, xmm9
+    mov [rdx], al
+    mov [rsi], ah
+%endrep
     ret
 
 project_rib:
