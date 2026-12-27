@@ -423,6 +423,10 @@ low_grid: resq 1
 gap_steps: resd 1
 next_need: resd 1
 next_column: resd 1
+next_rib: resd 1
+rib_pitch: resd 1
+rib_clearance: resd 1
+rib_reach: resd 1
 line_step: resd 1
 count_stride: resd 1
 chunk_size: resd 1

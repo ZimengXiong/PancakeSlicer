@@ -102,13 +102,13 @@ phase_columns:
 .down:
     sub rsi, r13
     sub rdx, r13
-    BOX rdi, 3
+    BOX rdi, 5
     vmovdqa ymm6, ymm10
     vpor ymm5, ymm5, ymm10
     sub rdi, r13
     vptest ymm5, ymm5
     jz .next
-    BOX rsi, 3
+    call exclude_model
     vpandn ymm5, ymm10, ymm5
     mov r8, rsi
     mov r9, rsi
@@ -139,7 +139,7 @@ phase_columns:
     add rdi, r13
     BOX rdi, 2
     vmovdqa ymm4, ymm10
-    BOX rsi, 3
+    call exclude_model
     vpandn ymm4, ymm10, ymm4
     vpandn ymm5, ymm4, ymm5
     vmovdqu [rdx], ymm5

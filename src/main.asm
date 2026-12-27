@@ -114,6 +114,9 @@ worker:
     call phase_columns
     lea rax, [ground_columns]
     call barrier
+    call phase_ribs
+    lea rax, [ground_ribs]
+    call barrier
 .ready:
     lea rax, [open_output]
     call barrier

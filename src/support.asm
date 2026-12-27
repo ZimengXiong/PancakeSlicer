@@ -301,14 +301,14 @@ phase_columns:
 .down:
     sub rsi, r13
     sub rdx, r13
-    BOX rdi, 3
+    BOX rdi, 5
     vmovdqa64 zmm6, zmm20
     vporq zmm5, zmm5, zmm20
     sub rdi, r13
     vptestmq k1, zmm5, zmm5
     kortestb k1, k1
     jz .next
-    BOX rsi, 3
+    call exclude_model
     vpandnq zmm5, zmm20, zmm5
     mov r8, rsi
     mov r9, rsi
@@ -339,7 +339,7 @@ phase_columns:
     add rdi, r13
     BOX rdi, 2
     vmovdqa64 zmm4, zmm20
-    BOX rsi, 3
+    call exclude_model
     vpandnq zmm4, zmm20, zmm4
     vpandnq zmm5, zmm4, zmm5
     vmovdqu64 [rdx], zmm5
@@ -389,78 +389,101 @@ ground_columns:
     ret
 %endif
 
-support_paths:
-    cmp dword [supports], 0
-    je .done
-    mov eax, [T + TC.layer]
+exclude_model:
+    cmp dword [rib_clearance], 3
+    jb .narrow
+    BOX rsi, 5
+    ret
+.narrow:
+    BOX rsi, 3
+    ret
+
+phase_ribs:
+    mov eax, 1
+    lock xadd [next_rib], eax
+    cmp eax, [nlayers]
+    jae .done
+    mov [T + TC.layer], eax
+    imul ebx, eax, LAYER_BYTES
+    add rbx, [layers]
+    mov rdx, [T + TC.persist]
+    mov [rbx + LAYER.ribs], rdx
+    push rbx
     mov r14, [raster_size]
     imul rax, r14
     add rax, [support_grid]
     mov r12, rax
     mov r13d, [raster_stride]
-    mov dword [T + TC.light], 0
+    mov eax, [raster_rows]
+    mov [T + TC.rows], eax
+    mov dword [T + TC.turned], 0
+    mov eax, [rib_pitch]
+    mov [T + TC.rib_pitch], eax
     cmp dword [T + TC.layer], 0
     jne .normal
+    vmovsd xmm0, [width_inner]
+    vsubsd xmm0, xmm0, [first_loss]
+    vmulsd xmm0, xmm0, [units]
+    vcvtsd2si eax, xmm0
+    mov [T + TC.rib_pitch], eax
     push r12
     mov r12, [low_grid]
-    mov dword [T + TC.light], 1
-    call .normal
+    mov dword [T + TC.rib_kind], ROLE_LOW
+    call .rows
     pop r12
-    mov dword [T + TC.light], 0
 .normal:
-    mov rax, r12
-    sub rax, [support_grid]
-    sub rax, r14
-    add rax, [model_grid]
-    mov [T + TC.map], rax
-    mov ecx, [raster_rows]
-    mov [T + TC.rows], ecx
-    mov dword [T + TC.turned], 0
     test dword [T + TC.layer], 1
     jz .along
     call cross_support
 .along:
-    xor ebp, ebp
+    mov dword [T + TC.rib_kind], ROLE_INTERFACE
+    call .rows
+    mov dword [T + TC.rib_kind], ROLE_SUPPORT
+    cmp dword [T + TC.layer], 0
+    je .base
+    imul eax, [T + TC.rib_pitch], 2
+    mov [T + TC.rib_pitch], eax
+.base:
+    call .rows
+    pop rbx
+    mov rax, [T + TC.persist]
+    mov [rbx + LAYER.limit], rax
+    jmp phase_ribs
+.rows:
+    mov dword [T + TC.rib_row], 0
+    mov dword [T + TC.light], 0
 .row:
-    lea r8, [r12 + r13]
-    mov r9, r12
+    mov eax, [T + TC.rib_row]
+    add eax, 10000
+    xor edx, edx
+    mov ecx, 20000
+    div ecx
+    mov ebp, eax
+    cmp ebp, [T + TC.rows]
+    jae .done
+    imul rax, r13
+    lea r9, [r12 + rax]
+    lea r8, [r9 + r13]
     xor ebx, ebx
     xor r10d, r10d
 .word:
     mov rax, [r9]
-    test ebp, 1
-    jz .regular
-    mov rdx, r9
-    sub rdx, r13
-    mov rcx, [rdx]
-    or rcx, [r9 + r13]
-    andn rax, rcx, rax
-.regular:
-    mov r11d, ROLE_LOW
-    cmp dword [T + TC.light], 0
-    jne .scan
-    cmp dword [T + TC.turned], 0
-    jne .body
-    mov rcx, [r9 + r14]
-    and rcx, [r9 + r14 * 2]
-    not rcx
-    and rcx, rax
-    mov r11d, ROLE_INTERFACE
-    test rcx, rcx
-    jnz .scan
-.body:
-    mov r11d, ROLE_SUPPORT
-    cmp dword [T + TC.layer], 0
-    je .scan
-    test ebp, 3
+    mov r11d, [T + TC.rib_kind]
+    test rax, rax
     jz .scan
-    mov rcx, r13
-    shl rcx, 1
-    mov rsi, r9
-    sub rsi, rcx
-    mov rdx, [rsi]
-    and rdx, [r9 + rcx]
-    andn rax, rdx, rax
+    cmp r11d, ROLE_LOW
+    je .scan
+    mov rcx, [r9 + r14]
+    cmp dword [T + TC.turned], 0
+    jne .mask
+    and rcx, [r9 + r14 * 2]
+.mask:
+    cmp r11d, ROLE_SUPPORT
+    je .body
+    andn rax, rcx, rax
+    jmp .scan
+.body:
+    and rax, rcx
 .scan:
     test r10d, r10d
     jnz .continue
@@ -469,7 +492,6 @@ support_paths:
     jz .next
     tzcnt rcx, rax
     lea r10d, [rbx + rcx]
-    mov [T + TC.save + 152], r11d
     mov rdx, -1
     bzhi rdx, rdx, rcx
     or rax, rdx
@@ -499,41 +521,57 @@ support_paths:
     add r9, 8
     cmp r9, r8
     jb .word
-    add r12, r13
-    mov rax, [T + TC.map]
-    add rax, r13
-    mov [T + TC.map], rax
-    inc ebp
-    cmp ebp, [T + TC.rows]
-    jb .row
+    mov eax, [T + TC.rib_pitch]
+    add [T + TC.rib_row], eax
+    xor dword [T + TC.light], 1
+    jmp .row
 .done:
     ret
 .line:
     sub edx, r10d
-    cmp edx, 2
+    cmp edx, 3
+    jb .done
+    cmp dword [T + TC.rib_kind], ROLE_SUPPORT
+    jne .valid
+    cmp edx, 6
     jb .done
     cmp dword [T + TC.layer], 0
-    je .emit
+    je .valid
+    cmp dword [T + TC.light], 0
+    je .valid
+    mov eax, edx
+    shr eax, 1
+    add eax, r10d
+    push rdx
+    push rax
+    mov eax, [T + TC.rib_pitch]
+    add eax, 10000
+    xor edx, edx
+    mov ecx, 20000
+    div ecx
+    mov ecx, ebp
+    sub ecx, eax
+    imul ecx, r13d
+    mov esi, ebp
+    add esi, eax
+    imul esi, r13d
+    pop rax
+    pop rdx
+    bt [r12 + rcx], eax
+    jnc .valid
+    bt [r12 + rsi], eax
+    jc .done
+.valid:
     cmp dword [T + TC.turned], 0
     jne .across
-    mov rdi, [T + TC.map]
-    push rdx
-    push r10
-    call touches_model
-    pop r10
-    pop rdx
-    test eax, eax
-    jz .emit
-    mov dword [T + TC.save + 152], ROLE_FOOT
 .emit:
     add r10d, [raster_x]
     add edx, r10d
     dec edx
     imul r10d, r10d, 20000
     imul edx, edx, 20000
-    mov ecx, [raster_y]
-    add ecx, ebp
-    imul ecx, ecx, 20000
+    imul ecx, [raster_y], 20000
+    add ecx, [T + TC.rib_row]
     mov eax, [bed_limit]
     sub eax, [support_margin]
     cmp edx, eax
@@ -549,11 +587,6 @@ support_paths:
     sub eax, [support_margin]
     cmp ecx, eax
     jg .done
-    mov esi, [T + TC.npoint]
-    mov [T + PV_X + rsi * 4], r10d
-    mov [T + PV_X + rsi * 4 + 4], edx
-    mov [T + PV_Y + rsi * 4], ecx
-    mov [T + PV_Y + rsi * 4 + 4], ecx
     jmp .path
 .across:
     add r10d, [raster_y]
@@ -561,9 +594,8 @@ support_paths:
     dec edx
     imul r10d, r10d, 20000
     imul edx, edx, 20000
-    mov ecx, [raster_x]
-    add ecx, ebp
-    imul ecx, ecx, 20000
+    imul ecx, [raster_x], 20000
+    add ecx, [T + TC.rib_row]
     mov eax, [bed_limit + 4]
     sub eax, [support_margin]
     cmp edx, eax
@@ -579,97 +611,21 @@ support_paths:
     sub eax, [support_margin]
     cmp ecx, eax
     jg .done
-    mov esi, [T + TC.npoint]
-    mov [T + PV_Y + rsi * 4], r10d
-    mov [T + PV_Y + rsi * 4 + 4], edx
-    mov [T + PV_X + rsi * 4], ecx
-    mov [T + PV_X + rsi * 4 + 4], ecx
 .path:
-    mov edx, 2
-    mov ecx, [T + TC.save + 152]
-    vcvtsd2ss xmm0, xmm0, [width_inner]
-    jmp add_path
-
-touches_model:
-    lea esi, [r10 - 2]
-    add edx, r10d
-    inc edx
-    mov ecx, esi
-    shr esi, 6
-    lea rdi, [rdi + rsi * 8]
-    mov rax, -1
-    shl rax, cl
-    mov ecx, edx
-    shr edx, 6
-    sub edx, esi
-    not ecx
-    mov rsi, -1
-    shr rsi, cl
-.check:
-    test edx, edx
-    jnz .word
-    and rax, rsi
-.word:
-    mov rcx, rdi
-    sub rcx, r13
-    mov r8, [rdi]
-    or r8, [rcx]
-    or r8, [rdi + r13]
-    sub rcx, r13
-    or r8, [rcx]
-    or r8, [rdi + r13 * 2]
-    test r8, rax
-    jnz .yes
-    add rdi, 8
-    mov rax, -1
-    dec edx
-    jns .check
-    xor eax, eax
-    ret
-.yes:
-    mov eax, 1
+    mov rsi, [T + TC.persist]
+    mov rax, rsi
+    sub rax, T
+    mov rdi, THREAD_BYTES - 16
+    cmp rax, rdi
+    ja too_complex
+    mov [rsi], r10d
+    mov [rsi + 4], edx
+    mov [rsi + 8], ecx
+    mov [rsi + 12], r11d
+    add qword [T + TC.persist], 16
     ret
 
 cross_support:
-    mov rsi, r12
-    sub rsi, r14
-    xor ecx, ecx
-%ifdef AVX2
-%include "src-avx2/cross-support.inc"
-%else
-    vpxord zmm3, zmm3, zmm3
-.check:
-    vmovdqu64 zmm0, [r12 + rcx]
-    vmovdqu64 zmm1, [rsi + rcx]
-    lea rax, [r12 + rcx]
-    vpandq zmm1, zmm1, [rax + r14]
-    vpandq zmm1, zmm1, [rax + r14 * 2]
-    vpandnq zmm1, zmm1, zmm0
-    vptestmq k1, zmm1, zmm1
-    kortestb k1, k1
-    jnz .done
-    vpshldq zmm5, zmm0, [rax - 8], 1
-    vpshrdq zmm6, zmm0, [rax + 8], 1
-    vporq zmm5, zmm5, zmm6
-    vpandnq zmm5, zmm5, zmm0
-    vptestmq k1, zmm5, zmm5
-    kortestb k1, k1
-    jnz .done
-    vmovdqu64 zmm2, [rax + r13]
-    sub rax, r13
-    vporq zmm2, zmm2, [rax]
-    vpandnq zmm2, zmm2, zmm0
-    vptestmq k1, zmm2, zmm2
-    kortestb k1, k1
-    jnz .done
-    vporq zmm3, zmm3, zmm0
-    add rcx, 64
-    cmp rcx, r14
-    jb .check
-    vptestmq k1, zmm3, zmm3
-    kortestb k1, k1
-    jz .done
-%endif
     mov dword [T + TC.turned], 1
     lea eax, [r13 * 8]
     mov [T + TC.rows], eax
@@ -680,7 +636,7 @@ cross_support:
     imul eax, r11d
     mov r14d, eax
     lea rdi, [T + RAW_X]
-    lea ecx, [rax + 4096]
+    lea ecx, [rax * 2 + 4096]
     shr ecx, 3
     xor eax, eax
     rep stosq
@@ -694,10 +650,20 @@ cross_support:
     jz .next
 .bits:
     tzcnt rcx, rax
+    mov r9d, ecx
     blsr rax, rax
     lea rcx, [rcx + rbx * 8]
     imul rcx, r11
     bts [rdi + rcx], ebp
+    mov rdx, [raster_size]
+    lea rsi, [r12 + rbx]
+    mov r8, [rsi + rdx]
+    and r8, [rsi + rdx * 2]
+    bt r8, r9
+    jnc .bit_done
+    add rcx, r14
+    bts [rdi + rcx], ebp
+.bit_done:
     test rax, rax
     jnz .bits
 .next:
@@ -710,5 +676,251 @@ cross_support:
     jb .row
     mov r12, rdi
     mov r13d, r11d
+.done:
+    ret
+
+ground_ribs:
+    mov r12, [layers]
+    mov ebp, 1
+    mov r13d, [rib_reach]
+.layer:
+    cmp ebp, [nlayers]
+    jae .done
+    add r12, LAYER_BYTES
+    mov r14, [r12 + LAYER.ribs]
+    mov rbx, r14
+.rib:
+    cmp rbx, [r12 + LAYER.limit]
+    jae .next
+    cmp dword [gap_steps], 1
+    jne .ground
+    mov r10d, [rbx + 8]
+    mov eax, ebp
+    dec eax
+    call .project
+    mov r8d, [raster_stride]
+    shl r8d, 3
+.near:
+    lea edx, [rax - 2]
+    sub edx, r8d
+    sub edx, r8d
+    mov r9d, 5
+.row:
+    mov r10d, edx
+    shr r10d, 3
+    mov r11d, edx
+    and r11d, 7
+    movzx r10d, word [rdi + r10]
+    shrx r10d, r10d, r11d
+    test r10d, 31
+    jnz .foot
+    add edx, r8d
+    dec r9d
+    jnz .row
+    add eax, esi
+    cmp eax, ecx
+    jle .near
+    jmp .ground
+.foot:
+    mov dword [rbx + 12], ROLE_FOOT
+    jmp .keep
+.ground:
+    mov r8d, [rbx]
+    mov r9d, [rbx + 4]
+    mov r10d, [rbx + 8]
+    sub r8d, r13d
+    add r9d, r13d
+    mov rsi, [r12 + LAYER.ribs - LAYER_BYTES]
+.scan:
+    cmp rsi, [r12 + LAYER.limit - LAYER_BYTES]
+    jae .model
+    mov eax, [rsi + 8]
+    cmp eax, r8d
+    jl .skip
+    cmp eax, r9d
+    jg .skip
+    mov eax, [rsi]
+    sub eax, r13d
+    cmp r10d, eax
+    jl .skip
+    mov eax, [rsi + 4]
+    add eax, r13d
+    cmp r10d, eax
+    jg .skip
+    cmp dword [rsi + 12], ROLE_LOW
+    jne .keep
+.skip:
+    add rsi, 16
+    jmp .scan
+.model:
+    mov eax, ebp
+    sub eax, [gap_steps]
+    dec eax
+    js .drop
+    call .project
+.point:
+    bt [rdi], eax
+    jc .keep
+    add eax, esi
+    cmp eax, ecx
+    jle .point
+    jmp .drop
+.project:
+    imul rax, [raster_size]
+    add rax, [model_grid]
+    mov rdi, rax
+    vmovddup xmm0, [cell_inv]
+    vmovq xmm1, [rbx]
+    vpinsrd xmm1, xmm1, r10d, 2
+    vcvtdq2pd ymm1, xmm1
+    vinsertf128 ymm0, ymm0, xmm0, 1
+    vmulpd ymm1, ymm1, ymm0
+    vcvtpd2dq xmm1, ymm1
+    vmovd eax, xmm1
+    vpextrd ecx, xmm1, 1
+    vpextrd edx, xmm1, 2
+    mov esi, [raster_stride]
+    shl esi, 3
+    test ebp, 1
+    jnz .across
+    sub edx, [raster_y]
+    imul edx, esi
+    sub edx, [raster_x]
+    add eax, edx
+    add ecx, edx
+    mov esi, 1
+    ret
+.across:
+    sub edx, [raster_x]
+    sub eax, [raster_y]
+    sub ecx, [raster_y]
+    imul eax, esi
+    imul ecx, esi
+    add eax, edx
+    add ecx, edx
+    ret
+.drop:
+    add rbx, 16
+    jmp .rib
+.keep:
+    vmovdqu xmm0, [rbx]
+    vmovdqu [r14], xmm0
+    add r14, 16
+    jmp .drop
+.next:
+    mov [r12 + LAYER.limit], r14
+    inc ebp
+    jmp .layer
+.done:
+    ret
+
+support_paths:
+    cmp dword [supports], 0
+    je .done
+    mov eax, [T + TC.layer]
+    imul eax, eax, LAYER_BYTES
+    add rax, [layers]
+    mov rbx, [rax + LAYER.ribs]
+    mov rbp, [rax + LAYER.limit]
+    lea r12, [T + PV_X]
+    lea r13, [T + PV_Y]
+    test dword [T + TC.layer], 1
+    jz .rib
+    xchg r12, r13
+.rib:
+    cmp rbx, rbp
+    jae .done
+    mov esi, [T + TC.npoint]
+    mov ecx, [rbx + 12]
+    mov edx, esi
+    xor r14d, r14d
+.append:
+    cmp edx, POINTS - PATHS
+    jae too_complex
+    mov eax, [rbx + r14 * 4]
+    mov [r12 + rdx * 4], eax
+    xor r14d, 1
+    mov eax, [rbx + r14 * 4]
+    mov [r12 + rdx * 4 + 4], eax
+    mov r8d, [rbx + 8]
+    mov [r13 + rdx * 4], r8d
+    mov [r13 + rdx * 4 + 4], r8d
+    add edx, 2
+    add rbx, 16
+    cmp rbx, rbp
+    jae .flush
+    cmp ecx, [rbx + 12]
+    jne .flush
+    cmp eax, [rbx + r14 * 4]
+    jne .flush
+    mov eax, [rbx + 8]
+    sub eax, r8d
+    mov r9d, [rib_pitch]
+    cmp ecx, ROLE_SUPPORT
+    jne .close
+    imul r9d, r9d, 4
+.close:
+    cmp eax, r9d
+    ja .flush
+    cmp eax, 60000
+    jbe .append
+    push rdx
+    push rcx
+    push rsi
+    mov eax, [T + TC.layer]
+    imul rax, [raster_size]
+    add rax, [support_grid]
+    mov rdi, rax
+    mov eax, [rbx + r14 * 4]
+    mov edx, [rbx + 8]
+    sub edx, 10000
+    add r8d, 10000
+    vmovd xmm0, eax
+    vpinsrd xmm0, xmm0, r8d, 1
+    vpinsrd xmm0, xmm0, edx, 2
+    vcvtdq2pd ymm0, xmm0
+    vbroadcastsd ymm1, [cell_inv]
+    vmulpd ymm0, ymm0, ymm1
+    vcvtpd2dq xmm0, ymm0
+    vmovd eax, xmm0
+    vpextrd ecx, xmm0, 1
+    vpextrd edx, xmm0, 2
+    mov esi, [raster_stride]
+    shl esi, 3
+    test dword [T + TC.layer], 1
+    jz .along
+    sub eax, [raster_y]
+    imul eax, esi
+    sub eax, [raster_x]
+    add ecx, eax
+    add edx, eax
+    mov esi, 1
+    jmp .test
+.along:
+    sub eax, [raster_x]
+    sub ecx, [raster_y]
+    sub edx, [raster_y]
+    imul ecx, esi
+    imul edx, esi
+    add ecx, eax
+    add edx, eax
+.test:
+    bt [rdi], ecx
+    jnc .blocked
+    add ecx, esi
+    cmp ecx, edx
+    jle .test
+    stc
+.blocked:
+    pop rsi
+    pop rcx
+    pop rdx
+    jnc .flush
+    jmp .append
+.flush:
+    sub edx, esi
+    vcvtsd2ss xmm0, xmm0, [width_inner]
+    call add_path
+    jmp .rib
 .done:
     ret

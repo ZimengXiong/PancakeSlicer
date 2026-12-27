@@ -237,6 +237,20 @@ plan_beads:
     vsubsd xmm3, xmm3, xmm1
     vmovsd [space_outer], xmm2
     vmovsd [space_inner], xmm3
+    vmulsd xmm9, xmm3, [units]
+    vcvtsd2si eax, xmm9
+    mov [rib_pitch], eax
+    vmovsd xmm9, [width_inner]
+    vmulsd xmm9, xmm9, [units]
+    vcvtsd2si eax, xmm9
+    imul edx, eax, 5
+    shr edx, 3
+    mov [rib_reach], edx
+    add eax, 10000
+    xor edx, edx
+    mov ecx, 20000
+    div ecx
+    mov [rib_clearance], eax
     vmovsd [cap_loss], xmm1
 
     vmovsd xmm4, [hundred]

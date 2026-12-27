@@ -87,6 +87,8 @@ struc LAYER
 .time resq 1
 .start resq 1
 .end resq 1
+.ribs resq 1
+.limit resq 1
 endstruc
 %define LAYER_BYTES LAYER_size
 
@@ -340,6 +342,9 @@ struc TC
 .wave_s resq 1
 .wave_c resq 1
 .turned resd 1
+.rib_pitch resd 1
+.rib_row resd 1
+.rib_kind resd 1
 .grounded resd 1
 .normalizing resd 1
 .axes resd 1
