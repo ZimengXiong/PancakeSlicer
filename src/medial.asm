@@ -1388,6 +1388,21 @@ flush_medial:
     LOADPT xmm3, rsi, rdi, rbx
     vsubpd xmm2, xmm2, xmm0
     vsubpd xmm3, xmm3, xmm0
+    cmp dword [T + TC.med_role], ROLE_OUTER
+    jne .angle
+    vsubpd xmm4, xmm3, xmm2
+    vmulpd xmm5, xmm4, xmm2
+    vhaddpd xmm5, xmm5, xmm5
+    vxorpd xmm6, xmm6, xmm6
+    vucomisd xmm5, xmm6
+    jae .angle
+    vmulpd xmm4, xmm4, xmm4
+    vhaddpd xmm4, xmm4, xmm4
+    vmovsd xmm6, [medial_space]
+    vmulsd xmm6, xmm6, xmm6
+    vucomisd xmm4, xmm6
+    jb .point
+.angle:
     vshufpd xmm4, xmm3, xmm3, 1
     vmulpd xmm4, xmm4, xmm2
     vhsubpd xmm4, xmm4, xmm4

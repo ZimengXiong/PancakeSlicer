@@ -1507,6 +1507,28 @@ resolve:
     cmp ecx, 3
     jb .trace_next
     mov rdi, [T + TC.dst]
+    jne .finish
+    cmp dword [T + TC.track], 0
+    je .finish
+    cmp dword [T + TC.med_role], ROLE_OUTER
+    jne .finish
+    mov r8, [rdi + SET.x]
+    mov r9, [rdi + SET.y]
+    LOADPT xmm0, r8, r9, rax
+    lea edx, [rax + 1]
+    LOADPT xmm1, r8, r9, rdx
+    inc edx
+    LOADPT xmm2, r8, r9, rdx
+    vsubpd xmm1, xmm1, xmm0
+    vsubpd xmm2, xmm2, xmm0
+    vshufpd xmm2, xmm2, xmm2, 1
+    vmulpd xmm1, xmm1, xmm2
+    vhsubpd xmm1, xmm1, xmm1
+    vandpd xmm1, xmm1, [abs_mask]
+    vmulsd xmm1, xmm1, [half]
+    vucomisd xmm1, [wall_area]
+    jb .trace_next
+.finish:
     call close_contour
 .trace_next:
     inc ebx
