@@ -123,9 +123,6 @@ sin_coeff: dq 1.0, -0.16666666666666666, 0.008333333333333333, -0.00019841269841
 asin_coeff: dq 1.0, 0.16666666666666666, 0.075, 0.04464285714285714, 0.03038194444444444, 0.02237215909090909, 0.01735276442307692, 0.01396484375, 0.0115518008961397
 skirt_gap: dq 3.0
 clip_inv equ sample_inv
-cell_inv: dq 0.00005
-cell_units: dq 20000.0
-five: dq 5.0
 root2: dq 1.4142135623730951
 tolerance: dq 0.000001
 tiny: dq 0.000000000001
@@ -444,6 +441,11 @@ skirts: dq 0.0
 seam: dd 1
 pattern: dd 0
 supports: dd 0
+align 8
+cell_inv: dq 0.00005
+cell_units: dq 20000.0
+cell_step: dd 20000
+cell_half: dd 10000
 
 section .bss align=64
 first_um: resd 1

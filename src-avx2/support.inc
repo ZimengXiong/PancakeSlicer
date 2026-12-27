@@ -73,6 +73,10 @@ need_layer:
 .loop_std:
     cmp dword [height_um], 300
     jae .thick
+    cmp dword [height_um], 267
+    jb .standard
+    cmp dword [supports], 0
+    jne .thick
 .standard:
     vmovdqu ymm4, [r11 + rbx]
     vptest ymm4, ymm4

@@ -162,9 +162,12 @@ Lcell_inv:
 .set cell_units, 2152
 Lcell_units:
     .double 20000.0
-.set five, 2160
-Lfive:
-    .double 5.0
+.set cell_step, 2160
+Lcell_step:
+    .long 20000
+.set cell_half, 2164
+Lcell_half:
+    .long 10000
 .set root2, 2168
 Lroot2:
     .double 1.4142135623730951

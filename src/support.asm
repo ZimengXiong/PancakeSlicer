@@ -1,9 +1,39 @@
 plan_raster:
+    mov eax, [height_um]
+    shr eax, 1
+    add eax, 200
+    xor edx, edx
+    div dword [height_um]
+    mov [gap_steps], eax
+    cmp dword [supports], 0
+    je .size
+    imul eax, [height_um]
+    imul eax, eax, 100
+    mov edx, eax
+    shr edx, 1
+    cmp eax, 26700
+    cmovae eax, edx
+    mov [cell_step], eax
+    vcvtsi2sd xmm0, xmm0, eax
+    vmovsd [cell_units], xmm0
+    vmovsd xmm1, [one]
+    vdivsd xmm1, xmm1, xmm0
+    vmovsd [cell_inv], xmm1
+    shr eax, 1
+    mov [cell_half], eax
+    vmovsd xmm1, [width_inner]
+    vmulsd xmm1, xmm1, [units]
+    vdivsd xmm1, xmm1, xmm0
+    vcvtsd2si eax, xmm1
+    mov [rib_clearance], eax
+.size:
     vmovupd xmm0, [model_size]
     vmovupd xmm1, [bed_x]
     vsubpd xmm1, xmm1, xmm0
     vmulpd xmm1, xmm1, [half]
-    vmovddup xmm2, [five]
+    vmovsd xmm2, [units]
+    vdivsd xmm2, xmm2, [cell_units]
+    vmovddup xmm2, xmm2
     vmulpd xmm1, xmm1, xmm2
     vmulpd xmm0, xmm0, xmm2
     vcvtpd2dq xmm1, xmm1
@@ -62,12 +92,6 @@ plan_raster:
     shl rcx, 3
     sub rax, rcx
     mov [low_grid], rax
-    mov eax, [height_um]
-    shr eax, 1
-    add eax, 200
-    xor edx, edx
-    div dword [height_um]
-    mov [gap_steps], eax
     ret
 
 rasterize:
@@ -297,6 +321,10 @@ need_layer:
 .loop_std:
     cmp dword [height_um], 300
     jae .thick
+    cmp dword [height_um], 267
+    jb .standard
+    cmp dword [supports], 0
+    jne .thick
 .standard:
     vmovdqu64 zmm4, [r11 + rbx]
     vptestmq k1, zmm4, zmm4
@@ -519,6 +547,9 @@ box_2:
 exclude_model:
     mov r11, rsi
     cmp dword [rib_clearance], 3
+    jb box_2
+    ja box_5
+    cmp dword [cell_step], 18000
     jae box_5
     BOX r11, 3
     ret
@@ -592,14 +623,18 @@ phase_ribs:
     call project_rib
     mov r8d, [raster_stride]
     shl r8d, 3
-    sub eax, 2
-    sub eax, r8d
+    vpextrd r11d, xmm1, 2
+    imul r11d, [cell_step]
+    cmp r10d, r11d
+    sbb r11d, r11d
+    sub eax, 1
     sub eax, r8d
     cmp esi, 1
     je .wide
+    dec ecx
     add ecx, r8d
-    add ecx, r8d
-    sub ecx, 2
+    add eax, r11d
+    add ecx, r11d
     mov r11d, eax
     and r11d, 7
 .column:
@@ -607,16 +642,18 @@ phase_ribs:
     shr edx, 3
     movzx edx, word [rdi + rdx]
     shrx edx, edx, r11d
-    test edx, 31
+    test edx, 15
     jnz .foot
     add eax, r8d
     cmp eax, ecx
     jle .column
     jmp .advance
 .wide:
+    and r11d, r8d
+    sub eax, r11d
     sub ecx, r8d
-    sub ecx, r8d
-    add ecx, 2
+    sub ecx, r11d
+    inc ecx
     mov r11, -1
     shlx r11, r11, rax
     and eax, -64
@@ -631,7 +668,6 @@ phase_ribs:
     or rax, [rdi + rsi]
     or rax, [r8]
     or rax, [r8 + rsi]
-    or rax, [r8 + rsi * 2]
     and rax, r11
     cmp ecx, 64
     jb .tail
@@ -657,9 +693,9 @@ phase_ribs:
     mov dword [T + TC.light], 0
 .row:
     mov eax, [T + TC.rib_row]
-    add eax, 10000
+    add eax, [cell_half]
     xor edx, edx
-    mov ecx, 20000
+    mov ecx, [cell_step]
     div ecx
     mov ebp, eax
     cmp ebp, [T + TC.rows]
@@ -732,11 +768,13 @@ phase_ribs:
     ret
 .line:
     sub edx, r10d
-    cmp edx, 3
+    lea eax, [rdx - 1]
+    imul eax, [cell_step]
+    cmp eax, 30000
     jb .done
     cmp dword [T + TC.rib_kind], ROLE_SUPPORT
     jne .valid
-    cmp edx, 6
+    cmp eax, 100000
     jb .done
     cmp dword [T + TC.layer], 0
     je .valid
@@ -748,9 +786,9 @@ phase_ribs:
     push rdx
     push rax
     mov eax, [T + TC.rib_pitch]
-    add eax, 10000
+    add eax, [cell_half]
     xor edx, edx
-    mov ecx, 20000
+    mov ecx, [cell_step]
     div ecx
     mov ecx, ebp
     sub ecx, eax
@@ -771,9 +809,10 @@ phase_ribs:
     add r10d, [raster_x]
     add edx, r10d
     dec edx
-    imul r10d, r10d, 20000
-    imul edx, edx, 20000
-    imul ecx, [raster_y], 20000
+    mov ecx, [cell_step]
+    imul r10d, ecx
+    imul edx, ecx
+    imul ecx, [raster_y]
     add ecx, [T + TC.rib_row]
     mov eax, [bed_limit]
     sub eax, [support_margin]
@@ -795,9 +834,10 @@ phase_ribs:
     add r10d, [raster_y]
     add edx, r10d
     dec edx
-    imul r10d, r10d, 20000
-    imul edx, edx, 20000
-    imul ecx, [raster_x], 20000
+    mov ecx, [cell_step]
+    imul r10d, ecx
+    imul edx, ecx
+    imul ecx, [raster_x]
     add ecx, [T + TC.rib_row]
     mov eax, [bed_limit + 4]
     sub eax, [support_margin]
@@ -1138,8 +1178,8 @@ support_paths:
     mov rdi, rax
     mov eax, [rbx + r14 * 4]
     mov edx, [rbx + 8]
-    sub edx, 10000
-    add r8d, 10000
+    sub edx, [cell_half]
+    add r8d, [cell_half]
     vmovd xmm0, eax
     vpinsrd xmm0, xmm0, r8d, 1
     vpinsrd xmm0, xmm0, edx, 2

@@ -1,4 +1,33 @@
 plan_raster:
+    ldr w13, [x25, #height_um]
+    lsr w0, w13, #1
+    add w0, w0, #200
+    udiv w0, w0, w13
+    str w0, [x25, #gap_steps]
+    ldr w12, [x25, #supports]
+    cbz w12, Lplan_raster_size
+    mul w0, w0, w13
+    mov w12, #100
+    mul w0, w0, w12
+    lsr w2, w0, #1
+    mov w12, #26700
+    cmp w0, w12
+    csel w0, w2, w0, hs
+    str w0, [x24, #cell_step]
+    scvtf d0, w0
+    str d0, [x24, #cell_units]
+    fmov d1, #1.0
+    fdiv d1, d1, d0
+    str d1, [x24, #cell_inv]
+    lsr w0, w0, #1
+    str w0, [x24, #cell_half]
+    ldr d1, [x25, #width_inner]
+    ldr d2, [x24, #units]
+    fmul d1, d1, d2
+    fdiv d1, d1, d0
+    fcvtns w0, d1
+    str w0, [x25, #rib_clearance]
+Lplan_raster_size:
     add x16, x25, #model_size
     ldr q0, [x16]
     add x16, x25, #bed_x
@@ -6,8 +35,10 @@ plan_raster:
     fsub v2.2d, v2.2d, v0.2d
     ldr q29, [x24, #half]
     fmul v2.2d, v2.2d, v29.2d
-    add x16, x24, #five
-    ld1r {v4.2d}, [x16]
+    ldr d4, [x24, #units]
+    ldr d5, [x24, #cell_units]
+    fdiv d4, d4, d5
+    dup v4.2d, v4.d[0]
     fmul v2.2d, v2.2d, v4.2d
     fmul v0.2d, v0.2d, v4.2d
     fcvtns v2.2d, v2.2d
@@ -33,15 +64,6 @@ plan_raster:
     mov w13, #-64
     and w0, w0, w13
     str x0, [x25, #raster_size]
-    ldr w0, [x25, #height_um]
-    lsr w0, w0, #1
-    add w0, w0, #200
-    mov w2, #0
-    ldr w13, [x25, #height_um]
-    udiv w12, w0, w13
-    msub w2, w12, w13, w0
-    mov w0, w12
-    str w0, [x25, #gap_steps]
     ldr w12, [x25, #supports]
     cbnz w12, Lplan_raster_full
     ldr w12, [x25, #gap_steps]
@@ -277,7 +299,7 @@ Lrasterize_vertices:
     ldr q14, [x24, #half]
     fmov s15, w6
     ins v15.s[1], w7
-    mov w12, #20000
+    ldr w12, [x24, #cell_step]
     dup v16.4s, w12
     ldr q17, [x24]
     add x16, x24, #lane_bits
@@ -553,8 +575,12 @@ exclude_model:
     mov x11, x4
     ldr w13, [x25, #rib_clearance]
     cmp w13, #3
+    b.lo box_2
+    b.hi box_5
+    ldr w12, [x24, #cell_step]
+    mov w14, #18000
+    cmp w12, w14
     b.hs box_5
-    mov w13, #3
     b Ldilate
 box_2:
     mov w13, #2
@@ -730,7 +756,12 @@ Lphase_need_fine:
 Lphase_need_pitch:
     ldr w12, [x25, #height_um]
     cmp w12, #300
+    b.hs Lphase_need_thick
+    cmp w12, #267
     b.lo Lphase_need_standard
+    ldr w12, [x25, #supports]
+    cbz w12, Lphase_need_standard
+Lphase_need_thick:
     mov x11, x4
     bl box_2
     b Lphase_need_write
@@ -968,10 +999,10 @@ Lphase_ribs_rows:
     str wzr, [x28, #TC.light]
 Lphase_ribs_row:
     ldr w0, [x28, #TC.rib_row]
-    mov w13, #10000
+    ldr w13, [x24, #cell_half]
     add w0, w0, w13
     mov w2, #0
-    mov w1, #20000
+    ldr w1, [x24, #cell_step]
     udiv w12, w0, w1
     msub w2, w12, w1, w0
     mov w0, w12
@@ -1056,12 +1087,18 @@ Lphase_ribs_done:
     ret
 Lphase_ribs_line:
     sub w2, w2, w10
-    cmp w2, #3
+    sub w0, w2, #1
+    ldr w13, [x24, #cell_step]
+    mul w0, w0, w13
+    mov w13, #30000
+    cmp w0, w13
     b.lo Lphase_ribs_done
     ldr w12, [x28, #TC.rib_kind]
     cmp w12, #9
     b.ne Lphase_ribs_valid
-    cmp w2, #6
+    mov w13, #0x86a0
+    movk w13, #1, lsl #16
+    cmp w0, w13
     b.lo Lphase_ribs_done
     ldr w12, [x28, #TC.layer]
     cbz w12, Lphase_ribs_valid
@@ -1072,10 +1109,10 @@ Lphase_ribs_line:
     str x2, [sp, #-16]!
     str x0, [sp, #-16]!
     ldr w0, [x28, #TC.rib_pitch]
-    mov w13, #10000
+    ldr w13, [x24, #cell_half]
     add w0, w0, w13
     mov w2, #0
-    mov w1, #20000
+    ldr w1, [x24, #cell_step]
     udiv w12, w0, w1
     msub w2, w12, w1, w0
     mov w0, w12
@@ -1111,12 +1148,10 @@ Lphase_ribs_emit:
     add w10, w10, w13
     add w2, w2, w10
     sub w2, w2, #1
-    mov w14, #20000
+    ldr w14, [x24, #cell_step]
     mul w10, w10, w14
-    mov w14, #20000
     mul w2, w2, w14
     ldr w13, [x25, #raster_y]
-    mov w14, #20000
     mul w1, w13, w14
     ldr w13, [x28, #TC.rib_row]
     add w1, w1, w13
@@ -1143,12 +1178,10 @@ Lphase_ribs_across:
     add w10, w10, w13
     add w2, w2, w10
     sub w2, w2, #1
-    mov w14, #20000
+    ldr w14, [x24, #cell_step]
     mul w10, w10, w14
-    mov w14, #20000
     mul w2, w2, w14
     ldr w13, [x25, #raster_x]
-    mov w14, #20000
     mul w1, w13, w14
     ldr w13, [x28, #TC.rib_row]
     add w1, w1, w13
@@ -1288,20 +1321,30 @@ Lground_ribs_rib:
     invoke Lground_ribs_project
     ldr w8, [x25, #raster_stride]
     lsl w8, w8, #3
+    umov w13, v2.s[2]
+    ldr w14, [x24, #cell_step]
+    mul w13, w13, w14
+    cmp w10, w13
+    cset w3, lo
+    cmp w4, #1
+    mov w6, #3
+    mov w7, #15
+    b.ne Lground_ribs_vertical
+    mul w3, w3, w8
+    mov w6, #4
+    mov w7, #7
+Lground_ribs_vertical:
+    add w3, w3, #1
+    add w3, w3, w8
 Lground_ribs_near:
-    sub w2, w0, #2
-    sub w2, w2, w8
-    sub w2, w2, w8
-    mov w9, #5
+    sub w2, w0, w3
+    mov w9, w6
 Lground_ribs_row:
     lsr w10, w2, #3
-    mov w11, w2
-    mov w13, #7
-    and w11, w11, w13
+    and w11, w2, #7
     ldrh w10, [x5, x10]
     lsr w10, w10, w11
-    mov w13, #31
-    tst w10, w13
+    tst w10, w7
     b.ne Lground_ribs_foot
     add w2, w2, w8
     subs w9, w9, #1
@@ -1502,9 +1545,8 @@ Lsupport_paths_close:
     mov x5, x0
     ldr w0, [x19, x23, lsl #2]
     ldr w2, [x19, #8]
-    mov w13, #10000
+    ldr w13, [x24, #cell_half]
     sub w2, w2, w13
-    mov w13, #10000
     add w8, w8, w13
     fmov s0, w0
     ins v0.s[1], w8
