@@ -1097,9 +1097,23 @@ ground_ribs:
     dec eax
     js .drop
     call project_rib
+    mov r8d, [raster_stride]
+    dec eax
+    dec ecx
 .point:
-    bt [rdi], eax
-    jc .keep
+    mov edx, eax
+    shr edx, 3
+    add rdx, rdi
+    movzx r9d, word [rdx]
+    movzx r10d, word [rdx + r8]
+    sub rdx, r8
+    or r9d, r10d
+    or r9w, [rdx]
+    mov edx, eax
+    and edx, 7
+    shrx r9d, r9d, edx
+    test r9d, 7
+    jnz .keep
     add eax, esi
     cmp eax, ecx
     jle .point

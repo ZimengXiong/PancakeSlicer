@@ -1394,14 +1394,22 @@ Lground_ribs_model:
     subs w0, w0, #1
     b.mi Lground_ribs_drop
     invoke Lground_ribs_project
+    ldr w8, [x25, #raster_stride]
+    sub w0, w0, #1
+    sub w1, w1, #1
 Lground_ribs_point:
-    asr w13, w0, #5
-    add x16, x5, w13, sxtw #2
-    ldr w12, [x16]
-    mov w14, #1
-    lsl w14, w14, w0
-    and w12, w12, w14
-    cbnz w12, Lground_ribs_keep
+    lsr w2, w0, #3
+    add x2, x5, x2
+    ldrh w9, [x2]
+    ldrh w10, [x2, x8]
+    sub x2, x2, x8
+    orr w9, w9, w10
+    ldrh w10, [x2]
+    orr w9, w9, w10
+    and w2, w0, #7
+    lsr w9, w9, w2
+    tst w9, #7
+    b.ne Lground_ribs_keep
     add w0, w0, w4
     cmp w0, w1
     b.le Lground_ribs_point
