@@ -948,6 +948,39 @@ Lfill_footprint_done:
     str w8, [x28, #TC.save + 56]
     str w9, [x28, #TC.save + 60]
     str wzr, [x28, #TC.save + 84]
+    ldr w12, [x28, #TC.pass]
+    ldr w13, [x25, #pattern]
+    cmp w13, #2
+    cset w14, eq
+    mov w15, #0
+    cmp w12, #2
+    b.eq Lfill_idle_set
+    mov w15, #-1
+    cbnz w12, Lfill_idle_set
+    ldr w12, [x25, #opt_top]
+    cbz w12, Lfill_idle_set
+    ldr w12, [x28, #TC.grounded]
+    ldr w11, [x25, #supports]
+    orr w12, w12, w11
+    ldr w11, [x25, #sparse_rate]
+    cbz w12, Lfill_idle_air
+    lsr w11, w11, #29
+    cbnz w11, Lfill_idle_rate
+    mov w15, #0x55555555
+    b Lfill_idle_set
+Lfill_idle_air:
+    lsr w11, w11, #28
+    cbnz w11, Lfill_idle_rate
+    cmp w13, #1
+    mov w15, #0xeeeeeeee
+    mov w12, #0xaaaaaaaa
+    csel w15, w12, w15, eq
+    b Lfill_idle_set
+Lfill_idle_rate:
+    mov w14, #0
+Lfill_idle_set:
+    str w15, [x28, #TC.idle_mask]
+    str w14, [x28, #TC.idle_all]
     mov w20, #0
     ldr q16, [x24]
     movi v17.2d, #0x00000000ffffffff
@@ -986,7 +1019,7 @@ Lfill_line:
     area x10, IW_A
     mov w19, #0
     ldr w12, [x28, #TC.save + 60]
-    cbnz w12, Lfill_inner_done
+    cbnz w12, Lfill_bare
     ldr w12, [x28, #TC.pass]
     cmp w12, #1
     b.ne Lfill_load_inner
@@ -1171,6 +1204,51 @@ Lfill_crossed:
     cbnz w19, Lfill_neighbour
 Lfill_empty:
     mov w19, #0
+    b Lfill_inner_done
+Lfill_bare:
+    ldr w12, [x28, #TC.scoring]
+    cbz w12, Lfill_inner_done
+    ldr x4, [x28, #TC.save + 48]
+    cbz x4, Lfill_inner_done
+    ldp w1, w2, [x4]
+    ldr w3, [x28, #TC.save + 24]
+    sub w3, w3, w1
+    cmp w3, w2
+    b.hs Lfill_inner_done
+    add x5, x4, x2, lsl #2
+    add x5, x5, #12
+    add x4, x4, x3, lsl #2
+    ldp w1, w2, [x4, #8]
+    eor w3, w1, w2
+    tbnz w3, #0, Lfill_inner_done
+    add x4, x5, x1, lsl #2
+    add x5, x5, x2, lsl #2
+    mov x6, x21
+    mov w7, w22
+Lfill_held:
+    ldp w1, w2, [x6]
+    ldr w3, [x6, #12]
+    add x6, x6, #16
+    add x16, x28, x1, lsl #2
+    area_add x16, x16, CORE_ID
+    ldr w1, [x16]
+    add x16, x28, x1, lsl #2
+    area_add x16, x16, CORE_OWNER
+    ldr w1, [x16]
+    tbnz w1, #31, Lfill_inner_done
+Lfill_below_pair:
+    cmp x4, x5
+    b.hs Lfill_inner_done
+    ldp w12, w13, [x4], #8
+    cmp w13, w2
+    b.le Lfill_below_pair
+    cmp w12, w2
+    ccmp w3, w13, #0, le
+    b.gt Lfill_inner_done
+    sub x4, x4, #8
+    subs w7, w7, #1
+    b.ne Lfill_held
+    b Lfill_line_next
 Lfill_inner_done:
     str x8, [x28, #TC.save + 72]
     str w19, [x28, #TC.save + 88]
@@ -1226,6 +1304,17 @@ Lfill_current:
     cmp w0, w13
     b.ge Lfill_interval_end
     add w23, w23, #1
+    cmp w11, w13
+    ccmp w0, w8, #0, eq
+    b.ne Lfill_merge
+    ldr w1, [x28, #TC.idle_mask]
+    ldr w12, [x28, #TC.idle_all]
+    ldrb w13, [x28, #TC.save + 28]
+    orr w12, w12, w13
+    ldr w13, [x28, #TC.save + 24]
+    lsr w1, w1, w13
+    tst w1, w12
+    b.ne Lfill_interval_next
 Lfill_merge:
     ldr w13, [x28, #TC.save + 88]
     cmp w23, w13

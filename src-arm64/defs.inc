@@ -283,6 +283,8 @@
 .set TC.wave_c, 1224
 .set TC.turned, 1232
 .set TC.grounded, 1236
+.set TC.idle_mask, 1240
+.set TC.idle_all, 1244
 .set TC.near_best, 1280
 .set TC.med_grid_ready, 1284
 .set TC.mg_bx, 1288
