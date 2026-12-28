@@ -469,6 +469,151 @@ put_sparse:
 .done:
     ret
 
+%define NEARBY (SCRATCH + 1664)
+%ifndef AVX2
+%macro COUNT_BELOW 1
+    vpaddd zmm6, zmm5, [int_%1]{1to16}
+    vpaddd zmm6, zmm6, zmm21
+    vpermi2d zmm6, zmm0, zmm1
+    vpcmpd k3, zmm6, zmm16, LE
+    vpaddd zmm5{k3}, zmm5, [int_%1]{1to16}
+%endmacro
+meet_neighbours:
+    vmovdqu64 zmm0, [r12]
+    vmovdqu64 zmm1, [r12 + 64]
+    vmovdqu64 zmm2, [r12 + 128]
+    vmovdqu64 zmm3, [r12 + 192]
+    vpermt2d zmm0, zmm19, zmm1
+    vpermt2d zmm2, zmm19, zmm3
+    vshufi64x2 zmm16, zmm0, zmm2, 0x44
+    vshufi64x2 zmm17, zmm0, zmm2, 0xEE
+    mov eax, 0xFFFF
+    bzhi eax, eax, ebx
+    kmovw k7, eax
+    vpcmpd k1, zmm16, zmm17, LT
+    vmovdqa32 zmm18{k1}{z}, zmm22
+    lea r9, [T + NEARBY]
+    mov ecx, [T + TC.save + 56]
+    shl ecx, 5
+    lea r11, [r9 + rcx]
+    cmp r9, r11
+    jae .met
+.next:
+    mov eax, ebp
+    sub eax, [r9 + 16]
+    cmp eax, [r9 + 20]
+    jae .empty
+    mov rsi, [r9]
+    mov r14d, [rsi + rbp * 4]
+    mov ecx, [rsi + rbp * 4 + 4]
+    sub ecx, r14d
+    jz .empty
+    test ecx, 1
+    jnz .apart
+    cmp ecx, 30
+    ja .apart
+    mov edi, -1
+    bzhi edi, edi, ecx
+    kmovd k1, edi
+    kshiftrd k2, k1, 16
+    mov rsi, [r9 + 8]
+    lea rsi, [rsi + r14 * 4]
+    cmp dword [rsi + rcx * 4 - 4], 0
+    jl .apart
+    vmovdqa32 zmm0, zmm20
+    vmovdqa32 zmm1, zmm20
+    vmovdqu32 zmm0{k1}, [rsi]
+    vmovdqu32 zmm1{k2}, [rsi + 64]
+    vpaddd zmm2, zmm18, zmm21
+    vmovdqa32 zmm3, zmm18
+    vpermi2d zmm2, zmm0, zmm1
+    vpermi2d zmm3, zmm0, zmm1
+    vpcmpd k3{k7}, zmm2, zmm16, GT
+    vpcmpd k4{k7}, zmm17, zmm3, GT
+    kortestw k3, k4
+    jnz .search
+.kept:
+    add r9, 32
+    cmp r9, r11
+    jb .next
+.met:
+    vmovdqa32 zmm3, zmm16
+    vpermt2d zmm3, zmm25, zmm17
+    vpermt2d zmm16, zmm26, zmm17
+    vmovdqu32 [r8], zmm3
+    vmovdqu32 [r8 + 64], zmm16
+    clc
+    ret
+.empty:
+    xor ebx, ebx
+    clc
+    ret
+.search:
+    vpxor xmm5, xmm5, xmm5
+    COUNT_BELOW sixteen
+    COUNT_BELOW eight
+    COUNT_BELOW four
+    COUNT_BELOW two
+    COUNT_BELOW one
+    vmovdqa32 zmm2, zmm5
+    vpermi2d zmm2, zmm0, zmm1
+    vptestmd k1{k7}, zmm5, zmm23
+    vpcmpd k1{k1}, zmm17, zmm2, LE
+    vpcmpd k1{k1}, zmm16, zmm17, LT
+    kxorw k1, k1, k7
+    kortestw k1, k1
+    jnz .cut
+    vmovdqa32 zmm18, zmm5
+    jmp .kept
+.cut:
+    vpsubd zmm3, zmm5, zmm21
+    vpsubd zmm4, zmm3, zmm21
+    vpermi2d zmm3, zmm0, zmm1
+    vpermi2d zmm4, zmm0, zmm1
+    vptestmd k1, zmm5, zmm23
+    vpcmpd k2{k7}, zmm17, zmm3, GT
+    vpcmpd k3{k2}, zmm17, zmm4, GT
+    korw k3, k3, k1
+    kandw k3, k3, k2
+    vpcmpd k3{k3}, zmm16, zmm17, LT
+    kortestw k3, k3
+    jnz .apart
+    vpcmpd k4{k7}, zmm16, zmm17, LT
+    vmovdqa32 zmm3{k1}, zmm2
+    vpminsd zmm17, zmm17, zmm3
+    knotw k1, k1
+    vmovdqa32 zmm16{k1}, zmm2
+    vpcmpd k4{k4}, zmm16, zmm17, LT
+    vpord zmm18, zmm5, zmm23
+    kxorw k3, k4, k7
+    kortestw k3, k3
+    jz .kept
+    vpcompressd zmm16{k4}{z}, zmm16
+    vpcompressd zmm17{k4}{z}, zmm17
+    vpcompressd zmm18{k4}{z}, zmm18
+    kmovw ebx, k4
+    popcnt ebx, ebx
+    jz .empty
+    mov eax, 0xFFFF
+    bzhi eax, eax, ebx
+    kmovw k7, eax
+    jmp .kept
+.apart:
+    lea rax, [T + NEARBY]
+    sub r9, rax
+    shr r9d, 5
+    mov [T + TC.save + 64], r9d
+    call .met
+    stc
+    ret
+%endif
+
+prepare_below:
+    mov r12d, [T + TC.layer]
+    mov r13d, r12d
+    dec r12d
+    jmp prepare_axes.range
+
 prepare_axes:
     mov r12d, [T + TC.layer]
     mov r13d, r12d
@@ -483,6 +628,7 @@ prepare_axes:
     jns .range
     xor r12d, r12d
 .range:
+    mov dword [T + TC.loose], 1
     imul r12, LAYER_BYTES
     imul r13, LAYER_BYTES
     add r12, [layers]
@@ -527,7 +673,7 @@ fill:
     call prepare_core
     cmp dword [T + TC.scoring], 0
     je .normal
-    call prepare_axes
+    call prepare_below
     mov dword [T + TC.solid_dir], 3
 .score:
     mov eax, [T + TC.solid_dir]
@@ -549,6 +695,9 @@ fill:
     mov edx, [T + TC.direction]
     btr eax, edx
     mov [T + TC.axes], eax
+    test eax, 12
+    jz .extra
+    call prepare_axes
 .extra:
     bsf eax, [T + TC.axes]
     jz .normal
@@ -775,9 +924,77 @@ fill:
 .footprint_done:
     mov [T + TC.save + 56], r8d
     mov [T + TC.save + 60], r9d
+    xor eax, eax
+    xor edx, edx
+    cmp dword [pattern], 2
+    sete al
+    mov ecx, 3
+    mov esi, 1
+    cmp dword [pattern], 1
+    cmove ecx, esi
+    cmp dword [T + TC.pass], 1
+    je .unscheduled
+    cmp dword [opt_top], 0
+    je .unscheduled
+    cmp dword [T + TC.grounded], 0
+    jne .backed_idle
+    cmp dword [supports], 0
+    je .air_idle
+.backed_idle:
+    mov ecx, 1
+    cmp dword [sparse_rate], 1 << 29
+    jae .free_idle
+    dec edx
+    jmp .scheduled
+.air_idle:
+    cmp dword [sparse_rate], 1 << 28
+    jb .scheduled
+.free_idle:
+    xor eax, eax
+.unscheduled:
+    mov edx, 4
+.scheduled:
+    mov [T + TC.idle_all], eax
+    mov [T + TC.idle_step], ecx
+    mov [T + TC.idle_free], edx
+    xor eax, eax
+    cmp dword [T + TC.pass], 2
+    setne al
+    mov [T + TC.idle_on], eax
 %ifdef AVX2
     vpcmpeqd ymm6, ymm6, ymm6
 %else
+    test r9d, r9d
+    jnz .listed
+    lea rdx, [T + NEARBY]
+    xor ecx, ecx
+    jmp .list
+.nearby:
+    mov rsi, [rdi + rcx * 8]
+    mov eax, [T + TC.jbase]
+    sub eax, [rsi]
+    movsxd r10, eax
+    lea r10, [rsi + r10 * 4 + 8]
+    mov [rdx], r10
+    neg eax
+    mov [rdx + 16], eax
+    mov eax, [rsi + 4]
+    mov [rdx + 20], eax
+    lea rax, [rsi + rax * 4 + 12]
+    mov [rdx + 8], rax
+    add rdx, 32
+    inc ecx
+.list:
+    cmp ecx, r8d
+    jb .nearby
+    vmovdqu32 zmm19, [split_bounds]
+    vpbroadcastd zmm20, [int_max]
+    vpternlogd zmm21, zmm21, zmm21, 0xFF
+    vmovdqu32 zmm22, [odd_ranks]
+    vpbroadcastd zmm23, [int_one]
+    vmovdqu32 zmm25, [join_low]
+    vpaddd zmm26, zmm25, [int_eight]{1to16}
+.listed:
     mov eax, 0x5555
     kmovw k6, eax
     knotw k7, k6
@@ -798,7 +1015,18 @@ fill:
     imul eax, [sparse_rate]
     and eax, (1 << 30) - 1
     cmp eax, [sparse_rate]
-    setae [T + TC.save + 28]
+    setae al
+    mov [T + TC.save + 28], al
+    movzx eax, al
+    or eax, [T + TC.idle_all]
+    mov ecx, [T + TC.save + 24]
+    and ecx, [T + TC.idle_step]
+    add ecx, [T + TC.idle_free]
+    neg ecx
+    sbb ecx, ecx
+    and eax, ecx
+    and eax, [T + TC.idle_on]
+    mov [T + TC.idle], eax
     lea rsi, [T + LINE_FIRST]
     mov r12d, [rsi + rbp * 4]
     mov r13d, [rsi + rbp * 4 + 4]
@@ -813,12 +1041,36 @@ fill:
     xor ecx, ecx
     xor ebx, ebx
     cmp dword [T + TC.save + 60], 0
-    jne .inner_done
+    jne .bare
     cmp dword [T + TC.pass], 1
     jne .load_inner
     cmp byte [T + TC.save + 28], 0
     jne .inner_done
 .load_inner:
+%ifndef AVX2
+    cmp r13d, 16
+    ja .crowded
+    mov eax, r13d
+    shl eax, 4
+    cmp dword [r12 + rax - 4], 0
+    jl .crowded
+    mov ebx, r13d
+    push r12
+    push r10
+    call meet_neighbours
+    pop r10
+    jc .partial
+    test ebx, ebx
+    jz .inner_pop
+    mov eax, [T + TC.save + 56]
+    mov [T + TC.save + 64], eax
+.partial:
+    mov dword [T + TC.ranked], 0
+    knotw k7, k6
+    jmp .neighbour
+.crowded:
+    knotw k7, k6
+%endif
     mov ebx, r13d
 .load:
 %ifdef AVX2
@@ -1130,6 +1382,48 @@ fill:
     jmp .project
 .inner_pop:
     pop r12
+    jmp .inner_done
+.bare:
+    cmp dword [T + TC.scoring], 0
+    je .inner_done
+    mov rsi, [T + TC.save + 48]
+    mov ecx, [T + TC.save + 24]
+    sub ecx, [rsi]
+    cmp ecx, [rsi + 4]
+    jae .inner_done
+    mov edi, [rsi + 4]
+    lea rdi, [rsi + rdi * 4 + 12]
+    mov r11d, [rsi + rcx * 4 + 12]
+    mov ecx, [rsi + rcx * 4 + 8]
+    mov eax, r11d
+    sub eax, ecx
+    test eax, 1
+    jnz .inner_done
+    xor edx, edx
+.held:
+    lea rax, [rdx + rdx]
+    mov r9d, [r12 + rax * 8]
+    mov r9d, [T + RAW_SRC + r9 * 4]
+    cmp dword [T + RAW_Y + r9 * 4], 0
+    jl .inner_done
+    mov r14d, [r12 + rax * 8 + 4]
+    mov esi, [r12 + rax * 8 + 12]
+.below_pair:
+    cmp ecx, r11d
+    jae .inner_done
+    cmp [rdi + rcx * 4 + 4], r14d
+    jg .below_found
+    add ecx, 2
+    jmp .below_pair
+.below_found:
+    cmp [rdi + rcx * 4], r14d
+    jg .inner_done
+    cmp [rdi + rcx * 4 + 4], esi
+    jl .inner_done
+    inc edx
+    cmp edx, r13d
+    jb .held
+    jmp .line_next
 .inner_done:
     mov [T + TC.save + 72], r8
     mov [T + TC.save + 88], ebx
@@ -1172,6 +1466,12 @@ fill:
     jge .interval_end
     mov r11d, [rdi + r14 * 8 + 4]
     inc r14d
+    cmp r11d, [T + TC.save + 92]
+    jne .merge
+    cmp eax, r8d
+    jne .merge
+    cmp dword [T + TC.idle], 0
+    jne .interval_next
 .merge:
     cmp r14d, [T + TC.save + 88]
     jae .last_inner

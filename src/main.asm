@@ -135,14 +135,14 @@ worker:
     jmp .finish
 .supported:
     call phase_contours
+    lea rax, [plan_columns]
+    call barrier
+    call release_mesh
+    call phase_columns
     xor eax, eax
     call barrier
-    call release_done
-    call phase_columns
-    lea rax, [ground_columns]
-    call barrier
     call phase_ribs
-    lea rax, [ground_ribs]
+    xor eax, eax
     call barrier
     MARK_MAIN 6
     call phase_paths
@@ -183,6 +183,11 @@ worker:
 .fin_done:
     ret
 
+release_mesh:
+    mov eax, [nlayers]
+    mov rcx, [layer_first]
+    cmp qword [rcx + rax * 8], 500000
+    jb release_done.done
 release_done:
 .claim:
     mov edx, 1

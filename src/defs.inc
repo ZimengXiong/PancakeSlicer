@@ -30,6 +30,11 @@ default rel
 %define MAX_LAYERS 16384
 %define SPAN_ROOM 2000000
 %define BAND_LEAST 64
+%define HOLD 512
+%define CROWD_LEAST 16
+%define CROWD_CELLS 1024
+%define SORT_LEAST 48
+%define WILD_SPREAD (1 << 27)
 %define BAND_BITS 5
 %define BUCKET_BYTES 128
 %define BUCKET_X 0
@@ -43,6 +48,8 @@ default rel
 %define NODES (1 << 19)
 %define PATHS (1 << 18)
 %define POINTS (1 << 21)
+%define NN_LEAST 512
+%define NN_ROW (PATHS / 4 + 192)
 %define LINES (1 << 16)
 %define OUT_LAYERS 16
 %define OUT_CHUNKS 1024
@@ -85,6 +92,7 @@ default rel
 %define EQ 0
 %define LT 1
 %define LE 2
+%define NE 4
 %define NE 4
 %define GE 5
 %define GT 6
@@ -134,6 +142,8 @@ struc LAYER
 .blocks resw HELD_BLOCKS
 .arrived resd 1
 .ribs resq 1
+.upper resq 1
+.body resq 1
 .limit resq 1
 endstruc
 %define LAYER_BYTES LAYER_size
@@ -162,10 +172,10 @@ STACK_TOP equ STACK + 65536
 AREA SCRATCH, 8192
 AREA WAVE_A, LINES * 4
 AREA WAVE_B, LINES * 4
-AREA LINE_COUNT, LINES * 4
-AREA LINE_FIRST, LINES * 4
-AREA LINE_SOLID, LINES * 4
-AREA LINE_SPARSE, LINES * 4
+AREA LINE_COUNT, BLOCKS * 4 + 1024
+AREA LINE_FIRST, BLOCKS * 4 + 1024
+AREA LINE_SOLID, BLOCKS * 4 + 1024
+AREA LINE_SPARSE, BLOCKS * 4 + 1024
 AREA A_CS, BLOCKS * 4
 AREA A_CN, BLOCKS * 4
 AREA E_CS, BLOCKS * 4
@@ -203,9 +213,9 @@ CROSS_SORT equ LEN
 AREA FX, SLOTS * 4
 AREA FY, SLOTS * 4
 AREA FL, SLOTS * 4
-AREA EDGES, 12288
-AREA IV_A, LINES * 8
-AREA IW_A, LINES * 8
+EDGES equ FX
+AREA IV_A, BLOCKS * 4 + 1024
+AREA IW_A, BLOCKS * 4 + 1024
 AREA PA_SPLIT, PATHS
 AREA PV_ROLE, POINTS
 AREA BRIM_MAP, 4096 * 4096 / 8 + 16384
@@ -261,9 +271,17 @@ AREA CROSS_EDGE, SLOTS * 4
 SHARED_END 4
 
 SHARED 0
+AREA KEPT_X, SLOTS * 4
+SHARED_END 0
+SHARED 1
+AREA KEPT_Y, SLOTS * 4
+SHARED_END 1
+
+SHARED 0
 AREA HEAD, SLOTS * 4
 AREA SB_KEY, BLOCKS * 8
 AREA SB_SWAP, BLOCKS * 8
+AREA WILD_BOXES, BSTRIDE * 4
 SHARED_END 0
 SHARED 1
 AREA SB_BLOCKS, BSTRIDE * 4
@@ -271,7 +289,10 @@ AREA SB_ORIG, BLOCKS * 4 + 128
 AREA RAW_GROUPS, BSTRIDE * 4
 AREA BAND_LIST, BSTRIDE * 7
 AREA BAND_FIRST, 320
+AREA CROWD_EV, NODES * 8
 SHARED_END 1
+SWEEP_ENDS equ SCRATCH + 1024
+CROWD_TALLY equ SCRATCH + 1024
 SHARED 2
 AREA EV_T, NODES * 16
 AREA EV_NEXT, NODES * 8
@@ -293,22 +314,41 @@ SHARED 5
 AREA CH_N1, NODES * 8
 AREA CH_LO, NODES * 8
 AREA CH_HI, NODES * 8
+AREA MEET_A, NODES * 4 + 4096
+AREA MEET_B, NODES * 4 + 4096
 SHARED_END 5
+PAIR_I equ IV_A
+PAIR_J equ IW_A
+EDGE_I equ LINE_COUNT
+EDGE_J equ LINE_SOLID
+MEET_I equ LINE_SPARSE
+MEET_J equ LINE_FIRST
+LOOPS equ CH_N0
 
 SHARED 0
 AREA SRC_BLOCKS, BSTRIDE * 7
 SHARED_END 0
 SHARED 1
 AREA SRC_GROUPS, BSTRIDE * 4
-AREA CORE_GROUPS, BSTRIDE * 4
-%define NEAR_MAX 65536
-AREA NEAR_X, NEAR_MAX * 4 + 128
-AREA NEAR_Y, NEAR_MAX * 4 + 128
-AREA NEAR_FX, NEAR_MAX * 4 + 128
-AREA NEAR_FY, NEAR_MAX * 4 + 128
-AREA NEAR_FL, NEAR_MAX * 4 + 128
-AREA NEAR_ID, NEAR_MAX * 4 + 128
 SHARED_END 1
+%define NEAR_MAX 65536
+CORE_GROUPS equ RAW_GROUPS
+NEAR_X equ RAW_CN
+NEAR_Y equ A_CN
+NEAR_FX equ RAW_CS
+NEAR_FY equ SB_KEY
+NEAR_FL equ OPEN_Y
+NEAR_ID equ SO_B
+REACH_X0 equ EV_NEXT
+REACH_X1 equ EV_SIGN
+REACH_Y0 equ SEQ_EDGE
+REACH_Y1 equ CH_N0
+REACH_ID equ LINE_FIRST
+CORE_REACH_X0 equ IV_A
+CORE_REACH_X1 equ IW_A
+CORE_REACH_Y0 equ LINE_COUNT
+CORE_REACH_Y1 equ LINE_SOLID
+CORE_REACH_ID equ LINE_SPARSE
 SHARED 2
 AREA MD_X, POINTS * 4
 SHARED_END 2
@@ -360,13 +400,29 @@ SHARED_END 2
 SHARED 3
 AREA UME, POINTS * 4
 SHARED_END 3
+SHARED 5
+AREA STEP_X, POINTS * 4
+AREA STEP_Y, POINTS * 4
+SHARED_END 5
 SHARED 4
 AREA NN_X0, PATHS * 4
-AREA NN_Y0, PATHS * 4
-AREA NN_X1, PATHS * 4
-AREA NN_Y1, PATHS * 4
-AREA NN_ID, PATHS * 4
+AREA NN_TALLY, 2048
 SHARED_END 4
+
+NN_Y0 equ EV_NEXT
+NN_X1 equ EV_SIGN
+NN_Y1 equ SEQ_EDGE
+NN_ID equ CH_N0
+NN_BOX equ UX
+NN_KEY equ UY
+NN_AT equ LEN
+NS_X0 equ FX
+NS_Y0 equ FY
+NS_X1 equ FL
+NS_Y1 equ DROP_LO
+NS_ID equ DROP_HI
+NN_ORDER equ RAW_CS
+NN_SWAP equ RAW_CN
 
 SHARED 0
 AREA NEED_LIST, LINES * 4
@@ -419,6 +475,15 @@ struc TC
 .dropped resd 1
 .nblocks resd 1
 .nblocks_core resd 1
+.nloops resd 1
+.nreach resd 1
+.ncore_reach resd 1
+.reach_end resd 1
+.reach_margin resd 1
+.reach_box resd 4
+.sweep_low resd 1
+.sweep_shift resd 1
+.wild resd 1
 .nev resd 1
 .nchain resd 1
 .errors resd 1
@@ -436,6 +501,7 @@ struc TC
 .med_role resd 1
 .md_hit resd 1
 .md_dup resd 1
+.md_clear resd 1
 .grow resq 1
 .md_min resq 1
 .md_max resq 1
@@ -463,6 +529,10 @@ struc TC
 .sm_state resd 1
 .sm_steps resd 1
 .sm_try resd 1
+.sm_node resd 1
+.probing resd 1
+.probe_in resd 1
+.probe_run resd 1
 .sm_lo resq 1
 .sm_step resq 1
 .sm_span resq 1
@@ -491,6 +561,8 @@ struc TC
 .last_width resd 1
 .nn_n resd 1
 .nn_first resd 1
+.nn_blocks resd 1
+.nn_spot resd 1
 .speed_scale resq 1
 .filament resq 1
 .seconds resq 1
@@ -507,12 +579,15 @@ struc TC
 .map resq 1
 .wave_axis resd 1
 .rows resd 1
-.wave_stride resd 1
-.wave_hi resd 1
+.turned resd 1
+.waves resd 1
+.wave_first resd 1
+.wave_shift resd 2
 .wave_pitch resd 1
 .wave_s resq 1
 .wave_c resq 1
-.turned resd 1
+.wave_even resq 1
+.wave_odd resq 1
 .rib_pitch resd 1
 .rib_row resd 1
 .rib_kind resd 1
@@ -539,6 +614,35 @@ struc TC
 .solid_dir resd 1
 .parent resq 1
 .allocation resq 1
+.band resd 1
+.band_from resd 1
+.band_to resd 1
+.lead resd 1
+.live_from resd 1
+.live_to resd 1
+.zone_from resd 1
+.zone_to resd 1
+.column resd 1
+.rib_line resd 1
+.row_from resd 1
+.row_to resd 1
+.rib_flip resd 1
+.rooms resq 1
+.zone_low resq 1
+.zone_high resq 1
+.posts resq 1
+.posts_one resq 1
+.posts_two resq 1
+.beside resq 1
+.below resq 1
+.rib_room resq 1
+.rib_out resq 1
+.idle_step resd 1
+.idle_free resd 1
+.idle_all resd 1
+.idle_on resd 1
+.idle resd 1
+.strayed resd 1
 endstruc
 %if TC_size > 4096
 %error thread header too large
@@ -598,6 +702,64 @@ endstruc
 %endmacro
 %endif
 
+%assign lane_i 0
+%rep 16
+%ifdef AVX2
+%define W%[lane_i] ymm%[lane_i]
+%else
+%define W%[lane_i] zmm%[lane_i]
+%endif
+%assign lane_i lane_i + 1
+%endrep
+%ifdef AVX2
+%define WIDE 32
+%define WMOVU vmovdqu
+%define WMOVA vmovdqa
+%define WOR vpor
+%define WAND vpand
+%define WXOR vpxor
+%define WANDN vpandn
+%macro WIDEN_BITS 3
+    WMOVU W0, [%2]
+    WMOVU W1, [%2 - 8]
+    WMOVU W2, [%2 + 8]
+    WMOVA %1, W0
+%assign distance 1
+%rep %3
+    vpsllq W3, W0, distance
+    vpsrlq W4, W1, 64 - distance
+    vpor %1, %1, W3
+    vpor %1, %1, W4
+    vpsrlq W3, W0, distance
+    vpsllq W4, W2, 64 - distance
+    vpor %1, %1, W3
+    vpor %1, %1, W4
+%assign distance distance + 1
+%endrep
+%endmacro
+%else
+%define WIDE 64
+%define WMOVU vmovdqu64
+%define WMOVA vmovdqa64
+%define WOR vporq
+%define WAND vpandq
+%define WXOR vpxorq
+%define WANDN vpandnq
+%macro WIDEN_BITS 3
+    WMOVU W0, [%2]
+    WMOVU W1, [%2 - 8]
+    WMOVU W2, [%2 + 8]
+    WMOVA %1, W0
+%assign distance 1
+%rep %3
+    vpshldq W3, W0, W1, distance
+    vpshrdq W4, W0, W2, distance
+    vpternlogq %1, W3, W4, 0xFE
+%assign distance distance + 1
+%endrep
+%endmacro
+%endif
+
 %macro SPLATD 2
     vmovd x%1, %2
     vpbroadcastd y%1, x%1
@@ -606,15 +768,15 @@ endstruc
 %ifdef AVX2
 %define GROUP_LANES 8
 %define GROUP_SHIFT 3
-%macro GROUP_BOX 2
-    vmovdqu ymm0, [%1 + %2 * 4 + B_X0]
-    vmovdqu ymm1, [%1 + %2 * 4 + B_Y0]
+%macro BOX_LANES 4
+    vmovdqu ymm0, [%1]
+    vmovdqu ymm1, [%3]
     vmovdqa ymm2, [T + SCRATCH]
     vmovdqa ymm3, [T + SCRATCH + 32]
     vpcmpgtd ymm0, ymm0, [T + SCRATCH + 64]
     vpcmpgtd ymm1, ymm1, [T + SCRATCH + 96]
-    vpcmpgtd ymm2, ymm2, [%1 + %2 * 4 + B_X1]
-    vpcmpgtd ymm3, ymm3, [%1 + %2 * 4 + B_Y1]
+    vpcmpgtd ymm2, ymm2, [%2]
+    vpcmpgtd ymm3, ymm3, [%4]
     vpor ymm0, ymm0, ymm1
     vpor ymm2, ymm2, ymm3
     vpor ymm0, ymm0, ymm2
@@ -624,11 +786,11 @@ endstruc
 %else
 %define GROUP_LANES 16
 %define GROUP_SHIFT 4
-%macro GROUP_BOX 2
-    vmovdqu32 zmm0, [%1 + %2 * 4 + B_X0]
-    vmovdqu32 zmm1, [%1 + %2 * 4 + B_X1]
-    vmovdqu32 zmm2, [%1 + %2 * 4 + B_Y0]
-    vmovdqu32 zmm3, [%1 + %2 * 4 + B_Y1]
+%macro BOX_LANES 4
+    vmovdqu32 zmm0, [%1]
+    vmovdqu32 zmm1, [%2]
+    vmovdqu32 zmm2, [%3]
+    vmovdqu32 zmm3, [%4]
     vpcmpd k1, zmm0, [T + SCRATCH + 164]{1to16}, LE
     vpcmpd k1{k1}, zmm1, [T + SCRATCH + 160]{1to16}, GE
     vpcmpd k1{k1}, zmm2, [T + SCRATCH + 172]{1to16}, LE
@@ -638,43 +800,104 @@ endstruc
 %endmacro
 %endif
 
-%macro WALK_GROUPS 3
-    push rbp
+%macro GROUP_BOX 2
+    BOX_LANES %1 + %2 * 4 + B_X0, %1 + %2 * 4 + B_X1, %1 + %2 * 4 + B_Y0, %1 + %2 * 4 + B_Y1
+%endmacro
+
+%macro PAD_POINTS 0
+    mov eax, [T + TC.npoint]
+    vpbroadcastd W0, [T + PV_X + rax * 4 - 4]
+    vpbroadcastd W1, [T + PV_Y + rax * 4 - 4]
+    WMOVU [T + PV_X + rax * 4], W0
+    WMOVU [T + PV_Y + rax * 4], W1
+%endmacro
+%macro STRAYS 2
+    vpbroadcastd W2, [stray_w]
+    vpbroadcastd W3, [stray_h]
+%ifdef AVX2
+    vpmaxud ymm%1, ymm%1, ymm2
+    vpmaxud ymm%2, ymm%2, ymm3
+    vpcmpeqd ymm%1, ymm%1, ymm2
+    vpcmpeqd ymm%2, ymm%2, ymm3
+    vpand ymm%1, ymm%1, ymm%2
+    vpmovmskb eax, ymm%1
+    inc eax
+%else
+    vpcmpud k1, zmm%1, zmm2, GT
+    vpcmpud k2, zmm%2, zmm3, GT
+    kortestw k1, k2
+%endif
+%endmacro
+
+%define REACH_EDGES 16
+
+%macro GATHER_REACH 4
     xor edx, edx
+    xor edi, edi
 %%groups:
     GROUP_BOX T + %1, rdx
     jz %%next
-    shl rdx, 32
-    lea rbp, [rdx + rax]
+    mov ecx, eax
 %%group:
-    tzcnt ecx, ebp
-    blsr rbp, rbp
-    mov rax, rbp
-    shr rax, 32
-    add ecx, eax
-    shl ecx, GROUP_SHIFT
-    GROUP_BOX rbx, rcx
-    jz %%group_next
-    shl rcx, 32
-    or rcx, rax
-%%block:
-    tzcnt edx, ecx
-    blsr rcx, rcx
-    mov rax, rcx
-    shr rax, 32
-    add edx, eax
-    %3
+    tzcnt esi, ecx
+    blsr ecx, ecx
+    add esi, edx
+    shl esi, GROUP_SHIFT
+    GROUP_BOX rbx, rsi
+%ifdef AVX2
+    vpmovzxbd ymm4, [r8 + rax * 8]
+    SPLATD mm5, esi
+    vpaddd ymm5, ymm5, ymm4
+    vpermd ymm0, ymm4, [rbx + rsi * 4 + B_X0]
+    vpermd ymm1, ymm4, [rbx + rsi * 4 + B_X1]
+    vpermd ymm2, ymm4, [rbx + rsi * 4 + B_Y0]
+    vpermd ymm3, ymm4, [rbx + rsi * 4 + B_Y1]
+%else
+    vpbroadcastd zmm5, esi
+    vpaddd zmm5, zmm5, zmm31
+    vpcompressd zmm0{k1}{z}, zmm0
+    vpcompressd zmm1{k1}{z}, zmm1
+    vpcompressd zmm2{k1}{z}, zmm2
+    vpcompressd zmm3{k1}{z}, zmm3
+    vpcompressd zmm5{k1}{z}, zmm5
+%endif
+    WMOVU [T + %3_X0 + rdi * 4], W0
+    WMOVU [T + %3_X1 + rdi * 4], W1
+    WMOVU [T + %3_Y0 + rdi * 4], W2
+    WMOVU [T + %3_Y1 + rdi * 4], W3
+    WMOVU [T + %3_ID + rdi * 4], W5
+    popcnt eax, eax
+    add edi, eax
     test ecx, ecx
-    jnz %%block
-%%group_next:
-    test ebp, ebp
     jnz %%group
-    mov rdx, rbp
-    shr rdx, 32
 %%next:
     add edx, GROUP_LANES
     cmp edx, [T + TC.%2]
     jb %%groups
+    mov [T + TC.%4], edi
+    vpbroadcastd W0, [int_max]
+    WMOVU [T + %3_X0 + rdi * 4], W0
+%endmacro
+
+%macro WALK_REACH 3
+    push rbp
+    xor ebp, ebp
+%%blocks:
+    BOX_LANES T + %1_X0 + rbp * 4, T + %1_X1 + rbp * 4, T + %1_Y0 + rbp * 4, T + %1_Y1 + rbp * 4
+    jz %%next
+    mov ecx, eax
+%%block:
+    tzcnt edx, ecx
+    blsr ecx, ecx
+    add edx, ebp
+    mov edx, [T + %1_ID + rdx * 4]
+    %3
+    test ecx, ecx
+    jnz %%block
+%%next:
+    add ebp, GROUP_LANES
+    cmp ebp, [T + TC.%2]
+    jb %%blocks
     pop rbp
 %endmacro
 

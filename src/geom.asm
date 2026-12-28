@@ -1,215 +1,185 @@
+%ifdef AVX2
+%include "src-avx2/simplify.inc"
+%else
+%macro WEDGE_POINT 1
+    vcvtdq2pd zmm18, [r8 + rcx * 4 + %1 * 4]
+    vcvtdq2pd zmm19, [r9 + rcx * 4 + %1 * 4]
+    vsubpd zmm18, zmm18, zmm16
+    vsubpd zmm19, zmm19, zmm17
+    vmulpd zmm20, zmm18, zmm18
+    vfmadd231pd zmm20, zmm19, zmm19
+%endmacro
+
+%macro WEDGE_SIDES 4
+    vrsqrt14pd zmm21, zmm20
+    vmulpd zmm21, zmm21, zmm29
+    vmulpd zmm22, zmm19, zmm21
+    vmulpd zmm21, zmm18, zmm21
+    vaddpd zmm%1, zmm18, zmm22
+    vsubpd zmm%2, zmm19, zmm21
+    vsubpd zmm%3, zmm18, zmm22
+    vaddpd zmm%4, zmm19, zmm21
+%endmacro
+
+%macro WEDGE_LEFT 1
+    vmulpd zmm21, zmm23, zmm19
+    vmulpd zmm22, zmm24, zmm18
+    vcmppd k2{k1}, zmm21, zmm22, 1
+    vmulpd zmm21, zmm25, zmm19
+    vmulpd zmm22, zmm26, zmm18
+    vcmppd k3{k1}, zmm21, zmm22, 14
+    vcmppd k4{k1}, zmm20, zmm27, 1
+    korb k2, k2, k3
+    korb k2, k2, k4
+    kmovb %1, k2
+%endmacro
+
+%macro WEDGE_NARROW 0
+    vcmppd k5, zmm20, zmm30, 14
+    WEDGE_SIDES 0, 1, 2, 3
+    kandnb k6, k1, k5
+    vmulpd zmm21, zmm1, zmm23
+    vmulpd zmm22, zmm0, zmm24
+    vcmppd k3{k5}, zmm21, zmm22, 14
+    vmulpd zmm21, zmm26, zmm2
+    vmulpd zmm22, zmm25, zmm3
+    vcmppd k4{k5}, zmm21, zmm22, 14
+    korb k3, k3, k6
+    korb k4, k4, k6
+    korb k1, k1, k5
+    vmovapd zmm23{k3}, zmm0
+    vmovapd zmm24{k3}, zmm1
+    vmovapd zmm25{k4}, zmm2
+    vmovapd zmm26{k4}, zmm3
+    vmovapd zmm27{k5}, zmm20
+%endmacro
+
+%macro KEEP_LANES 0
+    kmovb k2, eax
+    vmovdqu32 ymm18, [r8 + rcx * 4]
+    vmovdqu32 ymm19, [r9 + rcx * 4]
+    popcnt eax, eax
+    vpcompressd ymm18{k2}{z}, ymm18
+    vpcompressd ymm19{k2}{z}, ymm19
+    vmovdqu32 [T + KEPT_X + r14 * 4], ymm18
+    vmovdqu32 [T + KEPT_Y + r14 * 4], ymm19
+    add r14d, eax
+%endmacro
+
 simplify:
     mov r8, [rsi + SET.x]
     mov r9, [rsi + SET.y]
     mov r10, [rsi + SET.cs]
     mov r11, [rsi + SET.cn]
-    mov r12d, [rsi + SET.nc]
+    mov [T + SCRATCH], r10
+    mov [T + SCRATCH + 8], r11
+    mov eax, [rsi + SET.nc]
+    mov [T + SCRATCH + 16], eax
     vmovsd xmm13, [T + TC.eps2]
     vxorpd xmm12, xmm12, xmm12
-%ifdef AVX2
-    vmulsd xmm14, xmm13, [sweep_grow]
-    vmovsd [T + SCRATCH], xmm14
-%else
+    vbroadcastsd zmm29, [T + TC.eps]
     vbroadcastsd zmm30, xmm13
     vmulsd xmm14, xmm13, [sweep_grow]
     vbroadcastsd zmm31, xmm14
-%endif
+    lea r12, [hops]
     mov edi, 16
     xor ebx, ebx
     xor r13d, r13d
+    mov dword [T + TC.streak], 0
 .contour:
-    cmp ebx, r12d
+    cmp ebx, [T + SCRATCH + 16]
     jae .done
+    mov r10, [T + SCRATCH]
+    mov r11, [T + SCRATCH + 8]
     mov ecx, [r10 + rbx * 4]
     mov ebp, [r11 + rbx * 4]
     inc ebx
     cmp ebp, 3
     jb .contour
     add ebp, ecx
-    mov eax, [r8 + rcx * 4]
-    mov [r8 + rdi * 4], eax
-    vcvtsi2sd xmm0, xmm12, eax
-    mov eax, [r9 + rcx * 4]
-    mov [r9 + rdi * 4], eax
-    vcvtsi2sd xmm1, xmm12, eax
-    lea r14d, [rdi + 1]
+    xor r14d, r14d
     xor edx, edx
-    mov [T + TC.streak], edx
-.next:
-    inc ecx
-    vcvtsi2sd xmm2, xmm12, dword [r8 + rcx * 4]
-    vcvtsi2sd xmm3, xmm12, dword [r9 + rcx * 4]
-.again:
-    vsubsd xmm14, xmm2, xmm0
-    vsubsd xmm15, xmm3, xmm1
-    vmulsd xmm4, xmm14, xmm14
-    vfmadd231sd xmm4, xmm15, xmm15
-    test edx, edx
-    jz .open
-    vmulsd xmm7, xmm5, xmm15
-    vmulsd xmm10, xmm6, xmm14
-    vucomisd xmm7, xmm10
-    jb .corner
-    vmulsd xmm7, xmm8, xmm15
-    vmulsd xmm10, xmm9, xmm14
-    vucomisd xmm7, xmm10
-    ja .corner
-    vucomisd xmm4, xmm11
-    jb .corner
-.open:
-    cmp ecx, ebp
-    je .end
-    mov eax, ecx
-    vucomisd xmm4, xmm13
-    jbe .next
-    vmovapd xmm11, xmm4
-%ifdef AVX2
-%include "src-avx2/invlen.inc"
-%else
-    vrsqrt14sd xmm7, xmm7, xmm4
-%endif
-    vmulsd xmm7, xmm7, [T + TC.eps]
-    vmulsd xmm10, xmm15, xmm7
-    vmulsd xmm7, xmm14, xmm7
-    test edx, edx
-    jnz .narrow
-    vaddsd xmm5, xmm14, xmm10
-    vsubsd xmm6, xmm15, xmm7
-    vsubsd xmm8, xmm14, xmm10
-    vaddsd xmm9, xmm15, xmm7
-    mov edx, 1
-    jmp .next
-.narrow:
-    vaddsd xmm2, xmm14, xmm10
-    vsubsd xmm3, xmm15, xmm7
-    vsubsd xmm14, xmm14, xmm10
-    vaddsd xmm15, xmm15, xmm7
-    vmulsd xmm7, xmm3, xmm5
-    vmulsd xmm10, xmm2, xmm6
-%ifdef AVX2
-    vcmpsd xmm7, xmm10, xmm7, 1
-    vblendvpd xmm5, xmm5, xmm2, xmm7
-    vblendvpd xmm6, xmm6, xmm3, xmm7
-    vmulsd xmm7, xmm9, xmm14
-    vmulsd xmm10, xmm8, xmm15
-    vcmpsd xmm7, xmm10, xmm7, 1
-    vblendvpd xmm8, xmm8, xmm14, xmm7
-    vblendvpd xmm9, xmm9, xmm15, xmm7
-%else
-    vcmpsd k1, xmm7, xmm10, 14
-    vmovsd xmm5{k1}, xmm5, xmm2
-    vmovsd xmm6{k1}, xmm6, xmm3
-    vmulsd xmm7, xmm9, xmm14
-    vmulsd xmm10, xmm8, xmm15
-    vcmpsd k1, xmm7, xmm10, 14
-    vmovsd xmm8{k1}, xmm8, xmm14
-    vmovsd xmm9{k1}, xmm9, xmm15
-%endif
-    jmp .next
-.corner:
-    mov esi, [r8 + rax * 4]
-    mov [r8 + r14 * 4], esi
-    vcvtsi2sd xmm0, xmm12, esi
-    mov esi, [r9 + rax * 4]
-    mov [r9 + r14 * 4], esi
-    vcvtsi2sd xmm1, xmm12, esi
-    inc r14d
-    xor edx, edx
-    mov esi, [T + TC.streak]
-    lea eax, [rax + 1]
-    mov [T + TC.streak], eax
-    inc esi
-    cmp esi, eax
-    jne .again
-    cmp eax, ecx
-    je .run
-    jmp .again
+    cmp dword [T + TC.streak], 0
+    je .window
+    mov eax, 1
+    KEEP_LANES
+    jmp .arc
+
+.window:
+    mov r10d, ebp
+    sub r10d, ecx
+    mov eax, 16
+    cmp r10d, eax
+    cmova r10d, eax
+    mov eax, -1
+    bzhi r10d, eax, r10d
+    vcvtdq2pd zmm16, [r8 + rcx * 4]
+    vcvtdq2pd zmm17, [r9 + rcx * 4]
+    WEDGE_POINT 1
+    vcmppd k1, zmm20, zmm30, 14
+    WEDGE_SIDES 23, 24, 25, 26
+    vmovapd zmm27, zmm20
+    WEDGE_POINT 2
+    WEDGE_LEFT eax
+    WEDGE_NARROW
+    WEDGE_POINT 3
+    WEDGE_LEFT esi
+    WEDGE_NARROW
+    WEDGE_POINT 4
+    WEDGE_LEFT r11d
+    shr r10d, 1
+    and eax, r10d
+    shr r10d, 1
+    and esi, r10d
+    shr r10d, 1
+    and r11d, r10d
+    mov r10d, esi
+    or r10d, r11d
+    andn r10d, eax, r10d
+    andn r11d, esi, r11d
+    or eax, r11d
+    pdep eax, eax, [hop_low]
+    pdep r10d, r10d, [hop_high]
+    or eax, r10d
+    movzx esi, al
+    shr eax, 8
+    lea esi, [rdx + rsi * 4]
+    movzx esi, byte [r12 + rsi]
+    mov r10d, esi
+    shr r10d, 4
+    and r10d, 3
+    lea r10d, [r10 + rax * 4]
+    movzx r10d, byte [r12 + r10]
+    mov r11d, esi
+    or r11d, r10d
+    test r11b, 0x80
+    jnz .stuck
+    mov edx, r10d
+    shr edx, 4
+    shl r10d, 4
+    and esi, 15
+    movzx eax, r10b
+    or eax, esi
+    KEEP_LANES
+    add ecx, 8
+    xor eax, 8
+    or eax, edx
+    jnz .window
+
 .run:
     mov eax, ebp
     sub eax, ecx
-    jle .run_none
-%ifdef AVX2
-    mov esi, 4
-    cmp eax, esi
-    cmova eax, esi
-    vmovdqu xmm0, [r8 + rcx * 4 - 4]
-    vmovdqu xmm1, [r9 + rcx * 4 - 4]
-    vmovdqu xmm2, [r8 + rcx * 4]
-    vmovdqu xmm3, [r9 + rcx * 4]
-    vmovdqu xmm4, [r8 + rcx * 4 + 4]
-    vmovdqu xmm5, [r9 + rcx * 4 + 4]
-    vpsubd xmm2, xmm2, xmm0
-    vpsubd xmm3, xmm3, xmm1
-    vpsubd xmm4, xmm4, xmm0
-    vpsubd xmm5, xmm5, xmm1
-    vcvtdq2pd ymm2, xmm2
-    vcvtdq2pd ymm3, xmm3
-    vcvtdq2pd ymm4, xmm4
-    vcvtdq2pd ymm5, xmm5
-    vmulpd ymm6, ymm2, ymm2
-    vfmadd231pd ymm6, ymm3, ymm3
-    vmulpd ymm7, ymm4, ymm4
-    vfmadd231pd ymm7, ymm5, ymm5
-    vmulpd ymm8, ymm2, ymm4
-    vfmadd231pd ymm8, ymm3, ymm5
-    vmulpd ymm9, ymm2, ymm5
-    vfnmadd231pd ymm9, ymm3, ymm4
-    vmulpd ymm9, ymm9, ymm9
-    vmulpd ymm9, ymm9, ymm6
-    vmulpd ymm10, ymm8, ymm8
-    vbroadcastsd ymm11, [T + SCRATCH]
-    vmulpd ymm10, ymm10, ymm11
-    vcmppd ymm9, ymm9, ymm10, 14
-    vcmppd ymm10, ymm7, ymm6, 1
-    vorpd ymm9, ymm9, ymm10
-    vcmppd ymm10, ymm8, ymm12, 1
-    vorpd ymm9, ymm9, ymm10
-    vbroadcastsd ymm11, xmm13
-    vcmppd ymm10, ymm6, ymm11, 14
-    vandpd ymm9, ymm9, ymm10
-    vmovmskpd esi, ymm9
-    not esi
-    bts esi, eax
-    tzcnt esi, esi
-    jz .run_none
-    cmp esi, 4
-    je .run_copy4
-    mov edx, esi
-.run_copy1:
-    mov eax, [r8 + rcx * 4]
-    mov [r8 + r14 * 4], eax
-    mov eax, [r9 + rcx * 4]
-    mov [r9 + r14 * 4], eax
-    inc ecx
-    inc r14d
-    dec edx
-    jnz .run_copy1
-    mov [T + TC.streak], ecx
-    jmp .run_none
-.run_copy4:
-    vmovdqu xmm0, [r8 + rcx * 4]
-    vmovdqu xmm1, [r9 + rcx * 4]
-    vmovdqu [r8 + r14 * 4], xmm0
-    vmovdqu [r9 + r14 * 4], xmm1
-    add ecx, 4
-    add r14d, 4
-    mov [T + TC.streak], ecx
-    jmp .run
-.run_none:
-    vcvtsi2sd xmm0, xmm12, dword [r8 + r14 * 4 - 4]
-    vcvtsi2sd xmm1, xmm12, dword [r9 + r14 * 4 - 4]
-    dec ecx
-    jmp .next
-%else
+    dec eax
+    jle .window
     mov esi, 8
     cmp eax, esi
     cmova eax, esi
-    vmovdqu32 ymm16, [r8 + rcx * 4 - 4]
-    vmovdqu32 ymm17, [r9 + rcx * 4 - 4]
-    vmovdqu32 ymm22, [r8 + rcx * 4]
-    vmovdqu32 ymm23, [r9 + rcx * 4]
-    vmovdqu32 ymm20, [r8 + rcx * 4 + 4]
-    vmovdqu32 ymm21, [r9 + rcx * 4 + 4]
+    vmovdqu32 ymm16, [r8 + rcx * 4]
+    vmovdqu32 ymm17, [r9 + rcx * 4]
+    vmovdqu32 ymm22, [r8 + rcx * 4 + 4]
+    vmovdqu32 ymm23, [r9 + rcx * 4 + 4]
+    vmovdqu32 ymm20, [r8 + rcx * 4 + 8]
+    vmovdqu32 ymm21, [r9 + rcx * 4 + 8]
     vpsubd ymm22, ymm22, ymm16
     vpsubd ymm23, ymm23, ymm17
     vpsubd ymm20, ymm20, ymm16
@@ -240,56 +210,228 @@ simplify:
     not esi
     bts esi, eax
     tzcnt esi, esi
-    jz .run_none
-    mov eax, 0xFF
-    bzhi eax, eax, esi
-    kmovb k1, eax
-    vmovdqu32 ymm16, [r8 + rcx * 4]
-    vmovdqu32 ymm17, [r9 + rcx * 4]
-    vmovdqu32 [r8 + r14 * 4]{k1}, ymm16
-    vmovdqu32 [r9 + r14 * 4]{k1}, ymm17
+    vmovdqu32 [T + KEPT_X + r14 * 4], ymm16
+    vmovdqu32 [T + KEPT_Y + r14 * 4], ymm17
     add ecx, esi
     add r14d, esi
-    mov [T + TC.streak], ecx
-    vcvtsi2sd xmm0, xmm12, dword [r8 + r14 * 4 - 4]
-    vcvtsi2sd xmm1, xmm12, dword [r9 + r14 * 4 - 4]
     cmp esi, 8
     je .run
-.run_none:
-    dec ecx
+    jmp .window
+
+.stuck:
+    mov eax, esi
+    and eax, 15
+    test sil, 0x80
+    jnz .halfway
+    shl r10d, 4
+    movzx r10d, r10b
+    or eax, r10d
+.halfway:
+    bsr esi, eax
+    KEEP_LANES
+    add ecx, esi
+.arc:
+    mov esi, ecx
+    vpbroadcastd ymm16, [r8 + rcx * 4]
+    vpbroadcastd ymm17, [r9 + rcx * 4]
+    inc ecx
+    vcvtdq2pd zmm16, ymm16
+    vcvtdq2pd zmm17, ymm17
+    vcvtdq2pd zmm18, [r8 + rcx * 4]
+    vcvtdq2pd zmm19, [r9 + rcx * 4]
+    vsubpd zmm18, zmm18, zmm16
+    vsubpd zmm19, zmm19, zmm17
+    vbroadcastsd zmm0, xmm18
+    vbroadcastsd zmm1, xmm19
+    vbroadcastsd zmm23, [minus_inf_d]
+    vbroadcastsd zmm24, [plus_inf_d]
+    vpxord zmm27, zmm27, zmm27
+    mov r11d, 0xFE
+    jmp .arc_points
+.arc_next:
+    add ecx, 8
+    mov r11d, 0xFF
+    vcvtdq2pd zmm18, [r8 + rcx * 4]
+    vcvtdq2pd zmm19, [r9 + rcx * 4]
+    vsubpd zmm18, zmm18, zmm16
+    vsubpd zmm19, zmm19, zmm17
+.arc_points:
+    vmulpd zmm20, zmm18, zmm18
+    vfmadd231pd zmm20, zmm19, zmm19
+    vrsqrt14pd zmm21, zmm20
+    vmulpd zmm21, zmm21, zmm29
+    vmulpd zmm22, zmm0, zmm19
+    vfnmadd231pd zmm22, zmm1, zmm18
+    vmulpd zmm25, zmm0, zmm18
+    vfmadd231pd zmm25, zmm1, zmm19
+    vdivpd zmm22, zmm22, zmm25
+    vbroadcastsd zmm28, [one]
+    vmovapd zmm26, zmm28
+    vfmadd231pd zmm26, zmm21, zmm22
+    vfnmadd231pd zmm28, zmm21, zmm22
+    vsubpd zmm2, zmm22, zmm21
+    vaddpd zmm3, zmm22, zmm21
+    vdivpd zmm2, zmm2, zmm26
+    vdivpd zmm3, zmm3, zmm28
+    valignq zmm18, zmm2, zmm23, 7
+    valignq zmm19, zmm3, zmm24, 7
+    vbroadcastsd zmm26, [minus_inf_d]
+    vbroadcastsd zmm28, [plus_inf_d]
+    valignq zmm23, zmm18, zmm26, 7
+    valignq zmm24, zmm19, zmm28, 7
+    vmaxpd zmm18, zmm18, zmm23
+    vminpd zmm19, zmm19, zmm24
+    valignq zmm23, zmm18, zmm26, 6
+    valignq zmm24, zmm19, zmm28, 6
+    vmaxpd zmm18, zmm18, zmm23
+    vminpd zmm19, zmm19, zmm24
+    valignq zmm23, zmm18, zmm26, 4
+    valignq zmm24, zmm19, zmm28, 4
+    vmaxpd zmm18, zmm18, zmm23
+    vminpd zmm19, zmm19, zmm24
+    vmaxpd zmm23, zmm18, zmm2
+    vminpd zmm24, zmm19, zmm3
+    valignq zmm27, zmm20, zmm27, 7
+    vsubpd zmm18, zmm22, zmm18
+    vsubpd zmm19, zmm19, zmm22
+    vpandq zmm22, zmm22, [abs_mask]{1to8}
+    vcmppd k1, zmm20, zmm27, 13
+    vcmppd k1{k1}, zmm22, [one]{1to8}, 2
+    vcmppd k1{k1}, zmm25, zmm12, 14
+    vcmppd k2{k1}, zmm18, [arc_slack]{1to8}, 14
+    vcmppd k2{k2}, zmm19, [arc_slack]{1to8}, 14
+    vcmppd k2{k2}, zmm21, [arc_reach]{1to8}, 2
+    vcmppd k3{k1}, zmm18, [arc_slack + 8]{1to8}, 1
+    vcmppd k4{k1}, zmm19, [arc_slack + 8]{1to8}, 1
+    knotb k1, k1
+    korb k3, k3, k4
+    korb k3, k3, k1
+    vmovapd zmm27, zmm20
+    kmovb eax, k2
+    kmovb edx, k3
+    not eax
+    tzcnt eax, eax
+    mov r10d, ebp
+    sub r10d, ecx
+    cmp eax, r10d
+    ja .arc_end
+    cmp eax, 8
+    je .arc_next
+    and edx, r11d
+    bt edx, eax
+    jnc .unsure
+    lea ecx, [rcx + rax - 1]
+    mov r10d, ecx
+    sub r10d, esi
+    xor edx, edx
+    cmp r10d, 3
+    jbe .short
+.long:
+    mov dword [T + TC.streak], 1
+    mov eax, [r8 + rcx * 4]
+    mov edx, [r9 + rcx * 4]
+    mov [T + KEPT_X + r14 * 4], eax
+    mov [T + KEPT_Y + r14 * 4], edx
+    inc r14d
+    jmp .arc
+.arc_end:
+    vcvtsi2sd xmm2, xmm12, dword [r8 + rbp * 4]
+    vcvtsi2sd xmm3, xmm12, dword [r9 + rbp * 4]
+    vsubsd xmm2, xmm2, xmm16
+    vsubsd xmm3, xmm3, xmm17
+    vmulsd xmm4, xmm2, xmm2
+    vfmadd231sd xmm4, xmm3, xmm3
+    jmp .end
+.unsure:
+    mov ecx, esi
+    mov esi, ecx
+    vcvtsi2sd xmm0, xmm12, dword [r8 + rcx * 4]
+    vcvtsi2sd xmm1, xmm12, dword [r9 + rcx * 4]
+    xor edx, edx
+.next:
+    inc ecx
+    vcvtsi2sd xmm2, xmm12, dword [r8 + rcx * 4]
+    vcvtsi2sd xmm3, xmm12, dword [r9 + rcx * 4]
+.again:
+    vsubsd xmm14, xmm2, xmm0
+    vsubsd xmm15, xmm3, xmm1
+    vmulsd xmm4, xmm14, xmm14
+    vfmadd231sd xmm4, xmm15, xmm15
+    test edx, edx
+    jz .open
+    vmulsd xmm7, xmm5, xmm15
+    vmulsd xmm10, xmm6, xmm14
+    vucomisd xmm7, xmm10
+    jb .corner
+    vmulsd xmm7, xmm8, xmm15
+    vmulsd xmm10, xmm9, xmm14
+    vucomisd xmm7, xmm10
+    ja .corner
+    vucomisd xmm4, xmm11
+    jb .corner
+.open:
+    cmp ecx, ebp
+    je .end
+    mov eax, ecx
+    vucomisd xmm4, xmm13
+    jbe .next
+    vmovapd xmm11, xmm4
+    vrsqrt14sd xmm7, xmm7, xmm4
+    vmulsd xmm7, xmm7, [T + TC.eps]
+    vmulsd xmm10, xmm15, xmm7
+    vmulsd xmm7, xmm14, xmm7
+    test edx, edx
+    jnz .narrow
+    vaddsd xmm5, xmm14, xmm10
+    vsubsd xmm6, xmm15, xmm7
+    vsubsd xmm8, xmm14, xmm10
+    vaddsd xmm9, xmm15, xmm7
+    mov edx, 1
     jmp .next
-%endif
+.narrow:
+    vaddsd xmm2, xmm14, xmm10
+    vsubsd xmm3, xmm15, xmm7
+    vsubsd xmm14, xmm14, xmm10
+    vaddsd xmm15, xmm15, xmm7
+    vmulsd xmm7, xmm3, xmm5
+    vmulsd xmm10, xmm2, xmm6
+    vcmpsd k1, xmm7, xmm10, 14
+    vmovsd xmm5{k1}, xmm5, xmm2
+    vmovsd xmm6{k1}, xmm6, xmm3
+    vmulsd xmm7, xmm9, xmm14
+    vmulsd xmm10, xmm8, xmm15
+    vcmpsd k1, xmm7, xmm10, 14
+    vmovsd xmm8{k1}, xmm8, xmm14
+    vmovsd xmm9{k1}, xmm9, xmm15
+    jmp .next
+.corner:
+    mov ecx, eax
+    xor edx, edx
+    sub eax, esi
+    cmp eax, 3
+    ja .long
+.short:
+    mov [T + TC.streak], edx
+    jmp .window
+
 .end:
     mov ecx, r14d
-    sub ecx, edi
     vucomisd xmm4, xmm13
     ja .count
     dec ecx
 .count:
     cmp ecx, 3
     jb .contour
-    lea edx, [rdi + rcx]
-    mov esi, [r8 + rdi * 4]
-    mov [r8 + rdx * 4], esi
-%ifndef AVX2
+    mov esi, [T + KEPT_X]
+    mov eax, [T + KEPT_Y]
+    mov [T + KEPT_X + rcx * 4], esi
+    mov [T + KEPT_Y + rcx * 4], eax
     vpbroadcastd zmm20, esi
-%endif
-    mov esi, [r8 + rdx * 4 - 4]
-    mov [r8 + rdi * 4 - 4], esi
-    mov esi, [r9 + rdi * 4]
-    mov [r9 + rdx * 4], esi
-%ifndef AVX2
-    vpbroadcastd zmm21, esi
-%endif
-    mov esi, [r9 + rdx * 4 - 4]
-    mov [r9 + rdi * 4 - 4], esi
-%ifdef AVX2
-%include "src-avx2/area.inc"
-%else
+    vpbroadcastd zmm21, eax
     vpxord zmm22, zmm22, zmm22
-    mov esi, edi
+    xor esi, esi
 .area:
-    mov eax, edx
+    mov eax, ecx
     sub eax, esi
     mov r14d, 8
     cmp eax, r14d
@@ -297,10 +439,10 @@ simplify:
     mov r14d, 0xFF
     bzhi r14d, r14d, eax
     kmovb k1, r14d
-    vmovdqu32 ymm16, [r8 + rsi * 4]
-    vmovdqu32 ymm17, [r9 + rsi * 4]
-    vmovdqu32 ymm18, [r8 + rsi * 4 + 4]
-    vmovdqu32 ymm19, [r9 + rsi * 4 + 4]
+    vmovdqu32 ymm16, [T + KEPT_X + rsi * 4]
+    vmovdqu32 ymm17, [T + KEPT_Y + rsi * 4]
+    vmovdqu32 ymm18, [T + KEPT_X + rsi * 4 + 4]
+    vmovdqu32 ymm19, [T + KEPT_Y + rsi * 4 + 4]
     vpsubd ymm16, ymm16, ymm20
     vpsubd ymm17, ymm17, ymm21
     vpsubd ymm18, ymm18, ymm20
@@ -313,7 +455,7 @@ simplify:
     vfnmadd231pd zmm16, zmm17, zmm18
     vaddpd zmm22{k1}, zmm22, zmm16
     add esi, 8
-    cmp esi, edx
+    cmp esi, ecx
     jb .area
     vextractf64x4 ymm16, zmm22, 1
     vaddpd ymm16, ymm16, ymm22
@@ -323,8 +465,24 @@ simplify:
     vaddsd xmm16, xmm16, xmm17
     vandpd xmm16, xmm16, [abs_mask]
     vucomisd xmm16, [T + TC.min_area]
-%endif
     jb .contour
+    lea edx, [rdi + rcx]
+    xor esi, esi
+.place:
+    lea eax, [rdi + rsi]
+    vmovdqu32 zmm16, [T + KEPT_X + rsi * 4]
+    vmovdqu32 zmm17, [T + KEPT_Y + rsi * 4]
+    vmovdqu32 [r8 + rax * 4], zmm16
+    vmovdqu32 [r9 + rax * 4], zmm17
+    add esi, 16
+    cmp esi, ecx
+    jbe .place
+    mov esi, [T + KEPT_X + rcx * 4 - 4]
+    mov [r8 + rdi * 4 - 4], esi
+    mov esi, [T + KEPT_Y + rcx * 4 - 4]
+    mov [r9 + rdi * 4 - 4], esi
+    mov r10, [T + SCRATCH]
+    mov r11, [T + SCRATCH + 8]
     mov [r10 + r13 * 4], edi
     mov [r11 + r13 * 4], ecx
     inc r13d
@@ -332,10 +490,11 @@ simplify:
     and edi, -16
     jmp .contour
 .done:
-    mov rsi, r10
+    mov rsi, [T + SCRATCH]
     mov eax, r13d
     mov ecx, edi
     ret
+%endif
 
 %macro SIMPLIFY 1
     lea rsi, [T + TC.%1]
@@ -344,7 +503,10 @@ simplify:
     mov [T + TC.%1 + SET.ns], ecx
 %endmacro
 
-make_blocks:
+%ifdef AVX2
+%include "src-avx2/blocks.inc"
+%else
+%macro MAKE_BLOCKS 1
     mov r8, [rsi + SET.x]
     mov r9, [rsi + SET.y]
     mov r10, [rsi + SET.cs]
@@ -353,31 +515,34 @@ make_blocks:
     mov ecx, [rsi + SET.ns]
     shr ecx, 4
     mov [T + TC.nblocks], ecx
-%ifdef AVX2
-%include "src-avx2/blocks.inc"
-%else
     vpbroadcastd zmm30, [int_max]
     vpbroadcastd zmm31, [int_min]
     vpxord zmm29, zmm29, zmm29
-    lea rdi, [rbx]
-    add ecx, 15
+    vmovdqa32 xmm28, [odd_lanes]
+    mov rdi, rbx
+    add ecx, 31
     shr ecx, 4
-.fill:
+%%fill:
     vmovdqa64 [rdi + B_X0], zmm30
+    vmovdqa64 [rdi + B_Y0], zmm30
+    vmovdqa64 [rdi + B_X1], zmm31
     vmovdqa64 [rdi + B_Y1], zmm31
     vmovdqa64 [rdi + B_MASK], zmm29
     add rdi, 64
     dec ecx
-    jnz .fill
+    jnz %%fill
     xor ebp, ebp
-.contour:
+%if %1
+    xor esi, esi
+%endif
+%%contour:
     cmp ebp, r12d
-    jae .done
+    jae %%done
     mov edx, [r10 + rbp * 4]
     mov r13d, [r11 + rbp * 4]
     add r13d, edx
     inc ebp
-.block:
+%%block:
     mov ecx, r13d
     sub ecx, edx
     mov eax, 16
@@ -396,31 +561,70 @@ make_blocks:
     mov [rbx + rdi * 4 + B_YE], eax
     vmovdqu32 zmm0, [r8 + rdx * 4]
     vmovdqu32 zmm1, [r8 + rdx * 4 + 4]
-    vmovdqa32 zmm2, zmm30
-    vmovdqa32 zmm3, zmm31
-    vpminsd zmm2{k1}, zmm0, zmm1
-    vpmaxsd zmm3{k1}, zmm0, zmm1
-    vmovdqu32 zmm0, [r9 + rdx * 4]
-    vmovdqu32 zmm1, [r9 + rdx * 4 + 4]
-    vmovdqa32 zmm4, zmm30
-    vmovdqa32 zmm5, zmm31
-    vpminsd zmm4{k1}, zmm0, zmm1
-    vpmaxsd zmm5{k1}, zmm0, zmm1
-    HMINSD mm2, mm6
-    HMAXSD mm3, mm6
-    HMINSD mm4, mm6
-    HMAXSD mm5, mm6
-    vmovd [rbx + rdi * 4 + B_X0], xmm2
-    vmovd [rbx + rdi * 4 + B_X1], xmm3
-    vmovd [rbx + rdi * 4 + B_Y0], xmm4
-    vmovd [rbx + rdi * 4 + B_Y1], xmm5
+    vmovdqu32 zmm2, [r9 + rdx * 4]
+    vmovdqu32 zmm3, [r9 + rdx * 4 + 4]
+%if %1
+    vpcmpd k2{k1}, zmm1, zmm0, LE
+    vpcmpd k3{k1}, zmm1, zmm0, GE
+    vpcmpd k4{k1}, zmm3, zmm2, LE
+    vpcmpd k5{k1}, zmm3, zmm2, GE
+    kunpckwd k2, k3, k2
+    kunpckwd k4, k5, k4
+    kunpckdq k2, k4, k2
+    kmovq rax, k2
+    mov rcx, rax
+    sub rcx, [word_ones]
+    andn rcx, rax, rcx
+    and rcx, [word_signs]
+    mov [T + LOOPS + rsi * 4], edi
+    cmp rcx, 1
+    adc esi, 0
 %endif
+    vmovdqa32 zmm4, zmm31
+    vmovdqa32 zmm5, zmm31
+    vmovdqa32 zmm6, zmm31
+    vmovdqa32 zmm7, zmm31
+    vpmaxsd zmm4{k1}, zmm0, zmm1
+    vpminsd zmm0, zmm0, zmm1
+    vpmaxsd zmm6{k1}, zmm2, zmm3
+    vpminsd zmm2, zmm2, zmm3
+    vpternlogd zmm5{k1}, zmm0, zmm0, 0x55
+    vpternlogd zmm7{k1}, zmm2, zmm2, 0x55
+    vpunpckldq zmm0, zmm4, zmm5
+    vpunpckhdq zmm1, zmm4, zmm5
+    vpunpckldq zmm2, zmm6, zmm7
+    vpunpckhdq zmm3, zmm6, zmm7
+    vpmaxsd zmm0, zmm0, zmm1
+    vpmaxsd zmm2, zmm2, zmm3
+    vpunpcklqdq zmm1, zmm0, zmm2
+    vpunpckhqdq zmm3, zmm0, zmm2
+    vpmaxsd zmm1, zmm1, zmm3
+    vextracti64x4 ymm0, zmm1, 1
+    vpmaxsd ymm0, ymm0, ymm1
+    vextracti128 xmm1, ymm0, 1
+    vpmaxsd xmm0, xmm0, xmm1
+    vpxord xmm0, xmm0, xmm28
+    vmovd [rbx + rdi * 4 + B_X1], xmm0
+    vpextrd [rbx + rdi * 4 + B_X0], xmm0, 1
+    vpextrd [rbx + rdi * 4 + B_Y1], xmm0, 2
+    vpextrd [rbx + rdi * 4 + B_Y0], xmm0, 3
     add edx, 16
     cmp edx, r13d
-    jb .block
-    jmp .contour
-.done:
+    jb %%block
+    jmp %%contour
+%%done:
+%if %1
+    mov [T + TC.nloops], esi
+%endif
     ret
+%endmacro
+%endif
+
+make_blocks:
+    MAKE_BLOCKS 0
+
+make_raw_blocks:
+    MAKE_BLOCKS 1
 
 make_groups:
     mov r11d, ecx
@@ -489,7 +693,7 @@ raw_offset:
 %ifndef AVX2
     vbroadcastsd zmm31, [T + TC.offset]
     vbroadcastsd zmm30, [one]
-    vpbroadcastd ymm28, [jitter_mul]
+    vpbroadcastd zmm28, [jitter_mul]
 %endif
     mov eax, [T + TC.tries]
     mov ecx, 1
@@ -513,11 +717,11 @@ raw_offset:
     mov edx, [T + TC.track]
     or rax, rdx
     jz .zero_fast
-    vpbroadcastd ymm27, [T + TC.jitter + 8]
-    vpbroadcastd ymm26, [T + TC.jitter + 12]
-    vpbroadcastd ymm29, [T + TC.jitter]
-    vpbroadcastd ymm20, [T + TC.jitter + 4]
-    vmovdqu32 ymm25, [iota]
+    vpbroadcastd zmm27, [T + TC.jitter + 8]
+    vpbroadcastd zmm26, [T + TC.jitter + 12]
+    vpbroadcastd zmm29, [T + TC.jitter]
+    vpbroadcastd zmm20, [T + TC.jitter + 4]
+    vmovdqu32 zmm25, [iota]
     vbroadcastsd zmm24, [bevel_cos]
     vbroadcastsd zmm23, [spike_cos]
     vpxord zmm22, zmm22, zmm22
@@ -712,81 +916,111 @@ raw_offset:
     jb .corner
     jmp .finish
 .mixed:
-    vmovupd [T + SCRATCH], zmm12
-    vmovupd [T + SCRATCH + 64], zmm13
+    kmovb k1, eax
+    xor eax, edx
+    kmovb k2, eax
+    vmovapd zmm14, zmm10
+    vmovapd zmm15, zmm11
+    vmovapd zmm16, zmm10
+    vmovapd zmm17, zmm11
+    vfnmadd231pd zmm14, zmm1, zmm31
+    vfmadd231pd zmm15, zmm0, zmm31
+    vfnmadd231pd zmm16, zmm3, zmm31
+    vfmadd231pd zmm17, zmm2, zmm31
+    vmulpd zmm7, zmm5, zmm31
+    vcmppd k3{k2}, zmm7, zmm22, 14
+    kandnb k4, k3, k2
+    vmaxpd zmm6, zmm6, [tiny]{1to8}
+    vpandq zmm5, zmm5, [abs_mask]{1to8}
+    vdivpd zmm5, zmm5, zmm6
+    vmovapd zmm6, zmm30
+    vfmadd231pd zmm6, zmm5, zmm5
+    vsqrtpd zmm6, zmm6
+    vaddpd zmm6, zmm6, zmm30
+    vdivpd zmm5, zmm5, zmm6
+    vpandq zmm6, zmm31, [abs_mask]{1to8}
+    vmulpd zmm5, zmm5, zmm6
+    vmovapd zmm8, zmm16
+    vmovapd zmm9, zmm17
+    vfmadd231pd zmm14{k4}, zmm5, zmm0
+    vfmadd231pd zmm15{k4}, zmm5, zmm1
+    vfnmadd231pd zmm8{k4}, zmm5, zmm2
+    vfnmadd231pd zmm9{k4}, zmm5, zmm3
+    vmovapd zmm14{k1}, zmm12
+    vmovapd zmm15{k1}, zmm13
+    vmovapd zmm8{k3}, zmm10
+    vmovapd zmm9{k3}, zmm11
+    vcvtpd2dq ymm0, zmm14
+    vcvtpd2dq ymm1, zmm15
+    vcvtpd2dq ymm2, zmm8
+    vcvtpd2dq ymm3, zmm9
+    vcvtpd2dq ymm4, zmm16
+    vcvtpd2dq ymm5, zmm17
+    vinserti64x4 zmm0, zmm0, ymm2, 1
+    vinserti64x4 zmm1, zmm1, ymm3, 1
+    vmovdqa32 zmm6, [corner_low]
+    vmovdqa32 ymm8, [corner_high]
+    vmovdqa32 zmm7, zmm6
+    vmovdqa32 zmm9, zmm8
+    vpermi2d zmm6, zmm0, zmm4
+    vpermi2d zmm7, zmm1, zmm5
+    vpermi2d zmm8, zmm0, zmm4
+    vpermi2d zmm9, zmm1, zmm5
+    vpbroadcastd zmm10, ecx
+    vpaddd zmm11, zmm10, [corner_from]
+    vpaddd ymm10, ymm10, [corner_from + 64]
+    pdep edx, edx, [corner_slots]
+    pdep eax, eax, [corner_slots + 4]
+    or edx, eax
+    kmovb eax, k3
+    pdep eax, eax, [corner_slots + 8]
+    or edx, eax
+    kmovw k1, edx
+    movzx r12d, dx
+    popcnt r12d, r12d
+    mov eax, edx
+    shr eax, 16
+    kmovb k2, eax
+    popcnt edx, edx
+    vpcompressd zmm6{k1}{z}, zmm6
+    vpcompressd zmm7{k1}{z}, zmm7
+    vpcompressd zmm11{k1}{z}, zmm11
+    vpcompressd ymm8{k2}{z}, ymm8
+    vpcompressd ymm9{k2}{z}, ymm9
+    vpcompressd ymm10{k2}{z}, ymm10
+    mov eax, esi
+    add eax, [T + TC.seed]
+    vpbroadcastd zmm12, eax
+    add eax, r12d
+    vpbroadcastd ymm13, eax
+    add r12d, esi
+    vpaddd zmm12, zmm12, zmm25
+    vpaddd ymm13, ymm13, ymm25
+    vpmulld zmm12, zmm12, zmm28
+    vpmulld ymm13, ymm13, ymm28
+    vpsrlvd zmm14, zmm12, zmm29
+    vpsrlvd ymm15, ymm13, ymm29
+    vpsrlvd zmm12, zmm12, zmm20
+    vpsrlvd ymm13, ymm13, ymm20
+    vpandd zmm12, zmm12, zmm27
+    vpandd ymm13, ymm13, ymm27
+    vpsubd zmm6, zmm6, zmm26
+    vpsubd ymm8, ymm8, ymm26
+    vpsubd zmm7, zmm7, zmm26
+    vpsubd ymm9, ymm9, ymm26
+    vpaddd zmm6, zmm6, zmm14
+    vpaddd ymm8, ymm8, ymm15
+    vpaddd zmm7, zmm7, zmm12
+    vpaddd ymm9, ymm9, ymm13
+    vmovdqu32 [T + RAW_X + rsi * 4], zmm6
+    vmovdqu32 [T + RAW_Y + rsi * 4], zmm7
+    vmovdqu32 [T + RAW_SRC + rsi * 4], zmm11
+    vmovdqu [T + RAW_X + r12 * 4], ymm8
+    vmovdqu [T + RAW_Y + r12 * 4], ymm9
+    vmovdqu [T + RAW_SRC + r12 * 4], ymm10
+    add esi, edx
+    add ecx, 8
 %endif
-    mov [T + TC.save + 16], eax
-    mov [T + TC.save + 20], edx
-    xor edx, edx
-.lane:
-    bt dword [T + TC.save + 16], edx
-    jnc .complex
-    vmovsd xmm0, [T + SCRATCH + rdx * 8]
-    vmovsd xmm1, [T + SCRATCH + 64 + rdx * 8]
-    call .store
-    jmp .lane_next
-.complex:
-    vmovsd xmm2, [rdi + rcx * 8 - 8]
-    vmovsd xmm3, [rbp + rcx * 8 - 8]
-    vmovsd xmm4, [rdi + rcx * 8]
-    vmovsd xmm5, [rbp + rcx * 8]
-    vcvtsi2sd xmm6, FP_TEMP, dword [r8 + rcx * 4]
-    vcvtsi2sd xmm7, FP_TEMP, dword [r9 + rcx * 4]
-    vmovsd xmm8, [T + TC.offset]
-    vfnmadd213sd xmm3, xmm8, xmm6
-    vfmadd213sd xmm2, xmm8, xmm7
-    vfnmadd213sd xmm5, xmm8, xmm6
-    vfmadd213sd xmm4, xmm8, xmm7
-    vmovsd xmm9, [rdi + rcx * 8 - 8]
-    vmovsd xmm10, [rbp + rcx * 8 - 8]
-    vmovsd xmm11, [rdi + rcx * 8]
-    vmovsd xmm12, [rbp + rcx * 8]
-    vmulsd xmm13, xmm9, xmm12
-    vfnmadd231sd xmm13, xmm10, xmm11
-    vmulsd xmm14, xmm13, xmm8
-    vxorpd xmm15, xmm15, xmm15
-    vucomisd xmm14, xmm15
-    jbe .outer
-    vmovapd xmm0, xmm3
-    vmovapd xmm1, xmm2
-    call .store
-    vmovapd xmm0, xmm6
-    vmovapd xmm1, xmm7
-    call .store
-    vmovapd xmm0, xmm5
-    vmovapd xmm1, xmm4
-    call .store
-    jmp .lane_next
-.outer:
-    vmulsd xmm14, xmm9, xmm11
-    vfmadd231sd xmm14, xmm10, xmm12
-    vaddsd xmm14, xmm14, [one]
-    vmaxsd xmm14, xmm14, [tiny]
-    vandpd xmm13, xmm13, [abs_mask]
-    vdivsd xmm13, xmm13, xmm14
-    vmovsd xmm15, [one]
-    vmovapd xmm14, xmm15
-    vfmadd231sd xmm14, xmm13, xmm13
-    vsqrtsd xmm14, xmm14, xmm14
-    vaddsd xmm14, xmm14, xmm15
-    vdivsd xmm13, xmm13, xmm14
-    vandpd xmm8, xmm8, [abs_mask]
-    vmulsd xmm13, xmm13, xmm8
-    vmovapd xmm0, xmm3
-    vmovapd xmm1, xmm2
-    vfmadd231sd xmm0, xmm13, xmm9
-    vfmadd231sd xmm1, xmm13, xmm10
-    call .store
-    vmovapd xmm0, xmm5
-    vmovapd xmm1, xmm4
-    vfnmadd231sd xmm0, xmm13, xmm11
-    vfnmadd231sd xmm1, xmm13, xmm12
-    call .store
-.lane_next:
-    inc ecx
-    inc edx
-    bt dword [T + TC.save + 20], edx
-    jc .lane
     cmp ecx, r13d
     jb .corner
 .finish:
@@ -925,34 +1159,6 @@ raw_offset:
     jmp .zero_contour
 .done:
     ret
-.store:
-    mov eax, esi
-    add eax, [T + TC.seed]
-    imul eax, eax, 0x9E3779B1
-    push rdx
-    push rcx
-    mov ecx, [T + TC.jitter]
-    shrx edx, eax, ecx
-    mov ecx, [T + TC.jitter + 4]
-    shrx eax, eax, ecx
-    and eax, [T + TC.jitter + 8]
-    vcvtsd2si ecx, xmm0
-    add edx, ecx
-    sub edx, [T + TC.jitter + 12]
-    vcvtsd2si ecx, xmm1
-    add eax, ecx
-    sub eax, [T + TC.jitter + 12]
-    lea rcx, [T + RAW_X]
-    mov [rcx + rsi * 4], edx
-    lea rcx, [T + RAW_Y]
-    mov [rcx + rsi * 4], eax
-    pop rcx
-    pop rdx
-    lea rax, [T + RAW_SRC]
-    mov [rax + rsi * 4], ecx
-    inc esi
-    ret
-
 reject_collapsed:
     mov r8, [r12 + SET.x]
     mov r9, [r12 + SET.y]
@@ -1003,32 +1209,75 @@ reject_collapsed:
     mov esi, [rdx + SET.nc]
     push rbx
     push rdi
+    vpshufd xmm2, xmm1, 0x55
+    vpbroadcastd W3, xmm1
+    vpbroadcastd W4, xmm2
+%ifdef AVX2
+    lea ebx, [rbp - 1]
+    SPLATD mm5, ebx
+    test ebp, ebp
+    jz .clear
+%else
+    vpbroadcastd zmm5, ebp
+    push rcx
+    mov ecx, 0xFFFF
+%endif
 .parent:
     dec esi
-    js .clear
+    js .distant
     mov rbx, [rdx + SET.cs]
     mov edi, [rbx + rsi * 4]
     mov rbx, [rdx + SET.cn]
     mov ebx, [rbx + rsi * 4]
 .match:
-    vmovd xmm0, [r13 + rdi * 4]
-    vpinsrd xmm0, xmm0, [r14 + rdi * 4], 1
-    vpsubd xmm0, xmm0, xmm1
-    vpabsd xmm0, xmm0
-    vpshufd xmm2, xmm0, 0xb1
-    vpmaxsd xmm2, xmm0, xmm2
-    vmovd r8d, xmm2
-    cmp r8d, ebp
-    mov r8, [r12 + SET.x]
-    jb .reject
-    inc edi
-    dec ebx
-    jnz .match
+%ifdef AVX2
+    SPLATD mm6, ebx
+    vpcmpgtd ymm6, ymm6, [iota]
+    vmovdqu ymm0, [r13 + rdi * 4]
+    vmovdqu ymm2, [r14 + rdi * 4]
+    vpsubd ymm0, ymm0, ymm3
+    vpsubd ymm2, ymm2, ymm4
+    vpabsd ymm0, ymm0
+    vpabsd ymm2, ymm2
+    vpmaxsd ymm0, ymm0, ymm2
+    vpminud ymm2, ymm0, ymm5
+    vpcmpeqd ymm0, ymm0, ymm2
+    vptest ymm0, ymm6
+    jnz .reject
+%else
+    cmp ebx, 16
+    jae .whole
+    bzhi ecx, ecx, ebx
+.whole:
+    kmovw k1, ecx
+    vmovdqu32 zmm0, [r13 + rdi * 4]
+    vmovdqu32 zmm2, [r14 + rdi * 4]
+    vpsubd zmm0, zmm0, zmm3
+    vpsubd zmm2, zmm2, zmm4
+    vpabsd zmm0, zmm0
+    vpabsd zmm2, zmm2
+    vpmaxsd zmm0, zmm0, zmm2
+    vpcmpud k1{k1}, zmm0, zmm5, LT
+    kortestw k1, k1
+    jnz .touched
+    mov ecx, 0xFFFF
+%endif
+    add edi, WIDE / 4
+    sub ebx, WIDE / 4
+    ja .match
     jmp .parent
+%ifndef AVX2
+.touched:
+    pop rcx
+%endif
 .reject:
     pop rdi
     pop rbx
     jmp .loop
+.distant:
+%ifndef AVX2
+    pop rcx
+%endif
 .clear:
     pop rdi
     pop rbx

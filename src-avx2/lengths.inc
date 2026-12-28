@@ -1,3 +1,10 @@
+%macro STEP4 2
+    vcvtdq2pd ymm2, [T + STEP_X + 16 + rcx * 4 + %1]
+    vcvtdq2pd ymm3, [T + STEP_Y + 16 + rcx * 4 + %1]
+    vmulpd ymm2, ymm2, ymm2
+    vfmadd231pd ymm2, ymm3, ymm3
+    vsqrtpd %2, ymm2
+%endmacro
     vxorpd xmm10, xmm10, xmm10
     vxorpd xmm11, xmm11, xmm11
     vxorpd xmm9, xmm9, xmm9
@@ -7,8 +14,8 @@
     cmp dword [T + TC.save + 40], 0
     jne .lengths_var
 .lengths:
-    LENGTH4 r10, r11, rcx * 4, ymm0
-    LENGTH4 r10, r11, rcx * 4 + 16, ymm1
+    STEP4 0, ymm0
+    STEP4 16, ymm1
     mov eax, ebx
     sub eax, ecx
     SPLATD mm5, eax
@@ -50,8 +57,8 @@
     jb .lengths
     jmp .lengths_done
 .lengths_var:
-    LENGTH4 r10, r11, rcx * 4, ymm0
-    LENGTH4 r10, r11, rcx * 4 + 16, ymm1
+    STEP4 0, ymm0
+    STEP4 16, ymm1
     mov eax, ebx
     sub eax, ecx
     SPLATD mm5, eax

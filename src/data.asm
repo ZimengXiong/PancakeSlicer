@@ -51,6 +51,151 @@ pad_qwords equ $ - 512
 %endif
 
 iota: dd 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15
+align 32
+clear_lanes: dd -1.0, 0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0
+clear_zero: times 8 dd 0.0
+align 16
+odd_lanes: dd 0, -1, 0, -1
+%ifdef AVX2
+corner_slots: dd 0x1111, 0x2222, 0x4444
+beside: dd 0xFFFE
+    times 16 dd 0xFFFF
+    dd 0x7FFF, 0xFFFF
+align 32
+low_two: times 4 dq 2
+high_two: times 4 dq 2 << 32
+%assign turn_count 0
+spare_lanes:
+%rep 17
+%assign turn_slot 0
+%rep 32
+%assign turn_lane (turn_slot & 3) + (turn_slot & 4) * 2 + (turn_slot & 16) / 4
+    db ((turn_count - 1 - turn_lane) >> 8) & 0xFF
+%assign turn_slot turn_slot + 1
+%endrep
+%assign turn_count turn_count + 1
+%endrep
+%else
+word_ones: dq 0x0001000100010001
+word_signs: dq 0x8000800080008000
+hop_low: dd 0x5555
+hop_high: dd 0xAAAA
+align 64
+meet_low: dq 0, 8, 1, 9, 2, 10, 3, 11
+meet_high: dq 4, 12, 5, 13, 6, 14, 7, 15
+corner_low: dd 0, 8, 16, 1, 9, 17, 2, 10, 18, 3, 11, 19, 4, 12, 20, 5
+corner_from: dd 0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5
+    dd 5, 5, 6, 6, 6, 7, 7, 7
+corner_high: dd 13, 21, 6, 14, 22, 7, 15, 23
+corner_slots: dd 0x249249, 0x492492, 0x924924
+align 64
+half_turn: dd 8, 9, 10, 11, 12, 13, 14, 15, 8, 9, 10, 11, 12, 13, 14, 0
+%endif
+align 64
+%macro TURN_LANES 1
+%assign turn_slot 0
+%rep 128
+%assign turn_lane turn_slot & 15
+%assign turn_step turn_slot / 16 + 2
+%assign turn_other (turn_lane + turn_step) & 15
+%if turn_step == 8 && turn_lane == 15
+%assign turn_other 0
+%endif
+%if turn_step == 9
+%assign turn_other turn_lane
+%endif
+%if (turn_lane < turn_other) == %1
+    db turn_lane
+%else
+    db turn_other
+%endif
+%assign turn_slot turn_slot + 1
+%endrep
+%endmacro
+turn_first: TURN_LANES 1
+turn_last: TURN_LANES 0
+hops:
+%assign hop_code 0
+%rep 256
+%assign hop_from 0
+%rep 4
+%assign hop_lane hop_from
+%assign hop_seen 0
+%assign hop_stuck 0
+%rep 4
+%if hop_lane < 4 && hop_stuck == 0
+%assign hop_seen hop_seen | (1 << hop_lane)
+%assign hop_size (hop_code >> (hop_lane * 2)) & 3
+%if hop_size == 0
+%assign hop_stuck 1
+%else
+%assign hop_lane hop_lane + hop_size
+%endif
+%endif
+%endrep
+%if hop_stuck
+    db hop_seen | 0x80
+%else
+    db hop_seen | ((hop_lane - 4) << 4)
+%endif
+%assign hop_from hop_from + 1
+%endrep
+%assign hop_code hop_code + 1
+%endrep
+%assign turn_slot 0
+turn_valid:
+%rep 17 * 8
+%assign turn_count turn_slot / 8
+%assign turn_step (turn_slot & 7) + 2
+%assign turn_ok 0
+%assign turn_lane 0
+%rep 16
+%assign turn_other (turn_lane + turn_step) & 15
+%if turn_step == 8 && turn_lane == 15
+%assign turn_other 0
+%elif turn_step == 9 || (turn_step == 8 && turn_lane > 7)
+%assign turn_other 16
+%endif
+%if turn_lane < turn_count && turn_other < turn_count
+%assign turn_ok turn_ok | (1 << turn_lane)
+%endif
+%assign turn_lane turn_lane + 1
+%endrep
+    dw turn_ok
+%assign turn_slot turn_slot + 1
+%endrep
+no_changes: dq -1
+fixed_scale: dq 524288.0
+fixed_mask: dd 524287
+align 8
+edge_slack: dq 0.000001
+split_lanes: db 4, 6, 7, 0, 1, 2, 3, 0
+%ifdef AVX2
+probe_steps: dd 0, 1, 2, 3, 0, 8, 16, 24
+%else
+probe_steps: dd 0, 1, 2, 3, 4, 5, 6, 7, 8, 16, 24, 32, 40, 48, 56, 64
+%endif
+int_31: dd 31
+%ifdef AVX2
+weave: dd 0, 4, 1, 5, 2, 6, 3, 7
+edge_two: dd 0, 0, 1, 1, 2, 2, 3, 3
+edge_low: dd 0, 0, 0, 0, 1, 1, 1, 1
+edge_high: dd 2, 2, 2, 2, 3, 3, 3, 3
+step_two: dd 0, 1, 0, 1, 0, 1, 0, 1
+pair_low: dd 0, 0, 0, 0, 1, 1, 1, 1
+pair_high: dd 2, 2, 2, 2, 3, 3, 3, 3
+step_four: dd 0, 1, 2, 3, 0, 1, 2, 3
+%else
+weave: dd 0, 8, 1, 9, 2, 10, 3, 11, 4, 12, 5, 13, 6, 14, 7, 15
+weave_edges: dd 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8
+weave_four: dd 0, 8, 16, 24, 1, 9, 17, 25, 2, 10, 18, 26, 3, 11, 19, 27
+split_bounds: dd 1, 5, 9, 13, 17, 21, 25, 29, 3, 7, 11, 15, 19, 23, 27, 31
+odd_ranks: dd 1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 31
+join_low: dd 0, 16, 1, 17, 2, 18, 3, 19, 4, 20, 5, 21, 6, 22, 7, 23
+edge_four: dd 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3
+edge_eight: dd 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1
+step_eight: dd 0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3, 4, 5, 6, 7
+%endif
 %ifdef AVX2
 lane_bits: dd 1, 2, 4, 8, 16, 32, 64, 128
 pick_z: dd 1, 4, 7, 7, 0, 0, 0, 0
@@ -101,6 +246,9 @@ abs_mask: dq 0x7FFFFFFFFFFFFFFF, 0x7FFFFFFFFFFFFFFF
 sign_both: dq 0x8000000000000000, 0x8000000000000000
 abs_mask_s: dd 0x7FFFFFFF, 0x7FFFFFFF, 0x7FFFFFFF, 0x7FFFFFFF
 two_lo: dq 2.0, 0.0
+arc_slack: dq 0.00000000001, -0.00000000001
+arc_reach: dq 0.9
+wedge_slack: dq 0.000244140625
 half: dq 0.5, 0.5
 units: dq 100000.0, 100000.0
 minus_one: dq -1.0
@@ -115,6 +263,7 @@ fraction_scale: dq 1073741824.0
 sample_inv: dq 0.0001
 sample_pitch: dq 10000.0
 gyro_factor: dq 122.0
+count_slack: dq 0.000000001
 pi: dq 3.141592653589793
 pi2: dq 1.5707963267948966
 two_pi: dq 6.283185307179586
@@ -128,7 +277,8 @@ tolerance: dq 0.000001
 tiny: dq 0.000000000001
 per_unit: dq 0.00001
 per_hundred: dq 0.01
-plus_inf_d: dq __?Infinity?__
+plus_inf_d: times 4 dq __?Infinity?__
+minus_inf_d: times 4 dq -__?Infinity?__
 round_loss: dq 0.21460183660255172
 per_filament: dq 41.57517012216413
 radians: dq 0.017453292519943295
@@ -175,12 +325,17 @@ flat_ratio: dq 0.36
 flat_limit: dq 120000.0
 drop_margin: dq 2500.0
 sweep_grow: dq 1.001
+reach_grow: dq 2.002
+reach_slack: dq 4200.0
 sweep_slack: dq 32.0
 short_limit2: dq 400.0
 medial_tiny2: dq 40000.0
 medial_jump2: dq 6400000000.0
 medial_near: dq 0.6
 medial_reach: dq 20000.0
+clear_slack: dq 8.0
+clear_most: dq 130000.0
+clear_steps: dq 36.0
 medial_join2: dq 6400000000.0
 medial_flat2: dq 10000.0
 medial_least: dq 25000.0
@@ -199,6 +354,12 @@ plus_inf: dd __?Infinity?__
 minus_inf: dd -__?Infinity?__
 quiet_nan: dd 0x7FC00000
 far_away: dd 1.0e30
+far_back: dd -1.0e30
+nn_cells: dd 255.0
+nn_last: dd 255
+spread_four: dd 0x0F0F
+spread_two: dd 0x3333
+spread_one: dd 0x5555
 inner_first: dd 120000.0
 thousand_s: dd 1000.0
 width_step: dd 0.015
@@ -208,10 +369,12 @@ minus_half_s: dd -0.5
 int_max: dd 0x7FFFFFFF
 int_min: dd 0x80000000
 int_one: dd 1
+int_two: dd 2
 int_three: dd 3
 int_four: dd 4
 int_seven: dd 7
 int_eight: dd 8
+lane_step: dd WIDE / 4
 int_twelve: dd 12
 int_sixteen: dd 16
 int_bias: dd BIAS
@@ -385,6 +548,7 @@ frontier: dd 0
 frontier_waiters: dd 0
 align 64
 settled: dd 0
+settled_waiters: dd 0
 align 64
 bar_cnt: dd 0
 align 64
@@ -493,6 +657,10 @@ axis_inverse: resq 1
 raster_x: resd 1
 raster_y: resd 1
 raster_stride: resd 1
+stray_x: resd 1
+stray_y: resd 1
+stray_w: resd 1
+stray_h: resd 1
 raster_rows: resd 1
 raster_size: resq 1
 model_grid: resq 1
@@ -501,6 +669,24 @@ support_grid: resq 1
 low_grid: resq 1
 gap_steps: resd 1
 next_column: resd 1
+next_rib: resd 1
+bands: resd 1
+band_chunks: resd 1
+band_reach: resd 1
+band_halo: resd 1
+ring_slots: resd 1
+rib_lines: resd 1
+alignb 64
+posts_turn: resd 1
+posts_waiters: resd 1
+posts_ready: resd 1
+posts_lock: resd 1
+alignb 64
+ribs_settled: resd 1
+ribs_waiters: resd 1
+rib_lock: resd 1
+alignb 64
+ribs_traced: resb MAX_LAYERS
 reach_up: resd 1
 reach_down: resd 1
 layer_ready: resb MAX_LAYERS
@@ -509,9 +695,17 @@ free_rasters: resq MAX_LAYERS / 64
 free_blocks: resq KEEP_BLOCKS / 64
 block_uses: resd KEEP_BLOCKS
 layer_settled: resb MAX_LAYERS
+clipped_need: resb MAX_LAYERS
+shape_list: resq MAX_LAYERS + 8
+need_list: resq MAX_LAYERS + 16
+rings: resq 1
+post_lists: resq 1
+post_spans: resq 1
 alignb 64
-layer_order: resd MAX_LAYERS
-next_rib: resd 1
+row_tail: resb 64
+rib_columns: resb 512
+body_columns: resb 512
+rib_index: resw 4096
 rib_pitch: resd 1
 rib_clearance: resd 1
 rib_reach: resd 1

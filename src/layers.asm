@@ -3,8 +3,6 @@ phase_contours:
     lock xadd [next_contour], eax
     cmp eax, [nlayers]
     jae .done
-    lea rcx, [layer_order]
-    mov eax, [rcx + rax * 4]
     mov [T + TC.layer], eax
     call contour_layer
     call finish_contour
@@ -462,12 +460,6 @@ load_bridge:
 
 need_map:
     mov edi, [T + TC.tid]
-    cmp dword [supports], 0
-    je .shared
-    lea edi, [rdi * 2 + 4]
-    cmp eax, 1
-    cmove edi, eax
-.shared:
     imul rdi, [raster_size]
     add rdi, [need_grid]
     ret
@@ -488,12 +480,21 @@ need_task:
     TRACE 2
     call need_layer
     cmp dword [supports], 0
-    jne seed_columns
+    je .saved
+    call save_layer
+.saved:
     mov ecx, [T + TC.needs]
     test ecx, ecx
     jz .backed
-    call clear_needs
-    jmp .released
+    mov rsi, [T + TC.map]
+    ZERO64
+.clean:
+    mov eax, [T + NEED_LIST + rcx * 4 - 4]
+    CLEAR_NEED [rsi + rax]
+    dec ecx
+    jnz .clean
+    cmp dword [supports], 0
+    je .released
 .backed:
     mov eax, [T + TC.layer]
     dec eax
@@ -508,16 +509,6 @@ need_task:
     sub eax, ecx
     jns release_raster
 .done:
-    ret
-
-clear_needs:
-    mov rsi, [T + TC.map]
-    ZERO64
-.clean:
-    mov eax, [T + NEED_LIST + rcx * 4 - 4]
-    CLEAR_NEED [rsi + rax]
-    dec ecx
-    jnz .clean
     ret
 
 arrive:
@@ -547,6 +538,10 @@ finish_contour:
     push rax
     test eax, eax
     jnz .above_bed
+    cmp dword [supports], 0
+    je .publish
+    call save_first
+.publish:
     call publish_layer
     jmp .next
 .above_bed:
@@ -625,14 +620,17 @@ settle_layer:
     call drop_block
     jmp .held
 .done:
+    cmp dword [settled_waiters], 0
+    je .quiet
+    lea rdi, [settled]
+    jmp wake_all
+.quiet:
     ret
 
 take_raster:
     mov eax, [T + TC.layer]
     imul r12d, eax, LAYER_BYTES
     add r12, [layers]
-    cmp dword [supports], 0
-    jne .fixed
     mov ecx, [nlayers]
     sub ecx, eax
     xor edx, edx
@@ -660,13 +658,10 @@ take_raster:
     xchg eax, ecx
     jne .higher
 .counted_top:
-.fixed:
     mov rdi, [raster_size]
     imul rdi, rax
     add rdi, [model_grid]
     mov [r12 + LAYER.raster], rdi
-    cmp dword [supports], 0
-    jne .done
     mov rcx, rdi
     mov rdx, [raster_size]
     ZERO64
@@ -675,7 +670,6 @@ take_raster:
     add rcx, 64
     sub rdx, 64
     jnz .clear
-.done:
     ret
 
 other_set:

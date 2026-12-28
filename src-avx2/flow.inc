@@ -1,3 +1,11 @@
+%macro PUT_STEPS 0
+    vpalignr xmm2, xmm0, xmm3, 4
+    vpalignr xmm5, xmm1, xmm4, 4
+    vpsubd xmm2, xmm2, xmm3
+    vpsubd xmm5, xmm5, xmm4
+    vmovdqu [T + STEP_X + rcx * 4], xmm2
+    vmovdqu [T + STEP_Y + rcx * 4], xmm5
+%endmacro
 .forward:
     vcvtdq2pd ymm0, [r8 + rcx * 4]
     vcvtdq2pd ymm1, [r9 + rcx * 4]
@@ -7,6 +15,9 @@
     vcvtpd2dq xmm1, ymm1
     vmovdqu [r10 + rcx * 4], xmm0
     vmovdqu [r11 + rcx * 4], xmm1
+    PUT_STEPS
+    vmovdqa xmm3, xmm0
+    vmovdqa xmm4, xmm1
     add ecx, 4
     cmp ecx, r12d
     jb .forward
@@ -29,11 +40,15 @@
     vcvtpd2dq xmm1, ymm1
     vmovdqu [r10 + rcx * 4], xmm0
     vmovdqu [r11 + rcx * 4], xmm1
+    PUT_STEPS
+    vmovdqa xmm3, xmm0
+    vmovdqa xmm4, xmm1
     sub eax, 4
     add ecx, 4
     cmp ecx, r12d
     jb .backward
 .converted:
+    PUT_STEPS
     vbroadcastsd ymm13, [T + TC.flow]
     vbroadcastsd ymm14, [T + TC.loss]
     cmp r13d, ROLE_ROOF

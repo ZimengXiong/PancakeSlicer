@@ -140,7 +140,7 @@ clip_adhesion:
     shl eax, 3
     cmp edi, eax
     jae .inside
-    mov rax, [support_grid]
+    mov rax, [T + TC.posts]
     mov rdx, [low_grid]
     add rax, rsi
     add rdx, rsi
@@ -260,39 +260,39 @@ clip_adhesion:
     pop rcx
     jmp .reset
 .mark:
-    mov ecx, [T + TC.save + 164]
-    mov eax, r14d
-    add eax, eax
-    add eax, 5000
+    push rsi
+    push rbx
+    push rbp
+    mov esi, [T + TC.save + 164]
+    lea eax, [r14 * 2 + 5000]
     xor edx, edx
-    mov edi, 10000
-    div edi
-    mov [T + TC.save + 168], eax
+    mov ecx, 10000
+    div ecx
+    imul edi, eax, 4097
+    lea ebx, [rax * 2 + 1]
+    mov edx, 1
+    shlx edx, edx, ebx
+    dec edx
 .sample_mark:
-    dec ecx
-    mov edi, [T + UMX + rcx * 4]
-    mov edx, [T + TC.save + 168]
-    mov eax, edx
-    shl eax, 12
-    sub edi, eax
-    sub edi, edx
-    lea edx, [rdx * 2 + 1]
-    push rcx
-    mov ecx, edx
+    mov eax, [T + UMX + rsi * 4 - 4]
+    sub eax, edi
+    mov ecx, eax
+    and ecx, 7
+    shlx ebp, edx, ecx
+    sar eax, 3
+    cdqe
+    lea rax, [T + rax + BRIM_MAP + 8192]
+    mov ecx, ebx
 .mark_row:
-    mov eax, edx
-.mark_bit:
-    bts [T + BRIM_MAP + 8192], edi
-    inc edi
-    dec eax
-    jnz .mark_bit
-    sub edi, edx
-    add edi, 4096
+    or [rax], ebp
+    add rax, 512
     dec ecx
     jnz .mark_row
-    pop rcx
-    test ecx, ecx
+    dec esi
     jnz .sample_mark
+    pop rbp
+    pop rbx
+    pop rsi
 .attach:
     pop rdx
     vmovapd xmm5, xmm0

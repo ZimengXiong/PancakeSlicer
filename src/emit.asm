@@ -282,6 +282,383 @@ take_path:
     vmovss [r10 + rsi * 4], xmm0
     jmp emit_path
 
+%macro PUT_CORNERS 2
+%assign nn_row %2
+%rep 4
+%if nn_row == %2
+    vmovss [T + NN_BOX + nn_row * NN_ROW + rax * 4], xmm%1
+%else
+    vextractps [T + NN_BOX + nn_row * NN_ROW + rax * 4], xmm%1, nn_row - %2
+%endif
+%assign nn_row nn_row + 1
+%endrep
+%endmacro
+
+%ifdef AVX2
+%include "src-avx2/near-path.inc"
+%else
+%macro FOLD_FOUR 5
+    vunpcklps zmm4, zmm%1, zmm%2
+    vunpckhps zmm5, zmm%1, zmm%2
+    vunpcklps zmm6, zmm%3, zmm%4
+    vunpckhps zmm7, zmm%3, zmm%4
+    %5 zmm4, zmm4, zmm5
+    %5 zmm6, zmm6, zmm7
+    vunpcklpd zmm5, zmm4, zmm6
+    vunpckhpd zmm7, zmm4, zmm6
+    %5 zmm5, zmm5, zmm7
+    vextractf64x4 ymm4, zmm5, 1
+    %5 ymm4, ymm4, ymm5
+    vextractf128 xmm5, ymm4, 1
+    %5 xmm4, xmm4, xmm5
+%endmacro
+
+fit_block:
+    mov ecx, eax
+    shl ecx, 4
+    vmovups zmm0, [T + NS_X0 + rcx * 4]
+    vmovups zmm1, [T + NS_Y0 + rcx * 4]
+    vmovups zmm2, [T + NS_X1 + rcx * 4]
+    vmovups zmm3, [T + NS_Y1 + rcx * 4]
+    vbroadcastss zmm4, [far_away]
+    vbroadcastss zmm5, [far_back]
+    vcmpps k1, zmm0, zmm4, 1
+    vblendmps zmm8{k1}, zmm4, zmm0
+    vblendmps zmm9{k1}, zmm4, zmm1
+    vblendmps zmm10{k1}, zmm4, zmm2
+    vblendmps zmm11{k1}, zmm4, zmm3
+    vblendmps zmm12{k1}, zmm5, zmm0
+    vblendmps zmm13{k1}, zmm5, zmm1
+    vblendmps zmm14{k1}, zmm5, zmm2
+    vblendmps zmm15{k1}, zmm5, zmm3
+    FOLD_FOUR 8, 9, 10, 11, vminps
+    PUT_CORNERS 4, 0
+    FOLD_FOUR 12, 13, 14, 15, vmaxps
+    PUT_CORNERS 4, 4
+    ret
+
+%macro TRY_PATHS 0
+    shl eax, 4
+    vsubps zmm4, zmm0, [T + NS_X0 + rax * 4]
+    vsubps zmm5, zmm1, [T + NS_Y0 + rax * 4]
+    vsubps zmm6, zmm0, [T + NS_X1 + rax * 4]
+    vsubps zmm7, zmm1, [T + NS_Y1 + rax * 4]
+    vmulps zmm4, zmm4, zmm4
+    vmulps zmm6, zmm6, zmm6
+    vfmadd231ps zmm4, zmm5, zmm5
+    vfmadd231ps zmm6, zmm7, zmm7
+    vminps zmm4, zmm4, zmm6
+    vmovdqu32 zmm5, [T + NN_KEY + rax * 4]
+    vcmpps k1, zmm4, zmm2, 0
+    vpcmpud k1{k1}, zmm5, zmm3, LT
+    vcmpps k2, zmm4, zmm2, 1
+    korw k1, k1, k2
+    vmovaps zmm2{k1}, zmm4
+    vmovdqa32 zmm3{k1}, zmm5
+    vextractf64x4 ymm4, zmm2, 1
+    vminps ymm4, ymm4, ymm2
+    vextractf128 xmm5, ymm4, 1
+    vminps xmm4, xmm4, xmm5
+    vshufps xmm5, xmm4, xmm4, 0x4E
+    vminps xmm4, xmm4, xmm5
+    vshufps xmm5, xmm4, xmm4, 0xB1
+    vminss xmm11, xmm4, xmm5
+%endmacro
+
+near_path:
+    vcvtsi2ss xmm0, FP_SRC, dword [T + TC.posx]
+    vcvtsi2ss xmm1, FP_SRC, dword [T + TC.posy]
+    vbroadcastss zmm0, xmm0
+    vbroadcastss zmm1, xmm1
+    vbroadcastss zmm2, [plus_inf]
+    vpternlogd zmm3, zmm3, zmm3, 0xFF
+    mov r9d, [T + TC.nn_blocks]
+    mov eax, [T + TC.nn_spot]
+    mov ecx, [far_away]
+.empty:
+    cmp [T + NN_BOX + rax * 4], ecx
+    jne .start
+    inc eax
+    cmp eax, r9d
+    jb .empty
+    xor eax, eax
+    jmp .empty
+.start:
+    vpbroadcastd zmm13, eax
+    TRY_PATHS
+    vpxord zmm10, zmm10, zmm10
+    vmovdqa32 zmm12, [iota]
+    vpbroadcastd zmm14, [int_sixteen]
+    xor r8d, r8d
+.bounds:
+    vsubps zmm4, zmm0, [T + NN_BOX + 4 * NN_ROW + r8 * 4]
+    vsubps zmm5, zmm1, [T + NN_BOX + 5 * NN_ROW + r8 * 4]
+    vsubps zmm6, zmm0, [T + NN_BOX + 6 * NN_ROW + r8 * 4]
+    vsubps zmm7, zmm1, [T + NN_BOX + 7 * NN_ROW + r8 * 4]
+    vmaxps zmm4, zmm4, zmm10
+    vmaxps zmm5, zmm5, zmm10
+    vmaxps zmm6, zmm6, zmm10
+    vmaxps zmm7, zmm7, zmm10
+    vmovups zmm8, [T + NN_BOX + r8 * 4]
+    vmovups zmm9, [T + NN_BOX + NN_ROW + r8 * 4]
+    vsubps zmm8, zmm8, zmm0
+    vsubps zmm9, zmm9, zmm1
+    vmaxps zmm4, zmm4, zmm8
+    vmaxps zmm5, zmm5, zmm9
+    vmovups zmm8, [T + NN_BOX + 2 * NN_ROW + r8 * 4]
+    vmovups zmm9, [T + NN_BOX + 3 * NN_ROW + r8 * 4]
+    vsubps zmm8, zmm8, zmm0
+    vsubps zmm9, zmm9, zmm1
+    vmaxps zmm6, zmm6, zmm8
+    vmaxps zmm7, zmm7, zmm9
+    vmulps zmm4, zmm4, zmm4
+    vmulps zmm6, zmm6, zmm6
+    vfmadd231ps zmm4, zmm5, zmm5
+    vfmadd231ps zmm6, zmm7, zmm7
+    vminps zmm8, zmm4, zmm6
+    vbroadcastss zmm9, xmm11
+    vpcmpd k1, zmm12, zmm13, NE
+    vcmpps k1{k1}, zmm8, zmm9, 2
+    vpaddd zmm12, zmm12, zmm14
+    kmovw edx, k1
+    test edx, edx
+    jnz .promising
+.bounds_next:
+    add r8d, 16
+    cmp r8d, r9d
+    jb .bounds
+    vbroadcastss zmm4, xmm11
+    vcmpps k1, zmm2, zmm4, 4
+    vpternlogd zmm3{k1}, zmm3, zmm3, 0xFF
+    vextracti64x4 ymm4, zmm3, 1
+    vpminud ymm4, ymm4, ymm3
+    vextracti128 xmm5, ymm4, 1
+    vpminud xmm4, xmm4, xmm5
+    vpshufd xmm5, xmm4, 0x4E
+    vpminud xmm4, xmm4, xmm5
+    vpshufd xmm5, xmm4, 0xB1
+    vpminud xmm4, xmm4, xmm5
+    vmovd eax, xmm4
+    ret
+.promising:
+    vmovups [T + SCRATCH + 3072], zmm8
+.block:
+    tzcnt ecx, edx
+    blsr edx, edx
+    vucomiss xmm11, [T + SCRATCH + 3072 + rcx * 4]
+    jb .skip
+    lea eax, [r8 + rcx]
+    TRY_PATHS
+.skip:
+    test edx, edx
+    jnz .block
+    jmp .bounds_next
+%endif
+
+index_paths:
+    vmovups W0, [T + NN_X0]
+    vmovups W1, [T + NN_Y0]
+    vmovaps W2, W0
+    vmovaps W3, W1
+    mov r9d, [T + TC.nn_n]
+    mov ecx, WIDE / 4
+.range:
+    lea eax, [rcx + WIDE / 4]
+    cmp eax, r9d
+    ja .ranged
+    vminps W0, W0, [T + NN_X0 + rcx * 4]
+    vminps W1, W1, [T + NN_Y0 + rcx * 4]
+    vmaxps W2, W2, [T + NN_X0 + rcx * 4]
+    vmaxps W3, W3, [T + NN_Y0 + rcx * 4]
+    mov ecx, eax
+    jmp .range
+.ranged:
+%ifdef AVX2
+    FOLD_FOUR 0, 1, 0, 1, vminps
+    vmovaps xmm8, xmm4
+    FOLD_FOUR 2, 3, 2, 3, vmaxps
+%else
+    FOLD_FOUR 0, 1, 0, 1, vminps
+    vmovaps xmm8, xmm4
+    FOLD_FOUR 2, 3, 2, 3, vmaxps
+%endif
+    vsubps xmm4, xmm4, xmm8
+    vpermilps xmm5, xmm4, 0x55
+    vmaxss xmm4, xmm4, xmm5
+    vbroadcastss xmm5, [nn_cells]
+    vdivss xmm4, xmm5, xmm4
+    vbroadcastss W9, xmm8
+    vpermilps xmm5, xmm8, 0x55
+    vbroadcastss W10, xmm5
+    vbroadcastss W11, xmm4
+    vpbroadcastd W12, [nn_last]
+    vpbroadcastd W13, [spread_four]
+    vpbroadcastd W14, [spread_two]
+    vpbroadcastd W15, [spread_one]
+    lea rdi, [T + NN_TALLY]
+    xor eax, eax
+    mov ecx, 256
+    rep stosq
+    xor r8d, r8d
+.cells:
+%assign nn_axis 0
+%rep 2
+%if nn_axis == 0
+%define NN_FROM NN_X0
+%define NN_BASE W9
+%define NN_CODE W0
+%else
+%define NN_FROM NN_Y0
+%define NN_BASE W10
+%define NN_CODE W1
+%endif
+    vmovups NN_CODE, [T + NN_FROM + r8 * 4]
+    vsubps NN_CODE, NN_CODE, NN_BASE
+    vmulps NN_CODE, NN_CODE, W11
+    vcvttps2dq NN_CODE, NN_CODE
+    vpminud NN_CODE, NN_CODE, W12
+    vpslld W2, NN_CODE, 4
+    WOR NN_CODE, NN_CODE, W2
+    WAND NN_CODE, NN_CODE, W13
+    vpslld W2, NN_CODE, 2
+    WOR NN_CODE, NN_CODE, W2
+    WAND NN_CODE, NN_CODE, W14
+    vpslld W2, NN_CODE, 1
+    WOR NN_CODE, NN_CODE, W2
+    WAND NN_CODE, NN_CODE, W15
+%assign nn_axis nn_axis + 1
+%endrep
+    vpslld W1, W1, 1
+    WOR W0, W0, W1
+    WMOVU [T + NN_ORDER + r8 * 4], W0
+    add r8d, WIDE / 4
+    cmp r8d, r9d
+    jb .cells
+    lea r10, [T + NN_TALLY]
+    xor r8d, r8d
+.tally:
+    mov eax, [T + NN_ORDER + r8 * 4]
+    movzx ecx, al
+    movzx edx, ah
+    inc dword [r10 + rcx * 4]
+    inc dword [r10 + rdx * 4 + 1024]
+    shl eax, 16
+    or eax, r8d
+    mov [T + NN_ORDER + r8 * 4], eax
+    inc r8d
+    cmp r8d, r9d
+    jb .tally
+    xor r8d, r8d
+    xor eax, eax
+    xor edx, edx
+.prefix:
+    mov ecx, [r10 + r8 * 4]
+    mov [r10 + r8 * 4], eax
+    add eax, ecx
+    mov ecx, [r10 + r8 * 4 + 1024]
+    mov [r10 + r8 * 4 + 1024], edx
+    add edx, ecx
+    inc r8d
+    cmp r8d, 256
+    jb .prefix
+%macro NN_PASS 4
+    xor r8d, r8d
+%%move:
+    mov eax, [T + %1 + r8 * 4]
+    mov ecx, eax
+    shr ecx, %3
+    movzx ecx, cl
+    mov edx, [r10 + rcx * 4 + %4]
+    inc dword [r10 + rcx * 4 + %4]
+    mov [T + %2 + rdx * 4], eax
+    inc r8d
+    cmp r8d, r9d
+    jb %%move
+%endmacro
+    NN_PASS NN_ORDER, NN_SWAP, 16, 0
+    NN_PASS NN_SWAP, NN_ORDER, 24, 1024
+    xor r8d, r8d
+.gather:
+    movzx eax, word [T + NN_ORDER + r8 * 4]
+%macro NN_TAKE 2
+    mov ecx, [T + %1 + rax * 4]
+    mov [T + %2 + r8 * 4], ecx
+%endmacro
+    NN_TAKE NN_X0, NS_X0
+    NN_TAKE NN_Y0, NS_Y0
+    NN_TAKE NN_X1, NS_X1
+    NN_TAKE NN_Y1, NS_Y1
+    NN_TAKE NN_ID, NS_ID
+    mov [T + NN_AT + rax * 4], r8d
+    ror eax, 4
+    mov [T + NN_KEY + r8 * 4], eax
+    inc r8d
+    cmp r8d, r9d
+    jb .gather
+    vbroadcastss W0, [far_away]
+%assign nn_part 0
+%rep 64 / WIDE
+    vmovups [T + NS_X0 + r8 * 4 + nn_part], W0
+    vmovups [T + NS_X1 + r8 * 4 + nn_part], W0
+%assign nn_part nn_part + WIDE
+%endrep
+    add r9d, 15
+    shr r9d, 4
+    mov [T + TC.nn_blocks], r9d
+    mov dword [T + TC.nn_spot], 0
+    xor eax, eax
+.block:
+    call fit_block
+    inc eax
+    cmp eax, r9d
+    jb .block
+    vbroadcastss W0, [far_away]
+    vbroadcastss W1, [far_back]
+%assign nn_row 0
+%rep 4
+%assign nn_part 0
+%rep 64 / WIDE
+    vmovups [T + NN_BOX + nn_row * NN_ROW + rax * 4 + nn_part], W0
+    vmovups [T + NN_BOX + (nn_row + 4) * NN_ROW + rax * 4 + nn_part], W1
+%assign nn_part nn_part + WIDE
+%endrep
+%assign nn_row nn_row + 1
+%endrep
+    ret
+
+drop_path:
+    mov ebx, [T + NN_AT + rdx * 4]
+    mov eax, [T + NN_AT + rsi * 4]
+    mov ecx, [T + NN_KEY + rbx * 4]
+    mov [T + NN_AT + rdx * 4], eax
+    mov [T + NN_KEY + rax * 4], ecx
+    vcvtsi2ss xmm0, FP_SRC, dword [T + TC.posx]
+    vcvtsi2ss xmm1, FP_SRC, dword [T + TC.posy]
+    vsubss xmm2, xmm0, [T + NS_X0 + rbx * 4]
+    vsubss xmm3, xmm1, [T + NS_Y0 + rbx * 4]
+    vsubss xmm4, xmm0, [T + NS_X1 + rbx * 4]
+    vsubss xmm5, xmm1, [T + NS_Y1 + rbx * 4]
+    vmulss xmm2, xmm2, xmm2
+    vmulss xmm4, xmm4, xmm4
+    vfmadd231ss xmm2, xmm3, xmm3
+    vfmadd231ss xmm4, xmm5, xmm5
+    xor edx, edx
+    vucomiss xmm4, xmm2
+    setb dl
+    mov eax, [far_away]
+    mov [T + NS_X0 + rbx * 4], eax
+    mov [T + NS_X1 + rbx * 4], eax
+    push qword [T + NS_ID + rbx * 4]
+    push rdx
+    mov eax, ebx
+    shr eax, 4
+    mov [T + TC.nn_spot], eax
+    call fit_block
+    pop rdx
+    pop rcx
+    mov ecx, ecx
+    jmp emit_path
+
 measure:
     vxorpd xmm9, xmm9, xmm9
     lea r8, [T + PA_S]
@@ -615,6 +992,25 @@ emit_group:
     push OUT
     mov dword [T + TC.nn_n], 0
     call nn_build
+    mov eax, [T + TC.nn_n]
+    sub eax, NN_LEAST
+    cmp eax, 65536 - NN_LEAST
+    jae .plain
+    call index_paths
+    pop OUT
+.near:
+    cmp dword [T + TC.nn_n], 0
+    je .finished
+    call near_path
+    mov edx, eax
+    shr edx, 28
+    shl eax, 4
+    or edx, eax
+    dec dword [T + TC.nn_n]
+    mov esi, [T + TC.nn_n]
+    call drop_path
+    jmp .near
+.plain:
     pop OUT
 .rest:
     mov edx, [T + TC.nn_n]
@@ -801,6 +1197,14 @@ emit_span:
 %ifdef AVX2
 %include "src-avx2/flow.inc"
 %else
+%macro PUT_STEPS 0
+    valignd ymm2, ymm0, ymm3, 1
+    valignd ymm5, ymm1, ymm4, 1
+    vpsubd ymm2, ymm2, ymm3
+    vpsubd ymm5, ymm5, ymm4
+    vmovdqu [T + STEP_X + rcx * 4], ymm2
+    vmovdqu [T + STEP_Y + rcx * 4], ymm5
+%endmacro
 .forward:
     vcvtdq2pd zmm0, [r8 + rcx * 4]
     vcvtdq2pd zmm1, [r9 + rcx * 4]
@@ -810,6 +1214,9 @@ emit_span:
     vcvtpd2dq ymm1, zmm1
     vmovdqu [r10 + rcx * 4], ymm0
     vmovdqu [r11 + rcx * 4], ymm1
+    PUT_STEPS
+    vmovdqa ymm3, ymm0
+    vmovdqa ymm4, ymm1
     add ecx, 8
     cmp ecx, r12d
     jb .forward
@@ -833,11 +1240,15 @@ emit_span:
     vcvtpd2dq ymm1, zmm1
     vmovdqu [r10 + rcx * 4], ymm0
     vmovdqu [r11 + rcx * 4], ymm1
+    PUT_STEPS
+    vmovdqa ymm3, ymm0
+    vmovdqa ymm4, ymm1
     sub eax, 8
     add ecx, 8
     cmp ecx, r12d
     jb .backward
 .converted:
+    PUT_STEPS
     vbroadcastsd zmm13, [T + TC.flow]
     vbroadcastsd zmm14, [T + TC.loss]
     cmp r13d, ROLE_ROOF
@@ -907,12 +1318,8 @@ emit_span:
     cmp dword [T + TC.save + 40], 0
     jne .lengths_var
 .lengths:
-    vmovdqu ymm0, [r10 + rcx * 4 + 4]
-    vmovdqu ymm1, [r11 + rcx * 4 + 4]
-    vpsubd ymm0, ymm0, [r10 + rcx * 4]
-    vpsubd ymm1, ymm1, [r11 + rcx * 4]
-    vcvtdq2pd zmm0, ymm0
-    vcvtdq2pd zmm1, ymm1
+    vcvtdq2pd zmm0, [T + STEP_X + 32 + rcx * 4]
+    vcvtdq2pd zmm1, [T + STEP_Y + 32 + rcx * 4]
     vmulpd zmm0, zmm0, zmm0
     vfmadd231pd zmm0, zmm1, zmm1
     vsqrtpd zmm0, zmm0
@@ -946,12 +1353,8 @@ emit_span:
     jb .lengths
     jmp .lengths_done
 .lengths_var:
-    vmovdqu ymm0, [r10 + rcx * 4 + 4]
-    vmovdqu ymm1, [r11 + rcx * 4 + 4]
-    vpsubd ymm0, ymm0, [r10 + rcx * 4]
-    vpsubd ymm1, ymm1, [r11 + rcx * 4]
-    vcvtdq2pd zmm0, ymm0
-    vcvtdq2pd zmm1, ymm1
+    vcvtdq2pd zmm0, [T + STEP_X + 32 + rcx * 4]
+    vcvtdq2pd zmm1, [T + STEP_Y + 32 + rcx * 4]
     vmulpd zmm0, zmm0, zmm0
     vfmadd231pd zmm0, zmm1, zmm1
     vsqrtpd zmm0, zmm0
@@ -1523,10 +1926,7 @@ take_buffer:
 path_task:
     TRACE 4
     call path_layer
-    cmp dword [supports], 0
-    jne .built
     call settle_layer
-.built:
     TRACE 0
     cmp dword [seam], 2
     jne .emit
@@ -1568,6 +1968,7 @@ phase_paths:
     cmp eax, [nlayers]
     jae .done
     mov [T + TC.layer], eax
+    call load_rasters
     call path_task
     jmp phase_paths
 .done:

@@ -907,53 +907,6 @@ plan_segments:
     mov ecx, KEEP_BLOCKS / 64
     mov rax, -1
     rep stosq
-    mov r8, [layer_first]
-    mov r10d, [nlayers]
-    lea rdi, [T + SB_KEY]
-    xor ecx, ecx
-.lpt_fill:
-    mov rax, [r8 + rcx * 8 + 8]
-    sub rax, [r8 + rcx * 8]
-    not eax
-    shl rax, 32
-    or rax, rcx
-    mov [rdi + rcx * 8], rax
-    inc ecx
-    cmp ecx, r10d
-    jb .lpt_fill
-    mov r8, rdi
-    lea r9, [rdi + r10 * 8]
-    cmp r10d, 16
-    jbe .lpt_ins
-    call qsort_u64
-.lpt_ins:
-    lea rsi, [r8 + 8]
-.lpt_iloop:
-    cmp rsi, r9
-    jae .lpt_store
-    mov rax, [rsi]
-    mov rcx, rsi
-.lpt_shift:
-    mov rdx, [rcx - 8]
-    cmp rdx, rax
-    jbe .lpt_place
-    mov [rcx], rdx
-    sub rcx, 8
-    cmp rcx, r8
-    jne .lpt_shift
-.lpt_place:
-    mov [rcx], rax
-    add rsi, 8
-    jmp .lpt_iloop
-.lpt_store:
-    lea rdi, [layer_order]
-    xor ecx, ecx
-.lpt_out:
-    mov eax, [r8 + rcx * 8]
-    mov [rdi + rcx * 4], eax
-    inc ecx
-    cmp ecx, r10d
-    jb .lpt_out
     ret
 .large:
     FAIL "panasm: the mesh has too many triangles for this layer height"

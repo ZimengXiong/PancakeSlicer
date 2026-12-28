@@ -114,3 +114,78 @@ wave_table:
     cmp ecx, [T + TC.nlines]
     jb .block
     ret
+
+%macro WAVE_CONSTANTS 0
+    mov eax, [T + TC.wave_pitch]
+    add eax, eax
+    vcvtsi2sd xmm0, xmm0, eax
+    vmovsd xmm1, [one]
+    vdivsd xmm0, xmm1, xmm0
+    vbroadcastsd ymm15, xmm0
+    vbroadcastsd ymm14, [count_slack]
+    vpbroadcastd xmm7, [int_one]
+    vpmovzxdq ymm13, xmm7
+    vpxor xmm12, xmm12, xmm12
+%endmacro
+%macro WAVES_INSIDE 0
+    mov rax, [T + TC.wave_even]
+    vpbroadcastd xmm8, [rax + rbx * 4]
+    vpbroadcastd xmm0, [T + TC.wave_shift]
+    vpaddd xmm8, xmm8, xmm0
+    mov rax, [T + TC.wave_odd]
+    vpbroadcastd xmm9, [rax + rbx * 4]
+    vpbroadcastd xmm0, [T + TC.wave_shift + 4]
+    vpaddd xmm9, xmm9, xmm0
+    vpxor xmm10, xmm10, xmm10
+    vpxor xmm11, xmm11, xmm11
+%%chunk:
+    vmovd xmm6, ebp
+    vpbroadcastd xmm6, xmm6
+    vpcmpgtd xmm6, xmm6, [iota]
+    vpmovsxdq ymm6, xmm6
+    vmovdqu xmm0, [T + SP_A + rcx * 4]
+    vmovdqu xmm1, [T + SP_B + rcx * 4]
+    vpsubd xmm2, xmm0, xmm8
+    vpsubd xmm3, xmm1, xmm8
+    vpsubd xmm4, xmm0, xmm9
+    vpsubd xmm5, xmm1, xmm9
+    vcvtdq2pd ymm2, xmm2
+    vcvtdq2pd ymm3, xmm3
+    vcvtdq2pd ymm4, xmm4
+    vcvtdq2pd ymm5, xmm5
+    vfmsub213pd ymm2, ymm15, ymm14
+    vfmadd213pd ymm3, ymm15, ymm14
+    vfmsub213pd ymm4, ymm15, ymm14
+    vfmadd213pd ymm5, ymm15, ymm14
+    vroundpd ymm2, ymm2, 10
+    vroundpd ymm3, ymm3, 9
+    vroundpd ymm4, ymm4, 10
+    vroundpd ymm5, ymm5, 9
+%assign reg 2
+%rep 4
+    vcvtpd2dq xmm%[reg], ymm%[reg]
+%if reg & 1
+    vpaddd xmm%[reg], xmm%[reg], xmm7
+%endif
+    vpmaxsd xmm%[reg], xmm%[reg], xmm12
+    vpmovzxdq ymm%[reg], xmm%[reg]
+    vpsllvq ymm%[reg], ymm13, ymm%[reg]
+%assign reg reg + 1
+%endrep
+    vpsubq ymm3, ymm3, ymm2
+    vpsubq ymm5, ymm5, ymm4
+    vpand ymm3, ymm3, ymm6
+    vpand ymm5, ymm5, ymm6
+    vpor ymm10, ymm10, ymm3
+    vpor ymm11, ymm11, ymm5
+    add ecx, 4
+    sub ebp, 4
+    ja %%chunk
+    vpunpcklqdq ymm0, ymm10, ymm11
+    vpunpckhqdq ymm1, ymm10, ymm11
+    vpor ymm0, ymm0, ymm1
+    vextracti128 xmm1, ymm0, 1
+    vpor xmm0, xmm0, xmm1
+    vmovq rax, xmm0
+    vpextrq rdx, xmm0, 1
+%endmacro

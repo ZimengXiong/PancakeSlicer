@@ -501,15 +501,23 @@ hatch_keep:
 
 hatch_cells:
     mov dword [T + TC.plain], 1
-    jmp hatch.whole
+    jmp hatch.cross
+
+hatch_sorted:
+    mov dword [T + TC.plain], 1
+    call hatch.start
+    lea r11, [T + CROSS_SORT]
+    jmp hatch.finish
 
 hatch:
     mov dword [T + TC.plain], 0
-.whole:
     call .start
     lea r11, [T + CROSS_SORT]
     jmp .finish
 .start:
+    call .cross
+    jmp .tally
+.cross:
     mov [T + TC.dir], eax
     mov r8, [rsi + SET.x]
     mov r9, [rsi + SET.y]
@@ -614,15 +622,6 @@ hatch:
     mov [T + TC.nlines], eax
     cmp eax, LINES - 32
     ja too_complex
-    lea rsi, [T + LINE_COUNT]
-    lea ecx, [rax + 16]
-    shr ecx, 4
-    ZERO64
-.clear:
-    CLEAR64 rsi
-    add rsi, 64
-    dec ecx
-    jns .clear
 
 %ifndef AVX2
     vpbroadcastd zmm30, [int_bias]
@@ -659,6 +658,18 @@ hatch:
     jz .crossed
     call .flush
 .crossed:
+    ret
+.tally:
+    mov eax, [T + TC.nlines]
+    lea rsi, [T + LINE_COUNT]
+    lea ecx, [rax + 16]
+    shr ecx, 4
+    ZERO64
+.clear:
+    CLEAR64 rsi
+    add rsi, 64
+    dec ecx
+    jns .clear
     lea r8, [T + CROSS_LINE]
     lea rsi, [T + LINE_COUNT]
     mov ebp, [T + TC.ncross]
