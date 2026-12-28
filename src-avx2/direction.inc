@@ -13,6 +13,7 @@
     vmovupd [rdi + rcx * 8], ymm0
     vmovupd [rbp + rcx * 8], ymm1
     vmovupd [r14 + rcx * 8], ymm2
+    vminpd ymm4, ymm4, ymm2
     vcvtpd2ps xmm0, ymm0
     vcvtpd2ps xmm1, ymm1
     vcvtpd2ps xmm2, ymm2

@@ -719,6 +719,8 @@ Lraw_offset_contour:
     ldr q22, [x12], #16
     ldr q23, [x13], #16
     ldr w15, [x28, #TC.track]
+    mov v26.16b, v30.16b
+    mov v27.16b, v30.16b
     cbz w15, Lraw_offset_dir_notrack
     area x6, FX
     area x7, FY
@@ -758,6 +760,8 @@ Lraw_offset_direction:
     stp q0, q1, [x2], #32
     stp q2, q3, [x3], #32
     stp q4, q5, [x0], #32
+    fmin v26.2d, v26.2d, v4.2d
+    fmin v27.2d, v27.2d, v5.2d
     fcvtn v0.2s, v0.2d
     fcvtn2 v0.4s, v1.2d
     fcvtn v2.2s, v2.2d
@@ -803,10 +807,50 @@ Lraw_offset_dir_notrack:
     stp q0, q1, [x2], #32
     stp q2, q3, [x3], #32
     stp q4, q5, [x0], #32
+    fmin v26.2d, v26.2d, v4.2d
+    fmin v27.2d, v27.2d, v5.2d
     add w1, w1, #4
     cmp w1, w22
     b.lo Lraw_offset_dir_notrack
 Lraw_offset_dir_wrap:
+    fmin v26.2d, v26.2d, v27.2d
+    fminp d26, v26.2d
+    fcmp d26, #0.0
+    b.ne Lraw_offset_directed
+    movi v0.2d, #0
+    movi v1.2d, #0
+    mov w1, w22
+Lraw_offset_carry_from:
+    cmp w1, w21
+    b.eq Lraw_offset_carry_all
+    sub w1, w1, #1
+    ldr x0, [x23, x1, lsl #3]
+    cbz x0, Lraw_offset_carry_from
+    ldr d0, [x5, x1, lsl #3]
+    ldr d1, [x20, x1, lsl #3]
+Lraw_offset_carry_all:
+    area x6, FX
+    area x7, FY
+    mov w1, w21
+Lraw_offset_carry_edge:
+    ldr x0, [x23, x1, lsl #3]
+    cbz x0, Lraw_offset_carry_set
+    ldr d0, [x5, x1, lsl #3]
+    ldr d1, [x20, x1, lsl #3]
+    b Lraw_offset_carry_next
+Lraw_offset_carry_set:
+    str d0, [x5, x1, lsl #3]
+    str d1, [x20, x1, lsl #3]
+    cbz w15, Lraw_offset_carry_next
+    fcvt s2, d0
+    fcvt s3, d1
+    str s2, [x6, x1, lsl #2]
+    str s3, [x7, x1, lsl #2]
+Lraw_offset_carry_next:
+    add w1, w1, #1
+    cmp w1, w22
+    b.lo Lraw_offset_carry_edge
+Lraw_offset_directed:
     add x16, x5, x22, lsl #3
     ldr x0, [x16, #-8]
     add x16, x5, x21, lsl #3

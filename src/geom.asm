@@ -536,6 +536,11 @@ raw_offset:
     lea rdi, [T + UX]
     lea rbp, [T + UY]
     lea r14, [T + LEN]
+%ifdef AVX2
+    vmovapd ymm4, ymm15
+%else
+    vmovapd zmm4, zmm30
+%endif
     cmp dword [T + TC.track], 0
     je .direction_nof
 .direction:
@@ -557,6 +562,7 @@ raw_offset:
     vmovupd [rdi + rcx * 8], zmm0
     vmovupd [rbp + rcx * 8], zmm1
     vmovupd [r14 + rcx * 8], zmm2
+    vminpd zmm4, zmm4, zmm2
     vcvtpd2ps ymm0, zmm0
     vcvtpd2ps ymm1, zmm1
     vcvtpd2ps ymm2, zmm2
@@ -588,6 +594,7 @@ raw_offset:
     vmovupd [rdi + rcx * 8], ymm0
     vmovupd [rbp + rcx * 8], ymm1
     vmovupd [r14 + rcx * 8], ymm2
+    vminpd ymm4, ymm4, ymm2
     add ecx, 4
 %else
     vmovdqu ymm0, [r8 + rcx * 4 + 4]
@@ -605,11 +612,24 @@ raw_offset:
     vmovupd [rdi + rcx * 8], zmm0
     vmovupd [rbp + rcx * 8], zmm1
     vmovupd [r14 + rcx * 8], zmm2
+    vminpd zmm4, zmm4, zmm2
     add ecx, 8
 %endif
     cmp ecx, r13d
     jb .direction_nof
 .direction_done:
+%ifdef AVX2
+    vxorpd xmm5, xmm5, xmm5
+    vcmppd ymm5, ymm4, ymm5, 0
+    vmovmskpd eax, ymm5
+    test eax, eax
+%else
+    vptestnmq k1, zmm4, zmm4
+    kortestb k1, k1
+%endif
+    jz .directed
+    call .carry
+.directed:
     mov rax, [rdi + r13 * 8 - 8]
     mov [rdi + r12 * 8 - 8], rax
     mov rax, [rbp + r13 * 8 - 8]
@@ -782,6 +802,42 @@ raw_offset:
     pop r9
     pop r8
     jmp .contour
+.carry:
+    vxorpd xmm0, xmm0, xmm0
+    vxorpd xmm1, xmm1, xmm1
+    mov ecx, r13d
+.carry_from:
+    cmp ecx, r12d
+    je .carry_all
+    dec ecx
+    cmp qword [r14 + rcx * 8], 0
+    je .carry_from
+    vmovsd xmm0, [rdi + rcx * 8]
+    vmovsd xmm1, [rbp + rcx * 8]
+.carry_all:
+    mov ecx, r12d
+.carry_edge:
+    cmp qword [r14 + rcx * 8], 0
+    je .carry_set
+    vmovsd xmm0, [rdi + rcx * 8]
+    vmovsd xmm1, [rbp + rcx * 8]
+    jmp .carry_next
+.carry_set:
+    vmovsd [rdi + rcx * 8], xmm0
+    vmovsd [rbp + rcx * 8], xmm1
+    cmp dword [T + TC.track], 0
+    je .carry_next
+    vcvtsd2ss xmm2, xmm0, xmm0
+    lea rax, [T + FX]
+    vmovss [rax + rcx * 4], xmm2
+    vcvtsd2ss xmm2, xmm1, xmm1
+    lea rax, [T + FY]
+    vmovss [rax + rcx * 4], xmm2
+.carry_next:
+    inc ecx
+    cmp ecx, r13d
+    jb .carry_edge
+    ret
 .zero_fast:
 %ifdef AVX2
     vpbroadcastd ymm10, [jitter_mul]
