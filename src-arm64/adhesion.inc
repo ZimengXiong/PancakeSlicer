@@ -350,45 +350,31 @@ Lclip_adhesion_mark:
     add w0, w0, w0
     mov w13, #5000
     add w0, w0, w13
-    mov w2, #0
     mov w5, #10000
     udiv w12, w0, w5
-    msub w2, w12, w5, w0
-    mov w0, w12
-    str w0, [x28, #TC.save + 168]
+    add w13, w12, w12, lsl #12
+    mov w14, #1
+    add w2, w14, w12, lsl #1
+    lsl w14, w14, w2
+    sub w14, w14, #1
+    area x15, BRIM_CELLS
+    area x16, BRIM_MAP+8192
 Lclip_adhesion_sample_mark:
     sub w1, w1, #1
-    add x16, x28, x1, lsl #2
-    area_add x16, x16, BRIM_CELLS
-    ldr w5, [x16]
-    ldr w2, [x28, #TC.save + 168]
-    lsl w0, w2, #12
-    sub w5, w5, w0
-    sub w5, w5, w2
-    lsl w2, w2, #1
-    add w2, w2, #1
-    str x1, [sp, #-16]!
-    mov w1, w2
+    ldr w5, [x15, x1, lsl #2]
+    sub w5, w5, w13
+    and w0, w5, #7
+    asr w5, w5, #3
+    add x17, x16, w5, sxtw
+    lsl w0, w14, w0
+    mov w5, w2
 Lclip_adhesion_mark_row:
-    mov w0, w2
-Lclip_adhesion_mark_bit:
-    area x16, BRIM_MAP+8192
-    asr w13, w5, #5
-    add x16, x16, w13, sxtw #2
-    ldr w12, [x16]
-    mov w14, #1
-    lsl w14, w14, w5
-    orr w12, w12, w14
-    str w12, [x16]
-    add w5, w5, #1
-    subs w0, w0, #1
-    b.ne Lclip_adhesion_mark_bit
-    sub w5, w5, w2
-    mov w13, #4096
-    add w5, w5, w13
-    subs w1, w1, #1
+    ldr w12, [x17]
+    orr w12, w12, w0
+    str w12, [x17]
+    add x17, x17, #512
+    subs w5, w5, #1
     b.ne Lclip_adhesion_mark_row
-    ldr x1, [sp], #16
     cbnz w1, Lclip_adhesion_sample_mark
 Lclip_adhesion_attach:
     ldr x2, [sp], #16

@@ -708,6 +708,84 @@ Lscan_done:
 order_events:
     area x5, EV_T
     mov w6, w20
+    mov w3, w4
+    mov w12, #31
+Lorder_check:
+    ldr w3, [x9, x3, lsl #2]
+    cbz w3, Lorder_group
+    subs w12, w12, #1
+    b.ne Lorder_check
+    add x12, x28, #SCRATCH
+    add x12, x12, #1024
+    movi v0.16b, #0
+    mov w13, #1024
+Lorder_clear:
+    sub w13, w13, #16
+    str q0, [x12, x13]
+    cbnz w13, Lorder_clear
+    mov w13, #256
+    ucvtf d2, w13
+    mov w19, #255
+    ldr w3, [x10, x6, lsl #2]
+Lorder_count:
+    ldr d0, [x5, x3, lsl #3]
+    fmul d0, d0, d2
+    fcvtzu w13, d0
+    cmp w13, w19
+    csel w13, w13, w19, lo
+    ldr w14, [x12, x13, lsl #2]
+    add w14, w14, #1
+    cmp w14, #32
+    b.hi Lorder_group
+    str w14, [x12, x13, lsl #2]
+    ldr w3, [x9, x3, lsl #2]
+    cbnz w3, Lorder_count
+    mov w13, #0
+    mov w14, w6
+Lorder_prefix:
+    ldr w15, [x12, x13, lsl #2]
+    str w14, [x12, x13, lsl #2]
+    add w14, w14, w15
+    add w13, w13, #1
+    cmp w13, #256
+    b.lo Lorder_prefix
+    ldr w3, [x10, x6, lsl #2]
+    mov w20, w14
+Lorder_scatter:
+    ldr d0, [x5, x3, lsl #3]
+    fmul d0, d0, d2
+    fcvtzu w13, d0
+    cmp w13, w19
+    csel w13, w13, w19, lo
+    ldr w14, [x12, x13, lsl #2]
+    str w3, [x11, x14, lsl #2]
+    add w14, w14, #1
+    str w14, [x12, x13, lsl #2]
+    ldr w3, [x9, x3, lsl #2]
+    cbnz w3, Lorder_scatter
+    mov w13, w6
+Lorder_rank:
+    ldr w3, [x11, x13, lsl #2]
+    ldr d0, [x5, x3, lsl #3]
+    str w2, [x11, x13, lsl #2]
+    mov w14, w13
+Lorder_shift:
+    cmp w14, w6
+    b.eq Lorder_place
+    sub w15, w14, #1
+    ldr w16, [x10, x15, lsl #2]
+    ldr d1, [x5, x16, lsl #3]
+    fcmp d0, d1
+    b.gt Lorder_place
+    str w16, [x10, x14, lsl #2]
+    mov w14, w15
+    b Lorder_shift
+Lorder_place:
+    str w3, [x10, x14, lsl #2]
+    add w13, w13, #1
+    cmp w13, w20
+    b.lo Lorder_rank
+    ret
 Lorder_group:
     mov w7, w20
     add w20, w20, #1
