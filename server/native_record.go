@@ -169,7 +169,7 @@ func bindNativeRecord(raw []byte, c Config, j *Job) []byte {
 			if summary["clearance_checked"] == "1" {
 				clearance := map[string]any{"checked": true}
 				if previous, ok := report["clearance"].(map[string]any); ok {
-					for _, key := range []string{"clearance_override", "duct_grazes"} {
+					for _, key := range []string{"clearance_override", "duct_grazes", "max_contact_mm"} {
 						if value, exists := previous[key]; exists {
 							clearance[key] = value
 						}
@@ -205,6 +205,25 @@ func bindNativeRecord(raw []byte, c Config, j *Job) []byte {
 		var warnings []string
 		json.Unmarshal(record["object_warnings"], &warnings)
 		record["object_warnings"], _ = json.Marshal(append(warnings, touches...))
+	}
+	if tipDrag := curvedTipDragWarnings(record["nonplanar_report"], record["inputs"], j); len(tipDrag) > 0 {
+		var existing, warnings []json.RawMessage
+		json.Unmarshal(record["warnings"], &existing)
+		for _, item := range existing {
+			var meta struct {
+				Code string `json:"code"`
+			}
+			if json.Unmarshal(item, &meta) == nil && meta.Code == "curved_tip_drag" {
+				continue
+			}
+			warnings = append(warnings, item)
+		}
+		for _, w := range tipDrag {
+			if encoded, err := json.Marshal(w); err == nil {
+				warnings = append(warnings, encoded)
+			}
+		}
+		record["warnings"], _ = json.Marshal(warnings)
 	}
 	if len(failures) > 0 {
 		record["could_not_curve"], _ = json.Marshal(failures)
@@ -406,6 +425,119 @@ func ductGrazedObjects(raw json.RawMessage, j *Job) (failures []map[string]any, 
 			"try_ignore_duct": true})
 	}
 	return failures, warnings
+}
+
+var curvedConeModes = map[string]bool{
+	"nonplanar_top": true, "smooth_morph": true, "stress": true,
+	"conformal_layers": true, "slant": true, "auto": true, "oneshot": true,
+}
+
+func effectiveConeTolerance(mode string, reported float64) float64 {
+	if reported > 0 {
+		return reported
+	}
+	if curvedConeModes[mode] {
+		return 0.13
+	}
+	return 0
+}
+
+func isRotaryKinematics(kinematics, mode string) bool {
+	k := strings.TrimSpace(strings.ToLower(kinematics))
+	return mode == "field" || (k != "" && k != "none")
+}
+
+func headTipFlatRadius(rawInputs json.RawMessage) float64 {
+	var inputs struct {
+		Head struct {
+			File string `json:"file"`
+		} `json:"head"`
+	}
+	if json.Unmarshal(rawInputs, &inputs) != nil || inputs.Head.File == "" {
+		return 0
+	}
+	var head struct {
+		Nozzle struct {
+			TipFlatRadius float64 `json:"tip_flat_radius"`
+		} `json:"nozzle"`
+	}
+	if b, err := os.ReadFile(inputs.Head.File); err == nil && json.Unmarshal(b, &head) == nil && head.Nozzle.TipFlatRadius > 0 {
+		return head.Nozzle.TipFlatRadius
+	}
+	return 0
+}
+
+func curvedTipDragWarnings(raw, rawInputs json.RawMessage, j *Job) []map[string]any {
+	var report struct {
+		Objects []struct {
+			Name        string  `json:"name"`
+			Mode        string  `json:"mode"`
+			CurvedShare float64 `json:"curved_share"`
+			ConeTol     float64 `json:"effective_cone_tolerance_mm"`
+		} `json:"objects"`
+		Clearance struct {
+			Hits       int     `json:"hits"`
+			Grazes     int     `json:"cone_graze_moves"`
+			MaxContact float64 `json:"max_contact_mm"`
+		} `json:"clearance"`
+	}
+	if j == nil || !previewableRequest(j.Request) || json.Unmarshal(raw, &report) != nil || report.Clearance.Hits > 0 {
+		return nil
+	}
+	if report.Clearance.Grazes <= 0 && report.Clearance.MaxContact <= 0 {
+		return nil
+	}
+	settings := gcodeSettings(j.OutputPath("gcode"), "layer_height", "nonplanar_kinematics")
+	layerHeight, err := strconv.ParseFloat(strings.TrimSpace(settings["layer_height"]), 64)
+	if err != nil || layerHeight <= 0 {
+		return nil
+	}
+	tipFlat := headTipFlatRadius(rawInputs)
+	var out []map[string]any
+	for _, o := range report.Objects {
+		if o.Mode == "" || o.Mode == "off" || o.CurvedShare <= 0 || isRotaryKinematics(settings["nonplanar_kinematics"], o.Mode) {
+			continue
+		}
+		tol := effectiveConeTolerance(o.Mode, o.ConeTol)
+		deepContact := report.Clearance.MaxContact > layerHeight+0.005
+		thinGraze := report.Clearance.Grazes > 0 && tol > layerHeight+0.005
+		if !deepContact && !thinGraze {
+			continue
+		}
+		params := map[string]any{
+			"layer_height":   r2(layerHeight),
+			"cone_tolerance": r2(tol),
+		}
+		if report.Clearance.Grazes > 0 {
+			params["moves"] = report.Clearance.Grazes
+		}
+		if report.Clearance.MaxContact > 0 {
+			params["max_contact"] = r2(report.Clearance.MaxContact)
+		}
+		var detail string
+		if thinGraze {
+			detail = strconv.Itoa(report.Clearance.Grazes) + " curved moves graze the print within the " +
+				strconv.FormatFloat(r2(tol), 'f', -1, 64) + " mm nozzle tolerance, which exceeds the " +
+				strconv.FormatFloat(r2(layerHeight), 'f', -1, 64) + " mm layer height"
+		} else {
+			detail = "Nozzle tip contact reaches " + strconv.FormatFloat(r2(report.Clearance.MaxContact), 'f', -1, 64) +
+				" mm on curved moves, which exceeds the " + strconv.FormatFloat(r2(layerHeight), 'f', -1, 64) + " mm layer height"
+		}
+		if tipFlat > 0 {
+			safeDeg := int(math.Round(math.Atan(layerHeight/tipFlat) * 180 / math.Pi))
+			params["tip_flat_radius"] = r2(tipFlat)
+			params["safe_angle_deg"] = safeDeg
+			detail += " (a " + strconv.FormatFloat(r2(tipFlat), 'f', -1, 64) + " mm flat nozzle tip clears slopes up to ~" +
+				strconv.Itoa(safeDeg) + "° cleanly here)"
+		}
+		detail += ". Use a thicker layer height or lower the maximum curved top angle."
+		entry := map[string]any{"code": "curved_tip_drag", "params": params, "detail": detail}
+		if o.Name != "" {
+			entry["object"] = o.Name
+		}
+		out = append(out, entry)
+	}
+	return out
 }
 
 func gcodeSettings(path string, keys ...string) map[string]string {

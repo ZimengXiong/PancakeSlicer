@@ -53,6 +53,9 @@ const WARNING_TEXTS: Record<string, ((p: Record<string, unknown>) => string) | n
   clearance_repaired: () => 'Curved moves were adjusted so the print head stays clear',
   clearance_repair_summary: () => 'Curved moves were adjusted so the print head stays clear',
   clearance_residual_hits: (p) => `${n(p.moves)} curved moves still brush the printed part`,
+  curved_tip_drag: (p) => p.moves
+    ? `${n(p.moves)} curved moves may drag the nozzle tip through ${p.layer_height} mm layers`
+    : `Nozzle tip contact (${p.max_contact} mm) exceeds the ${p.layer_height} mm layer height on curved tops`,
   wave_hits: (p) => `${n(p.moves)} wave moves would hit the printed part`,
   mesh_repaired: () => 'Auto-repaired mesh on import',
   floating_regions: () => 'Floating overhangs detected—try rotating the model or turning on supports',
@@ -81,7 +84,7 @@ const WARNING_TEXTS: Record<string, ((p: Record<string, unknown>) => string) | n
 };
 const WITH_DETAIL = new Set(['curved_top_flat_share', 'curved_shells_only', 'smooth_morph_limited', 'stress_limited', 'stress_infill_skipped', 'stress_walls_skipped', 'auto_printed_curved', 'auto_switched_flat',
   'slant_flat', 'multiplanar_auto', 'rotary_planar', 'filament_changes_not_reduced', 'sublayer_walls_skipped', 'loop_pile_skipped', 'brick_walls_skipped', 'brick_walls_limited', 'vase_waves_skipped', 'vase_waves_limited', 'atom_toolpath_note', 'may_need_support',
-  'precise_seam', 'imex_mode_fallback', 'clearance_hits', 'clearance_repair_summary', 'clearance_residual_hits', 'head_profile_fallback']);
+  'precise_seam', 'imex_mode_fallback', 'clearance_hits', 'clearance_repair_summary', 'clearance_residual_hits', 'curved_tip_drag', 'head_profile_fallback']);
 
 export function warningText(w: EngineWarning): string | null {
   if (w.code === 'object_warning' || w.code === 'settings_warning') return w.detail ?? null;
@@ -108,7 +111,7 @@ export function plainWarnings(warnings: EngineWarning[], objectNames: string[]):
   });
 }
 
-export const RISKS = new Set(['object_warning', 'clearance_hits', 'clearance_residual_hits']);
+export const RISKS = new Set(['object_warning', 'clearance_hits', 'clearance_residual_hits', 'curved_tip_drag']);
 export const riskTexts = (warnings: EngineWarning[] | undefined, objectNames: string[]) =>
   [...new Set(plainWarnings(warnings ?? [], objectNames).flatMap((w) => w.text && RISKS.has(w.code) ? [w.text] : []))];
 export const detailTexts = (warnings: EngineWarning[] | undefined, objectNames: string[]) =>

@@ -595,15 +595,17 @@ type inspectAdhesion struct {
 }
 
 type inspectNonplanar struct {
-	Method    string   `json:"method"`
-	Curved    *float64 `json:"curved_top_area_mm2"`
-	Flat      *float64 `json:"flat_top_area_mm2"`
-	VaryPct   float64  `json:"pct_top_paths_z_var_gt_0_02mm"`
-	P50       float64  `json:"z_range_p50_mm"`
-	P90       float64  `json:"z_range_p90_mm"`
-	Clearance *float64 `json:"min_clearance_mm"`
-	Hits      int      `json:"hit_moves"`
-	Grazes    int      `json:"graze_moves"`
+	Method        string   `json:"method"`
+	Curved        *float64 `json:"curved_top_area_mm2"`
+	Flat          *float64 `json:"flat_top_area_mm2"`
+	VaryPct       float64  `json:"pct_top_paths_z_var_gt_0_02mm"`
+	P50           float64  `json:"z_range_p50_mm"`
+	P90           float64  `json:"z_range_p90_mm"`
+	Clearance     *float64 `json:"min_clearance_mm"`
+	MaxContact    *float64 `json:"max_contact_mm,omitempty"`
+	ConeTolerance *float64 `json:"cone_tolerance_mm,omitempty"`
+	Hits          int      `json:"hit_moves"`
+	Grazes        int      `json:"graze_moves"`
 }
 
 type SliceInspect struct {
@@ -643,13 +645,17 @@ type inspectRecord struct {
 	} `json:"totals"`
 	Report struct {
 		Clearance struct {
-			Hits   int `json:"hits"`
-			Grazes int `json:"cone_graze_moves"`
+			Hits       int     `json:"hits"`
+			Grazes     int     `json:"cone_graze_moves"`
+			MaxContact float64 `json:"max_contact_mm"`
 		} `json:"clearance"`
 		Objects []struct {
-			Curved   float64  `json:"curved_top_mm2"`
-			Flat     float64  `json:"flat_top_mm2"`
-			Warnings []string `json:"warnings"`
+			Mode        string   `json:"mode"`
+			CurvedShare float64  `json:"curved_share"`
+			Curved      float64  `json:"curved_top_mm2"`
+			Flat        float64  `json:"flat_top_mm2"`
+			ConeTol     float64  `json:"effective_cone_tolerance_mm"`
+			Warnings    []string `json:"warnings"`
 		} `json:"objects"`
 	} `json:"nonplanar_report"`
 	Warnings []string `json:"object_warnings"`
@@ -840,6 +846,21 @@ func buildInspect(j *Job, st *moveStream, a *analysis) *SliceInspect {
 		np.Clearance = rnd(a.minClearance)
 	}
 	np.Hits, np.Grazes = rec.Report.Clearance.Hits, rec.Report.Clearance.Grazes
+	if rec.Report.Clearance.MaxContact > 0 {
+		np.MaxContact = rnd(rec.Report.Clearance.MaxContact)
+	}
+	coneTol := 0.0
+	for _, o := range rec.Report.Objects {
+		if o.CurvedShare > 0 && o.Mode != "" && o.Mode != "off" && o.Mode != "field" {
+			coneTol = max(coneTol, effectiveConeTolerance(o.Mode, o.ConeTol))
+		}
+	}
+	if coneTol == 0 && np.Grazes > 0 {
+		coneTol = effectiveConeTolerance(np.Method, 0)
+	}
+	if coneTol > 0 {
+		np.ConeTolerance = rnd(coneTol)
+	}
 	seen := map[string]bool{}
 	warnings := rec.Warnings
 	for _, o := range rec.Report.Objects {
