@@ -441,6 +441,109 @@ func TestInspectChecks(t *testing.T) {
 	}
 }
 
+func TestInspectCurvedTipDrag(t *testing.T) {
+	run := func(layerHeight, coneTol, maxContact float64, grazes, hits int, kinematics string) inspectCheck {
+		st := &moveStream{moves: []move{{}}}
+		slab(st, 2, 0.2, 10)
+		a := analyze(st)
+		report := &SliceInspect{}
+		report.Summary.LayerHeight = layerHeight
+		report.Nonplanar.Method = "nonplanar_top"
+		report.Nonplanar.Hits = hits
+		report.Nonplanar.Grazes = grazes
+		if coneTol > 0 {
+			report.Nonplanar.ConeTolerance = rnd(coneTol)
+		}
+		if maxContact > 0 {
+			report.Nonplanar.MaxContact = rnd(maxContact)
+		}
+		j := &Job{Dir: t.TempDir()}
+		cfg := map[string]string{"layer_height": fmt.Sprintf("%g", layerHeight)}
+		if kinematics != "" {
+			cfg["nonplanar_kinematics"] = kinematics
+		}
+		report.deepen(j, a, cfg)
+		for _, c := range report.Checks {
+			if c.ID == "clearance" {
+				return c
+			}
+		}
+		t.Fatal("missing clearance check")
+		return inspectCheck{}
+	}
+	if c := run(0.08, 0.13, 0, 15835, 0, ""); c.Status != "warn" || !strings.Contains(c.Message, "15835 curved moves") {
+		t.Errorf("expected thin-layer graze warn, got %+v", c)
+	}
+	if c := run(0.08, 0.05, 0.12, 0, 0, ""); c.Status != "warn" || !strings.Contains(c.Message, "0.12 mm") {
+		t.Errorf("expected deep contact warn, got %+v", c)
+	}
+	if c := run(0.20, 0.13, 0.12, 15835, 0, ""); c.Status != "pass" {
+		t.Errorf("expected 0.20 mm pass, got %+v", c)
+	}
+	if c := run(0.16, 0.13, 0.10, 500, 0, ""); c.Status != "pass" {
+		t.Errorf("expected 0.16 mm pass, got %+v", c)
+	}
+	if c := run(0.08, 0.13, 0.04, 0, 0, ""); c.Status != "pass" {
+		t.Errorf("expected 0.08 mm without grazes/deep contact to pass, got %+v", c)
+	}
+	if c := run(0.08, 0.13, 0.12, 15835, 0, "tilt"); c.Status != "pass" {
+		t.Errorf("expected rotary kinematics pass, got %+v", c)
+	}
+}
+
+func TestCurvedTipDragWarnings(t *testing.T) {
+	dir := t.TempDir()
+	headFile := filepath.Join(dir, "head.json")
+	if err := os.WriteFile(headFile, []byte(`{"nozzle":{"tip_flat_radius":0.3}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	bind := func(layerHeight, kinematics string, hits, grazes int, maxContact float64) []map[string]any {
+		j := &Job{Dir: t.TempDir(), Request: JobRequest{Output: "gcode"}}
+		gcode := fmt.Sprintf("; layer_height = %s\n", layerHeight)
+		if kinematics != "" {
+			gcode += fmt.Sprintf("; nonplanar_kinematics = %s\n", kinematics)
+		}
+		if err := os.MkdirAll(filepath.Dir(j.OutputPath("gcode")), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(j.OutputPath("gcode"), []byte(gcode), 0600); err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(map[string]any{
+			"inputs": map[string]any{"head": map[string]any{"file": headFile}},
+			"nonplanar_report": map[string]any{
+				"clearance": map[string]any{"checked": true, "hits": hits, "cone_graze_moves": grazes, "max_contact_mm": maxContact},
+				"objects":   []map[string]any{{"name": "Bin", "mode": "nonplanar_top", "curved_share": 0.4, "effective_cone_tolerance_mm": 0.13}},
+			},
+		})
+		out := bindNativeRecord(raw, Config{}, j)
+		var rec struct {
+			Warnings []map[string]any `json:"warnings"`
+		}
+		if err := json.Unmarshal(out, &rec); err != nil {
+			t.Fatal(err)
+		}
+		return rec.Warnings
+	}
+	ws := bind("0.08", "", 0, 15835, 0.12)
+	if len(ws) != 1 || ws[0]["code"] != "curved_tip_drag" || ws[0]["object"] != "Bin" {
+		t.Fatalf("unexpected warnings: %+v", ws)
+	}
+	params := ws[0]["params"].(map[string]any)
+	if params["safe_angle_deg"] != float64(15) || params["moves"] != float64(15835) || params["tip_flat_radius"] != float64(0.3) {
+		t.Errorf("unexpected params: %+v", params)
+	}
+	if len(bind("0.16", "", 0, 15835, 0.12)) != 0 {
+		t.Error("expected no warning at 0.16 mm")
+	}
+	if len(bind("0.08", "", 3, 15835, 0.12)) != 0 {
+		t.Error("expected no tip-drag warning when hard hits are already present")
+	}
+	if len(bind("0.08", "tilt", 0, 15835, 0.12)) != 0 {
+		t.Error("expected no warning for rotary kinematics")
+	}
+}
+
 func TestMergePatch(t *testing.T) {
 	got := string(mergePatch(json.RawMessage(`{"a":1,"b":{"c":1,"d":2},"e":[1]}`), json.RawMessage(`{"a":null,"b":{"c":3},"e":[2],"f":"x"}`)))
 	if got != `{"b":{"c":3,"d":2},"e":[2],"f":"x"}` {

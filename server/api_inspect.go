@@ -256,10 +256,10 @@ func (out *SliceInspect) deepen(j *Job, a *analysis, config map[string]string) {
 			out.Settings[key] = logPrefix(value, 200)
 		}
 	}
-	out.Checks = out.check(a)
+	out.Checks = out.check(a, config)
 }
 
-func (out *SliceInspect) check(a *analysis) []inspectCheck {
+func (out *SliceInspect) check(a *analysis, config map[string]string) []inspectCheck {
 	list := []inspectCheck{}
 	add := func(id string, bad bool, layer int, good, message string, args ...any) {
 		if bad {
@@ -293,7 +293,30 @@ func (out *SliceInspect) check(a *analysis) []inspectCheck {
 	add("adhesion", out.Adhesion.Ratio > 6 && out.Adhesion.Brim < 50 || out.Adhesion.Contact < 30, 1, "The first layer has enough contact.",
 		"The first layer covers %g mm² and the print is %g times taller than it is wide. Consider a brim.", out.Adhesion.Contact, out.Adhesion.Ratio)
 	add("thin_walls", out.Walls.NarrowMM > out.Walls.LengthMM/100, 0, "Hardly any wall is thinner than the nozzle.", "%g mm of wall is printed narrower than 80%% of the %g mm nozzle, down to %g mm.", out.Walls.NarrowMM, out.Walls.Nozzle, out.Walls.Thinnest)
-	add("clearance", out.Nonplanar.Hits > 0, 0, "The head stays clear of the print.", "The nozzle or head touches the print in %d moves.", out.Nonplanar.Hits)
+	layerHeight := out.Summary.LayerHeight
+	if layerHeight <= 0 {
+		if v := configNumber(config, "layer_height", 0); v != nil {
+			layerHeight = *v
+		}
+	}
+	maxContact, coneTol := 0.0, 0.0
+	if out.Nonplanar.MaxContact != nil {
+		maxContact = *out.Nonplanar.MaxContact
+	}
+	if out.Nonplanar.ConeTolerance != nil {
+		coneTol = *out.Nonplanar.ConeTolerance
+	}
+	rotary := isRotaryKinematics(config["nonplanar_kinematics"], out.Nonplanar.Method)
+	switch {
+	case out.Nonplanar.Hits > 0:
+		add("clearance", true, 0, "", "The nozzle or head touches the print in %d moves.", out.Nonplanar.Hits)
+	case !rotary && layerHeight > 0 && out.Nonplanar.Grazes > 0 && coneTol > layerHeight+0.005:
+		add("clearance", true, 0, "", "The nozzle tip grazes the print in %d curved moves within a %g mm tolerance, deeper than the %g mm layer height.", out.Nonplanar.Grazes, coneTol, layerHeight)
+	case !rotary && layerHeight > 0 && maxContact > layerHeight+0.005:
+		add("clearance", true, 0, "", "Nozzle tip contact reaches %g mm on curved moves, deeper than the %g mm layer height.", maxContact, layerHeight)
+	default:
+		add("clearance", false, 0, "The head stays clear of the print.", "")
+	}
 	return list
 }
 

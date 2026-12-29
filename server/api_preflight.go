@@ -222,7 +222,11 @@ func (s *Server) preflightSlice(out *preflightReport, j *Job) {
 	}
 	for _, check := range report.Checks {
 		if check.Status != "pass" {
-			out.add("hotspots", "warn", check.Message).Code = check.ID
+			if check.ID == "clearance" && report.Nonplanar.Hits == 0 {
+				out.add("clearance", "warn", check.Message)
+			} else {
+				out.add("hotspots", "warn", check.Message).Code = check.ID
+			}
 		}
 	}
 	for _, warning := range report.Warnings {
