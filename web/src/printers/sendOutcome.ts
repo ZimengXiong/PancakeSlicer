@@ -30,7 +30,7 @@ import { openDevice } from '../navigation';
 export { openDevice };
 
 const SHORT_REASON: Record<string, string> = { credentials: 'check the access code', developer_mode: 'turn on Developer Mode', busy: 'the printer is busy',
-  storage: 'check the SD card', timeout: "the printer didn't answer", refused: 'the printer declined it', connection: "can't reach the printer", interrupted: 'the service restarted' };
+  storage: 'check the USB drive or SD card', timeout: "the printer didn't answer", refused: 'the printer declined it', connection: "can't reach the printer", interrupted: 'the service restarted' };
 
 export function noticeSend(sent: Transfer) {
   const t = getState().printerConnections.transfers.find((x) => x.id === sent.id) ?? sent;

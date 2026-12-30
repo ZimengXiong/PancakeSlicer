@@ -352,6 +352,8 @@ func ftpFailure(ctx context.Context, err error, step string) error {
 		return &connError{"access_code", "the printer rejected the access code (FTPS); check it on the printer's screen (Settings > Network)"}
 	case errors.As(err, &ftpErr) && ftpErr.code == 522:
 		return errors.New("The printer declined the FTP data transfer (TLS session reuse). Please report this along with your printer's firmware version.")
+	case errors.As(err, &ftpErr) && slices.Contains([]int{452, 552, 553}, ftpErr.code):
+		return &connError{"storage", fmt.Sprintf("the printer couldn't save the file to its USB drive or SD card (%v)", ftpErr)}
 	case errors.As(err, &ftpErr):
 		return fmt.Errorf("File transfer to the printer failed at %s: %v", step, ftpErr)
 	}

@@ -113,7 +113,7 @@ var failureTexts = map[string]failureText{
 	"send_connection":                      {Text: "The printer couldn't be reached.", Step: "Check the printer and its Connection settings, then retry."},
 	"send_credentials":                     {Text: "The printer rejected the login.", Step: "Check the access code or API key in Connection settings, then retry."},
 	"send_developer_mode":                  {Text: "The printer refused LAN commands.", Step: "Turn on LAN-only mode and Developer Mode on the printer's screen, then retry."},
-	"send_storage":                         {Text: "The printer's storage is full or missing.", Step: "Insert or free space on the printer's SD card, then retry."},
+	"send_storage":                         {Text: "The printer's storage is full or missing.", Step: "Check that the printer's USB drive or SD card is inserted and has free space, then retry."},
 	"send_refused":                         {Text: "The printer declined the job.", Step: "Check the printer's screen for why it declined the job, then retry."},
 	"send_timeout":                         {Text: "The printer didn't answer in time.", Step: "Check that the printer is on and on the same network, then retry."},
 	"access_token_required":                {Text: "Access token required."},

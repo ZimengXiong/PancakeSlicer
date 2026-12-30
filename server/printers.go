@@ -969,13 +969,10 @@ func (s *Server) runSend(ctx context.Context, stopTimeout context.CancelFunc, j 
 func sendFailure(err error) (string, string) {
 	reason := "connection"
 	var conn *connError
-	var ftp *ftpError
 	switch {
 	case errors.As(err, &conn):
 		reason = map[string]string{"access_code": "credentials", "developer_mode": "developer_mode", "refused": "refused", "busy": "busy",
 			"storage": "storage", "timeout": "timeout"}[conn.stage]
-	case errors.As(err, &ftp) && (ftp.code == 452 || ftp.code == 552):
-		reason = "storage"
 	case errors.Is(err, context.DeadlineExceeded) || os.IsTimeout(err):
 		reason = "timeout"
 	}
