@@ -19,12 +19,14 @@
 #include "ConformalShells.hpp"
 #include "HeadEnvelope.hpp"
 #include "HeightField.hpp"
+#include "StressField.hpp"
 
 #include "libslic3r/ClipperUtils.hpp"
 #include "libslic3r/GCode/GCodeProcessor.hpp"
 #include "libslic3r/GCode/ClearanceRepair.hpp"
 #include "libslic3r/GCode/ClearanceVerifier.hpp"
 #include "libslic3r/I18N.hpp"
+#include "libslic3r/Layer.hpp"
 #include "libslic3r/format.hpp"
 #include "libslic3r/Model.hpp"
 #include "libslic3r/Print.hpp"
@@ -205,6 +207,9 @@ NonplanarReport make_report(const Print &print, const GCodeProcessorResult &resu
         return report;
     std::string     head_warning;
     report.head = resolve_head_envelope(print.config(), &head_warning).id;
+    if (head_warning.empty() && report.head == HeadLibrary::generic_conservative().id)
+        head_warning = _u8L("This printer doesn't have a print head profile yet, so curved moves were checked with a generic head. "
+                            "A real head can be bigger, so watch the first print.");
     for (const PrintObject *object : print.objects()) {
         const ConformalResult &conformal = object->conformal();
         const size_t  index = report.objects.size();
@@ -212,11 +217,13 @@ NonplanarReport make_report(const Print &print, const GCodeProcessorResult &resu
         out.name            = object->model_object()->name;
         out.model_object_id = object->model_object()->id().id;
         out.mode            = object->config().nonplanar_mode.serialize();
-        if (const size_t hits = morph_struck_hits(*object); hits > 0) {
-            out.mode            = "smooth_morph";
+        NonplanarMode requested = NonplanarMode::SmoothMorph;
+        if (const size_t hits = morph_struck_hits(*object, &requested); hits > 0) {
+            const bool stress   = requested == NonplanarMode::Stress;
+            out.mode            = stress ? "stress" : "smooth_morph";
             out.morph_hit_moves = hits;
             out.planar_limit    = "hits";
-            out.planar_reason   = "Watch out — Smooth morph would bump the print head into the part in " + std::to_string(hits) + " moves.";
+            out.planar_reason   = std::string("Watch out — ") + (stress ? "Stress-aligned layers" : "Smooth morph") + " would bump the print head into the part in " + std::to_string(hits) + " moves.";
         }
         if (conformal_requested(*object)) {
             out.mode           = "conformal_layers";
@@ -232,6 +239,12 @@ NonplanarReport make_report(const Print &print, const GCodeProcessorResult &resu
         }
         out.layer_source         = conformal.layer_source;
         out.layer_source_refused = conformal.layer_source_refused;
+        if (conformal.stress && !object->instances().empty()) {
+            const Vec2d  shift = unscale(object->instances().front().shift);
+            const Layer *first = object->layers().front();
+            out.stress = std::make_shared<const StressAlignmentStats>(
+                conformal.stress->evaluate_alignment(result, Vec3d(shift.x(), shift.y(), first->print_z - (first->slice_z + 0.5 * first->height))));
+        }
         if (const OneShotState *oneshot = object->oneshot_state(); oneshot != nullptr) {
             out.oneshot          = oneshot->decision;
             out.oneshot_student  = oneshot->student;
@@ -342,9 +355,21 @@ NonplanarReport make_report(const Print &print, const GCodeProcessorResult &resu
                                                          "stay on one layer. Try a smaller layer height to print it "
                                                          "as one smooth surface!"),
                                                     out.name, int(std::round(out.stepped_top))) });
-        if (index == 0 && !head_warning.empty())
-            out.warnings.insert(out.warnings.begin(), CodedWarning{ { "head_profile_fallback", {}, nlohmann::json{ { "head", report.head } }.dump() }, head_warning });
     }
+    const bool level = std::all_of(print.objects().begin(), print.objects().end(), [](const PrintObject *object) {
+        const std::vector<ConformalPatch> &patches = object->conformal().patches;
+        return object->config().nonplanar_mode.value == NonplanarMode::SmoothMorph && !patches.empty() &&
+               std::all_of(patches.begin(), patches.end(), [](const ConformalPatch &patch) {
+                   return patch.z_max - patch.z_min < patch.shell_height * std::max(0, patch.shells - 1) + 0.01;
+               });
+    });
+    const bool head_mattered = (result.nonplanar && !level) || std::any_of(report.objects.begin(), report.objects.end(), [](const ReportObject &object) {
+        const auto by_head = [](const std::string &limit) { return limit == "access" || limit == "hits"; };
+        return by_head(object.planar_limit) || by_head(object.curved_tops.planar_limit);
+    });
+    if (head_mattered && !head_warning.empty() && !report.objects.empty())
+        report.objects.front().warnings.insert(report.objects.front().warnings.begin(),
+            CodedWarning{ { "head_profile_fallback", {}, nlohmann::json{ { "head", report.head } }.dump() }, head_warning });
     if (report.empty())
         return report;
     const auto &report_clearance = result.clearance_report;
@@ -358,9 +383,10 @@ NonplanarReport make_report(const Print &print, const GCodeProcessorResult &resu
     report.max_contact  = report_clearance.max_contact;
     const size_t normal = size_t(PrintEstimatedStatistics::ETimeMode::Normal);
     report.time_s       = result.print_statistics.modes[normal].time;
-    for (const GCodeProcessorResult::MoveVertex &move : result.moves)
-        if (result.state(move).nonplanar_patch_shell != 0xFF)
-            report.curved_time_s += move.time[normal];
+    if (result.nonplanar)
+        for (const GCodeProcessorResult::MoveVertex &move : result.moves)
+            if (result.state(move).nonplanar_patch_shell != 0xFF)
+                report.curved_time_s += move.time[normal];
     return report;
 }
 
@@ -460,6 +486,18 @@ std::string NonplanarReport::to_json(const std::map<size_t, std::string> &orient
             jo["oneshot"] = json{ { "decision", o.oneshot }, { "student", o.oneshot_student }, { "polish_k", o.oneshot_polish_k } };
             if (o.oneshot_max_time_ratio_override > 0.)
                 jo["oneshot"]["max_time_ratio_override"] = o.oneshot_max_time_ratio_override;
+        }
+        if (o.stress) {
+            const StressAlignmentStats &s = *o.stress;
+            jo["stress"] = json{ { "nodes", s.summary.nodes }, { "elements", s.summary.elements },
+                                 { "loaded_pct", s.summary.loaded_pct }, { "tension_pct", s.summary.tension_pct },
+                                 { "peak_mpa", s.summary.peak_mpa }, { "threshold_mpa", s.summary.threshold_mpa }, { "ref_p95_mpa", s.summary.ref_p95_mpa },
+                                 { "layer_angle_median_deg", s.layer_angle_median_deg }, { "layer_angle_p90_deg", s.layer_angle_p90_deg },
+                                 { "flat_layer_angle_median_deg", s.flat_layer_angle_median_deg }, { "flat_layer_angle_p90_deg", s.flat_layer_angle_p90_deg },
+                                 { "bead_angle_median_deg", s.bead_angle_median_deg }, { "bead_angle_p90_deg", s.bead_angle_p90_deg },
+                                 { "bead_aligned_pct", s.bead_aligned_pct }, { "bead_alignment_score", s.bead_alignment_score },
+                                 { "flat_bead_angle_median_deg", s.flat_bead_angle_median_deg }, { "flat_bead_angle_p90_deg", s.flat_bead_angle_p90_deg },
+                                 { "flat_bead_aligned_pct", s.flat_bead_aligned_pct }, { "flat_bead_alignment_score", s.flat_bead_alignment_score } };
         }
         json patches_json = json::array();
         for (const ReportPatch &p : patches)

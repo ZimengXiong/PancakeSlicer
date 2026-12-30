@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -162,9 +163,13 @@ func qidiExternalSpool(status map[string]map[string]any, boxes int) *spoolSlot {
 }
 
 func readQidiBox(ctx context.Context, h *hostSession, base *url.URL) (qidiBoxState, error) {
-	objects := []string{"save_variables=variables", "multi_color_controller=box,extra,extruder_limit_state"}
-	for i := 0; i < qidiBoxes*4; i++ {
-		objects = append(objects, fmt.Sprintf("box_stepper%%20slot%d=runout_button", i))
+	var objects []string
+	for _, name := range moonrakerLayoutOf(ctx, h, base).box {
+		field := cmp.Or(map[string]string{"save_variables": "variables", "multi_color_controller": "box,extra,extruder_limit_state"}[name], "runout_button")
+		objects = append(objects, url.PathEscape(name)+"="+field)
+	}
+	if len(objects) == 0 {
+		return qidiBoxState{}, errors.New("The printer didn't list a QIDI Box.")
 	}
 	var reply struct {
 		Result struct {
@@ -325,7 +330,7 @@ type qidiJobFilament struct {
 func (s *Server) qidiFilaments(w http.ResponseWriter, r *http.Request) {
 	p := s.sends.printer(r.PathValue("printer"))
 	if p == nil || !p.capabilities().qidiBox {
-		fail(w, 404, "printer_doesnt_have_network")
+		s.noPrinter(w, r.PathValue("printer"), "printer_doesnt_have_network")
 		return
 	}
 	if ok, retry := s.sends.allowBurst("qidi-box "+s.clientIP(r), 10, sendRate); !ok {

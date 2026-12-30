@@ -39,6 +39,7 @@
 #include "ObjectID.hpp"
 #include "PlaceholderParser.hpp"
 #include "TriangleMesh.hpp"
+#include "asm/MeshAsm.hpp"
 
 namespace Slic3r {
 
@@ -584,9 +585,12 @@ static PrintObjectRegions::BoundingBox transformed_its_bbox2d(const indexed_tria
     assert(! its.indices.empty());
 
     PrintObjectRegions::BoundingBox bbox(m * its.vertices[its.indices.front()(0)]);
-    for (const stl_triangle_vertex_indices &tri : its.indices)
-        for (int i = 0; i < 3; ++ i)
-            bbox.extend(m * its.vertices[tri(i)]);
+    if (Vec3f min, max; mesh_asm::transformed_bounds(its, m, min, max))
+        bbox = PrintObjectRegions::BoundingBox(min, max);
+    else
+        for (const stl_triangle_vertex_indices &tri : its.indices)
+            for (int i = 0; i < 3; ++ i)
+                bbox.extend(m * its.vertices[tri(i)]);
     bbox.min() -= Vec3f(offset, offset, float(EPSILON));
     bbox.max() += Vec3f(offset, offset, float(EPSILON));
     return bbox;
@@ -1115,6 +1119,7 @@ Print::ApplyStatus Print::apply(const Model &model, DynamicPrintConfig new_full_
         }
     }
 
+    new_full_config.fill_nil();
     new_full_config.normalize_fdm_1();
     t_config_option_keys changed_keys = new_full_config.normalize_fdm_2(objects().size(), used_filaments.size());
     if (keep_conformal_tower && new_full_config.option<ConfigOptionFloats>("filament_diameter")->values.size() > 1 &&

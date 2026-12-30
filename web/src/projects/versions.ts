@@ -43,12 +43,13 @@ async function post<T>(url: string, body: unknown): Promise<T> {
 }
 const errorText = (e: unknown) => e instanceof Error ? e.message : String(e);
 
-const saved = new Map<string, Doc>();
+let saved: { id: string; doc: Doc } | null = null;
 let override: { id: string; change: VersionChange[] } | null = null;
-export const savedVersionBase = (id: string, doc: Doc) => { saved.set(id, doc); };
+export const savedVersionBase = (id: string, doc: Doc) => { saved = { id, doc }; };
+export const savedDocument = (id: string) => saved?.id === id ? saved.doc : undefined;
 export function changeForSave(id: string, doc: Doc, revision: number): VersionChange[] {
   if (override?.id === id) { const { change } = override; override = null; return change; }
-  const base = saved.get(id);
+  const base = savedDocument(id);
   return base ? describeChange(base, doc) : revision === 0 ? [{ label: 'Created' }] : [];
 }
 
@@ -75,7 +76,7 @@ export const toggleHistory = () => (state.open ? closeHistory() : openHistory())
 
 async function showSlice(id: string, v: ProjectVersion, request: number) {
   try {
-    const status = await post<JobStatus & { id: string }>(`${path(id)}/${v.id}/open-slice`, {});
+    const status = await openKeptSlice(id, v.id);
     const job: JobView = { id: status.id, state: 'done', pct: 100, stage: 'done', status, plateSignature: plateSignature(getState()), warnings: [] };
     versionView.send({ type: 'SLICE', request, job });
   } catch (e) {
@@ -143,11 +144,15 @@ async function attachSlice(job: JobView | null) {
   if (state.open && state.projectId === target.id) void refreshHistory(target.id);
 }
 
-let tracking = false;
+let tracking = false, attached: string | undefined;
+export const sliceAttached = (job: string) => { attached = job; };
+export async function openKeptSlice(id: string, version: number): Promise<JobStatus & { id: string }> {
+  return post(`${path(id)}/${version}/open-slice`, {});
+}
 export function startVersionTracking() {
   if (tracking) return;
   tracking = true;
-  let started: string | undefined, attached: string | undefined;
+  let started: string | undefined;
   subscribeStore(() => {
     const job = getState().job;
     if (state.viewing || job.calib || !job.plateSignature) return;

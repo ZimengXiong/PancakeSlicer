@@ -3,8 +3,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 const listeners = new Set<(command: string) => void>();
 const beforeClose = new Set<() => Promise<void>>();
-let markCloseReady: () => void;
-const closeReady = new Promise<void>((resolve) => { markCloseReady = resolve; });
 
 const editable = (el: Element | null) =>
   !!el && (el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && !['button', 'checkbox', 'radio', 'range', 'file'].includes(el.type))
@@ -19,6 +17,9 @@ ipcRenderer.on('orca-desktop:menu', (_e, command: string) => {
   window.dispatchEvent(new CustomEvent('orca-desktop-menu', { detail: command }));
   for (const cb of listeners) cb(command);
 });
+
+const layout = process.argv.find((arg) => arg.startsWith('--orca-rail-layout='));
+if (layout && location.protocol === 'http:') try { localStorage.getItem('pancake.rail-layout.v2') ?? localStorage.setItem('pancake.rail-layout.v2', decodeURIComponent(layout.slice(layout.indexOf('=') + 1))); } catch {}
 
 contextBridge.exposeInMainWorld('orcaDesktop', {
   version: 1,
@@ -37,15 +38,20 @@ contextBridge.exposeInMainWorld('orcaDesktop', {
   showDeviceUi: (address: string | null, apiAddress?: string): Promise<void> => ipcRenderer.invoke('orca-desktop:device-ui', address, apiAddress),
   localAccess: (): Promise<{ enabled: boolean; printerControl: boolean; url: string; binaryPath: string }> => ipcRenderer.invoke('orca-desktop:local-access'),
   setLocalAccess: (opts: { enabled: boolean; printerControl: boolean }): Promise<{ enabled: boolean; printerControl: boolean; url: string; binaryPath: string }> => ipcRenderer.invoke('orca-desktop:set-local-access', opts),
+  installCli: (): Promise<{ path: string; on_path: boolean }> => ipcRenderer.invoke('orca-desktop:install-cli'),
+  settings: () => ipcRenderer.invoke('orca-desktop:settings'),
+  setSettings: (patch: object) => ipcRenderer.invoke('orca-desktop:set-settings', patch),
+  chooseEngine: (): Promise<string | null> => ipcRenderer.invoke('orca-desktop:choose-engine'),
+  restart: (): Promise<void> => ipcRenderer.invoke('orca-desktop:restart'),
   onBeforeClose(handler: () => Promise<void>) {
     beforeClose.add(handler);
-    markCloseReady();
     return () => { beforeClose.delete(handler); };
   },
   async flushBeforeClose() {
-
-    await closeReady;
-    await Promise.all([...beforeClose].map((handler) => handler()));
+    try {
+      await Promise.all([...beforeClose].map((handler) => handler()));
+      return '';
+    } catch (e) { return e instanceof Error ? e.message : String(e); }
   },
   onMenu(cb: (command: string) => void) {
     listeners.add(cb);

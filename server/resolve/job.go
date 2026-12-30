@@ -273,7 +273,7 @@ func (c *Catalog) Job(lib *Library, in Request) (*SliceConfig, error) {
 		}
 		used = []int{0}
 	}
-	lo, hi, limit, err := heightRange(printer, sources, used)
+	lo, hi, limit, err := heightRange(printer, out.Config, used)
 	if err != nil {
 		return nil, err
 	}
@@ -299,7 +299,7 @@ func (c *Catalog) Job(lib *Library, in Request) (*SliceConfig, error) {
 		}
 	}
 	for _, e := range used {
-		out.heights.Limits = append(out.heights.Limits, heightLimit{e, printer.Nozzles[e].Diameter, nozzleMaxLayer(printer, sources, e)})
+		out.heights.Limits = append(out.heights.Limits, heightLimit{e, printer.Nozzles[e].Diameter, nozzleMaxLayer(printer, out.Config, e)})
 	}
 	scaled, err := scaleAcross(print.Scales, printer, used, height)
 	if err != nil {
@@ -325,7 +325,7 @@ func (c *Catalog) Job(lib *Library, in Request) (*SliceConfig, error) {
 		out.slots = append(out.slots, nil)
 		return nil
 	}
-	printed, standIn := printUsedSlots(in.UsedSlots, out.Config, len(in.Filaments)), ""
+	printed, standIn := printUsedSlots(printer, in, out.Config), ""
 	for _, id := range in.Filaments {
 		if f := lib.Filament(id); standIn == "" && f != nil && f.Live() {
 			standIn = id
@@ -452,6 +452,9 @@ func (c *Catalog) Job(lib *Library, in Request) (*SliceConfig, error) {
 		for k, v := range out.flushing.engineFlushValues() {
 			out.put(k, v, "record")
 		}
+	} else if len(filamentConfigs) == 1 {
+		out.target = nil
+		out.put("flush_volumes_matrix", SingleFlush(len(printer.Nozzles)), "record")
 	}
 	out.target = out.printer
 	swapConfig(out, printer, machine, len(keptNozzle))
@@ -484,7 +487,7 @@ func (c *Catalog) Job(lib *Library, in Request) (*SliceConfig, error) {
 			}
 		}
 		perNozzle, flows := map[int]map[string]json.RawMessage{}, slotFlows(out.Config, filamentConfigs, keptNozzle)
-		usedSlots := printUsedSlots(in.UsedSlots, out.Config, len(in.Filaments))
+		usedSlots := printUsedSlots(printer, in, out.Config)
 		for _, e := range used {
 			d := printer.Nozzles[e].Diameter
 			overrides, overrideSources := map[string]json.RawMessage{}, map[string]string{}
@@ -605,6 +608,20 @@ func mapSlotsToNozzles(out *SliceConfig, printer *Printer, slotNozzle []int) err
 	return nil
 }
 
+func manualSwap(manual, change string) string {
+	if manual == "" && !strings.Contains(change, "next_extruder") {
+		return "1"
+	}
+	return cmp.Or(manual, "0")
+}
+
+func (printer *Printer) manualSwap() string {
+	if printer.Swap == "manual" {
+		return manualSwap(FirstConfigText(printer.Machine["manual_filament_change"]), FirstConfigText(printer.Machine["change_filament_gcode"]))
+	}
+	return "0"
+}
+
 func swapConfig(out *SliceConfig, printer *Printer, machine *Preset, filaments int) {
 	put := func(k string, v any) {
 		out.put(k, must(json.Marshal(v)), "record")
@@ -614,14 +631,28 @@ func swapConfig(out *SliceConfig, printer *Printer, machine *Preset, filaments i
 	case "ams":
 		put("manual_filament_change", "0")
 	case "manual":
-		put("manual_filament_change", "1")
-		if filaments > 1 {
-			put("single_extruder_multi_material", "1")
+		own := func(k string) string {
+			if source, ok := out.Sources[k]; !ok || catalogLayer(source) {
+				return ""
+			}
+			return strings.TrimSpace(FirstConfigText(out.Config[k]))
+		}
+		change, manual := own("change_filament_gcode"), manualSwap(own("manual_filament_change"), own("change_filament_gcode"))
+		saved := printer.manualSwap()
+		project := out.Sources["manual_filament_change"] == "project" || manual != saved
+		put("manual_filament_change", saved)
+		if project {
+			out.put("manual_filament_change", must(json.Marshal(manual)), "project")
+		}
+		if filaments > 1 && manual == "1" && change == "" {
 			pause := strings.TrimSpace(FirstConfigText(machine.Config["machine_pause_gcode"]))
 			if pause == "" {
 				pause = "M600"
 			}
 			put("change_filament_gcode", pause)
+		}
+		if filaments > 1 {
+			put("single_extruder_multi_material", "1")
 		}
 
 	}
@@ -746,7 +777,7 @@ func nozzleValues(machine *Preset, sources []*Preset, nozzles []Nozzle) map[stri
 	if merged := ConfigList(out["max_layer_height"]); len(merged) == len(list) {
 		list = merged
 	}
-	if len(list) == len(nozzles) {
+	if len(list) >= len(nozzles) {
 		next, changed := slices.Clone(list), false
 		for i, n := range nozzles {
 			if !SameMm(n.Diameter, sources[i].Nozzle) {
@@ -840,22 +871,29 @@ const GenericHead = "generic-conservative"
 
 var printFilamentKeys = []string{"wall_filament", "sparse_infill_filament", "solid_infill_filament", "support_filament", "support_interface_filament"}
 
-func printUsedSlots(plate []int, config map[string]json.RawMessage, slots int) map[int]bool {
+func printUsedSlots(printer *Printer, in Request, config map[string]json.RawMessage) map[int]bool {
 	used := map[int]bool{}
 	add := func(slot int) {
-		if slot >= 1 && slot <= slots {
+		if slot >= 1 && slot <= len(in.Filaments) {
 			used[slot-1] = true
 		}
 	}
-	for _, slot := range plate {
+	for _, slot := range in.UsedSlots {
 		add(slot)
 	}
-	if len(plate) == 0 {
+	if len(in.UsedSlots) == 0 {
 		add(1)
 	}
 	for _, key := range printFilamentKeys {
 		n, _ := strconv.Atoi(FirstConfigText(config[key]))
 		add(n)
+	}
+	for i, id := range in.Slots {
+		if mix := printer.MixByID(id); used[i] && mix != nil {
+			for _, component := range mix.Components {
+				add(slices.Index(in.Slots, component) + 1)
+			}
+		}
 	}
 	return used
 }

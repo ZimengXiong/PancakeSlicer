@@ -1,7 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App, { preloadProjects } from './App';
-import { urlRoute } from './flow/routes';
+import { currentRoute, routeTab } from './flow/routes';
 import { importFiles, init } from './actions';
 import { project, startProjects } from './flow/project';
 import { lease, leaseWritable } from './flow/project-lease';
@@ -10,6 +10,7 @@ import { loadTab } from './options';
 import { initialiseSavedPreferences } from './saved-preferences';
 import { preloadViews, whenIdle } from './preloadable';
 import { preloadCovers, preloadImages, printerCatalog } from './profiles/catalog-reads';
+import { hydrateConnections } from './printers/connections';
 import { printerCover } from './profiles/metadata';
 import { listProfiles } from './profiles/pickerSource';
 import { documentGeneration } from './state/history';
@@ -43,7 +44,7 @@ function startLaunchImports() {
             if (!canImport()) break;
             const model = new File([file.data], file.name, { lastModified: file.lastModified });
             const imported = await importFiles([model], { canImport }).catch((error) => { console.error(error); return 0; });
-            if (imported) await acceptLaunchFile(batch.id, file.index);
+            if (imported || canImport() && getState().printer) await acceptLaunchFile(batch.id, file.index);
           }
         }
       }
@@ -73,7 +74,11 @@ function startLaunchImports() {
 }
 
 export function start() {
+  const tab = routeTab(currentRoute());
+  setState({ tab });
+  hydrateConnections();
   void initialiseSavedPreferences().catch(() => {});
+  if (window.orcaDesktop) void import('./projects/verbs').catch(() => {});
 
   void loadTab('process').catch(() => {});
   const booted = init();
@@ -92,7 +97,7 @@ export function start() {
       <App />
     </StrictMode>,
   );
-  if (urlRoute().kind === 'projects') { setState({ tab: 'projects' }); void preloadProjects().then(render, render); }
+  if (tab === 'projects') void preloadProjects().then(render, render);
   else render();
   window.addEventListener('pagehide', () => { void import('./saved-preferences').then(m=>m.flushSavedPreferences()).catch(()=>{}); });
 }

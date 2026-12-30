@@ -47,7 +47,7 @@ export const newKey = projectId;
 
 declare global {
   interface Window { orcaDesktop?: { version: number;
-    onBeforeClose?(handler: () => Promise<void>): () => void; flushBeforeClose?(): Promise<void>;
+    onBeforeClose?(handler: () => Promise<void>): () => void; flushBeforeClose?(): Promise<string>;
     onPendingSaves?(count: () => Promise<number>): () => void; pendingSaves?(): Promise<number>;
     onLaunchFilesAvailable?(cb: () => void): () => void;
     readLaunchFiles?(after: number): Promise<{ id: number; files: { index: number; name: string; data: Uint8Array<ArrayBuffer>; lastModified: number }[] } | null>;
@@ -55,11 +55,14 @@ declare global {
     bambuConnect?(jobId: string, filename: string): Promise<void>;
     showDeviceUi?(address: string | null, apiAddress?: string): Promise<void>;
     localAccess?(): Promise<{ enabled: boolean; printerControl: boolean; url: string; binaryPath: string }>;
+    settings?(): Promise<import('../app-settings/desktop').DesktopSettings>;
+    setSettings?(patch: import('../app-settings/desktop').DesktopPatch): Promise<import('../app-settings/desktop').DesktopSettings>;
+    chooseEngine?(): Promise<string | null>;
+    restart?(): Promise<void>;
     setLocalAccess?(opts: { enabled: boolean; printerControl: boolean }): Promise<{ enabled: boolean; printerControl: boolean; url: string; binaryPath: string }> } }
 }
 const storageListeners = new Set<() => void>();
 let pendingReferenceWrites = 0;
-export const projectReferenceWritePending = () => pendingReferenceWrites > 0;
 export const subscribeProjectStorageChanges = (listener: () => void) => { storageListeners.add(listener); return () => { storageListeners.delete(listener); }; };
 function observableStore(backend: ProjectStore): ProjectStore {
   const result = { ...backend };

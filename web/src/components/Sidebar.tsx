@@ -10,7 +10,7 @@ import { railWidthNow } from '../sidebar';
 import { SidebarSkeleton } from './SidebarSkeleton';
 import { toggleSidebar } from '../sidebar';
 import { SettingsSkeleton } from './SettingsSkeleton';
-import { feedOf, nozzleFor, unitsOf } from '../printers/feeds';
+import { feedOf, nozzleFor, sharesExternal, unitsOf } from '../printers/feeds';
 import { slotName, tileGroups } from './slot-tiles';
 import { inkOn } from './SlotChip';
 import { EMPTY_SLOT_COLOUR, slotColour } from '../profiles/filament-colour';
@@ -20,7 +20,7 @@ import { effectiveMode, getState, printerPreset, setState, toast, useStore, type
 import { profileInfo, recordOf, selectionValues } from '../profiles/view';
 import type { PrinterRecord } from '../profiles/records';
 import { valueAt } from '../multinozzle/config';
-import { libraryCached, printerShortName } from '../profiles/Pickers';
+import { printerShortName } from '../profiles/Pickers';
 import { filamentSlots as capacity } from '../profiles/machines';
 import { addFilament, FilamentMenu, PlateTypeField, removeSlot } from '../profiles/SetupRows';
 import { PresetCombo, requestPreset } from './PresetCombo';
@@ -42,17 +42,16 @@ import { ProjectNoticeRow } from './ProjectNotice';
 import { RecordProblem } from '../profiles/RecordProblem';
 import { messageDialog } from './Ask';
 const SettingsTab = preloadable(() => import('./SettingsTab').then(m => ({default: m.SettingsTab})));
+void SettingsTab.preload().catch(() => {});
 
 function RailSection({title, summary, meta, actions, className = '', children}: {title: string; summary?: ReactNode; meta?: ReactNode; actions?: ReactNode; className?: string; children: ReactNode}) {
   const folded = (usePreference('orca.rail_folded') ? preferenceText('orca.rail_folded')! : '').split(',').includes(title);
-  const [opening, setOpening] = useState(false);
   const fold = () => {
     const rest = (preferenceText('orca.rail_folded') ?? '').split(',').filter(t => t && t !== title);
     savePreferences({'orca.rail_folded': (folded ? rest : [...rest, title]).join(',')});
     void flushSavedPreferences().catch(() => {});
-    if (folded) { setOpening(true); setTimeout(() => setOpening(false), 150); }
   };
-  return <section className={`rail-section ${className}${folded ? ' folded' : ''}${opening ? ' opening' : ''}`} aria-label={title}>
+  return <section className={`rail-section ${className}${folded ? ' folded' : ''}`} aria-label={title}>
     <header className="rail-head">
       <h2 className="rail-title"><button type="button" className="rail-fold" aria-expanded={!folded} onClick={fold}>
         <Caret dir={folded ? 'right' : 'down'}/><span className="rail-title-text">{title}</span>{folded && summary && <span className="rail-summary">{summary}</span>}
@@ -97,12 +96,18 @@ function ProjectSlotsChoice() {
   return notice ? <ProjectNoticeRow notice={notice} actions={noticeActions}/> : null;
 }
 
+function crealitySlotCapacity(s: State) {
+  const status = s.printerConnections.status[s.printer];
+  return s.printerConnections.live && status?.online ? status.cfs_slots ?? 0 : 0;
+}
+
 function SlotRows() {
   const printer = useStore(printerRecord), slots = (printer?.slots ?? []).map((slot) => slot.filament);
+  const cfsSlots = useStore(crealitySlotCapacity);
   const unit = useStore(s => {
     const status = s.printerConnections.status[s.printer];
-    if (!s.printerConnections.live || status?.online !== true) return null;
-    return status.cfs_connected ? 'cfs' : status.qidi_box_connected ? 'qidi' : status.qidi_printer ? 'qidiSpool' : null;
+    if (!s.printerConnections.live || !status?.online) return null;
+    return cfsSlots > 0 ? 'cfs' : status.qidi_box_connected ? 'qidi' : status.qidi_printer ? 'qidiSpool' : null;
   });
   const unitName = unit === 'qidi' ? 'QIDI Box' : unit === 'qidiSpool' ? 'external spool' : 'CFS';
   const [syncing, setSyncing] = useState(false);
@@ -136,8 +141,8 @@ function SlotRows() {
   }, [unknown, printer?.id, slots.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const groups = tileGroups(printer, physical, total), order = groups.flatMap((g) => g.slots), lanes = groups.some((g) => g.label);
   const name = slotName(printer, physical, at), feed = feedOf(printer?.model);
-  const machine = useStore(printerPreset), max = capacity(machine), addable = !feed && max > 1 && slots.length < max;
-  const removable = !!mix || (!feed && slots.length > 1);
+  const machine = useStore(printerPreset), max = capacity(machine, cfsSlots), open = !feed || sharesExternal(feed, printer), addable = open && max > 1 && slots.length < max;
+  const removable = !!mix || (open && slots.length > 1);
   const loadedColour = (i: number) => { const r = reportOf(i); return r?.tray.type && /^#[\da-f]{6}/i.test(r.tray.colour) ? r.tray.colour.slice(0, 7).toUpperCase() : undefined; };
   const noteOf = (i: number) => {
     const r = reportOf(i), now = slots[i] ? materialNote(r?.tray.type ?? '', names[i], types[i]) : null, held = bootSlots?.[i]?.note;
@@ -206,12 +211,14 @@ function SlotRows() {
 function SlotMenu() {
   const machine = useStore(printerPreset), record = useStore(printerRecord), slots = record?.slots.length ?? 0, feed = feedOf(record?.model);
   const connected = useStore(s => s.printerConnections.connections.some(c => c.printer === s.printer && c.kind === 'bambu-lan'));
-  const max = capacity(machine), units = feed && record ? unitsOf(feed, record) : [];
+  const cfsSlots = useStore(crealitySlotCapacity);
+  const max = capacity(machine, cfsSlots), units = feed && record ? unitsOf(feed, record) : [];
   const attach = (next: { nozzle: number }[]) => record && feed && void import('../printers/device-slots').then(({ setUnits }) => setUnits(record.id, next, feed.unit)).catch((e: Error) => toast('sidebar_failed', { detail: e.message }));
-  const items: MenuEntry[] = !feed ? [
+  const own: MenuEntry[] = !feed || sharesExternal(feed, record) ? [
     ...(max > 1 && slots < max ? [{label: 'Add slot', action: addFilament}] : []),
     ...(slots > 1 ? [{label: `Remove slot ${slots}`, action: () => removeSlot(slots - 1)}] : []),
-  ] : connected ? [] : [
+  ] : [];
+  const items: MenuEntry[] = !feed || connected ? own : [...own,
     ...(units.length < feed.maxUnits ? [{label: `Attach ${feed.unit} (${feed.slots} slots)`, action: () => attach([...units, {nozzle: nozzleFor(feed, units)}])}] : []),
     ...(units.length > 0 ? [{label: units.length > 1 ? `Detach ${feed.unit} ${units.length}` : `Detach ${feed.unit}`, action: () => attach(units.slice(0, -1))}] : []),
   ];
@@ -236,12 +243,11 @@ function SliceSummary() {
 export function Sidebar() {
   const ready = useStore(hasPrinter), process = useStore(s => s.process), processName = useStore(s => presetName('process', s.process));
   const loading = useStore(s => !s.api || s.profileLibraryLoad.state === 'loading');
-  const cached = useStore(libraryCached);
   const opening = useMachine(project, (p) => p.value === 'blank' || p.value === 'opening') && !!urlProject();
   const aside = useRef<HTMLElement>(null);
   useEffect(() => {
     const el = aside.current;
-    if (!el || cached) return;
+    if (!el) return;
     let timer = 0;
     const save = () => { clearTimeout(timer); timer = window.setTimeout(() => { if (el.querySelectorAll(':scope > section.rail-section').length > 1) rememberRailLayout(el, railWidthNow()); }, 500); };
     const sizes = new ResizeObserver(save);
@@ -249,16 +255,16 @@ export function Sidebar() {
     const sections = new MutationObserver(watch);
     sections.observe(el, { childList: true }); watch();
     return () => { clearTimeout(timer); sizes.disconnect(); sections.disconnect(); };
-  }, [ready, loading, opening, cached]);
+  }, [ready, loading, opening]);
   if ((!ready && loading) || opening) return <SidebarSkeleton/>;
-  return <aside ref={aside} className="sidebar scroll-fade" inert={cached} aria-busy={cached || undefined} data-library={cached ? 'cached' : undefined}>
+  return <aside ref={aside} className="sidebar scroll-fade">
     <ProfileLibraryNotice/>
     <PrinterSection/>
     {ready && <>
       <RailSection title="Print settings" summary={processName} className="process-section" meta={<ChangesMark type="process"/>} actions={<><ViewChoices/><RailAction glyph="settings" label="Edit print settings" disabled={!process} onClick={() => edit('process', process)}/><PresetActions type="process"/></>}>
         <div className="rail-row rail-row-wide"><PresetCombo type="process"/></div>
         <AutoInputs/>
-        <div className="process-panel">{cached ? <SettingsSkeleton/> : <Suspense fallback={<SettingsSkeleton/>}><SettingsTab type="process" compact hidePreset/></Suspense>}</div>
+        <div className="process-panel"><Suspense fallback={<SettingsSkeleton/>}><SettingsTab type="process" compact hidePreset/></Suspense></div>
       </RailSection>
       <SliceSummary/>
     </>}

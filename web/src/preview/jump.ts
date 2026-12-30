@@ -1,4 +1,4 @@
-import { setState } from '../state/store';
+import { setState, type State } from '../state/store';
 import { pickFiles } from '../file-picker';
 
 interface StreamLayers { layers: { first: number }[]; layerEnd: number[] }
@@ -14,9 +14,6 @@ export function layerOfMove(data: StreamLayers, move: number): number | null {
   return k >= 0 && move < data.layerEnd[k] ? k : null;
 }
 
-export const streamLayerOf = (jobId: string | undefined, move: number) =>
-  stream?.key === `job:${jobId}` && stream.data.layers.length ? layerOfMove(stream.data, move) : null;
-
 let pending: number | null = null;
 let onJump: (() => void) | null = null;
 export function jumpToMove(move: number) {
@@ -28,14 +25,15 @@ export const takeJump = () => { const m = pending; pending = null; return m; };
 export const peekJump = () => pending;
 export const setJumpListener = (l: typeof onJump) => { onJump = l; };
 
-let pendingFile: File | null = null;
-let onFile: ((f: File) => void) | null = null;
+let fileSequence = 0;
+export const activePreviewFile = (s: State) => s.tab === 'preview' ? s.previewFile : undefined;
+
+export function previewFile(file: File) {
+  setState({ tab: 'preview', previewFile: { file, id: 'file:' + ++fileSequence, ready: false } });
+}
+
 export function openGcode() {
-  pickFiles('.gcode,.GCODE,.gco,.GCO,.g,.G,.3mf,.3MF', (files) => {
-    const f = files[0];
-    setState({ tab: 'preview' });
-    if (onFile) onFile(f); else pendingFile = f;
+  pickFiles('.gcode,.GCODE,.gco,.GCO,.g,.G,.3mf,.3MF', ([file]) => {
+    if (file) previewFile(file);
   });
 }
-export const takeGcode = () => { const f = pendingFile; pendingFile = null; return f; };
-export const setGcodeListener = (l: typeof onFile) => { onFile = l; };

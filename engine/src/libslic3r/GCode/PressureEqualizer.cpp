@@ -56,7 +56,7 @@ PressureEqualizer::PressureEqualizer(const Slic3r::GCodeConfig &config) : m_use_
     if(config.max_volumetric_extrusion_rate_slope.value > 0){
 		m_max_volumetric_extrusion_rate_slope_positive = float(config.max_volumetric_extrusion_rate_slope.value) * 60.f * 60.f;
     	m_max_volumetric_extrusion_rate_slope_negative = float(config.max_volumetric_extrusion_rate_slope.value) * 60.f * 60.f;
-    	m_max_segment_length = float(config.max_volumetric_extrusion_rate_slope_segment_length.value);
+    	m_max_segment_length = std::max(0.5f, float(config.max_volumetric_extrusion_rate_slope_segment_length.value));
         m_extrusion_rate_smoothing_external_perimeter_only = bool(config.extrusion_rate_smoothing_external_perimeter_only.value);
     }
 
@@ -312,7 +312,7 @@ bool PressureEqualizer::process_line(const char *line, const char *line_end, GCo
                 if (diff < 0) {
                     buf.type = GCODELINETYPE_RETRACT;
                     m_retracted = true;
-                } else if (! changed[0] && ! changed[1] && ! changed[2]) {
+                } else if (! changed[0] && ! changed[1]) {
                     buf.type = GCODELINETYPE_UNRETRACT;
                     m_retracted = false;
                 } else {

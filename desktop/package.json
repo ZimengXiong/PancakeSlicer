@@ -50,11 +50,16 @@
         "to": "engine"
       },
       {
+        "from": "build/cli-${os}-${arch}",
+        "to": "cli"
+      },
+      {
         "from": "../LICENSE",
         "to": "LICENSE"
       }
     ],
     "asarUnpack": [],
+    "afterPack": "./scripts/after-pack.cjs",
     "electronLanguages": [
       "en-US"
     ],
@@ -65,11 +70,26 @@
       ],
       "category": "public.app-category.graphics-design",
       "icon": "build/icon.icns",
+      "fileAssociations": [
+        {
+          "ext": [
+            "stl",
+            "3mf",
+            "obj",
+            "step",
+            "stp"
+          ],
+          "name": "3D model",
+          "role": "Viewer",
+          "rank": "Alternate"
+        }
+      ],
       "identity": "-",
       "hardenedRuntime": false,
       "gatekeeperAssess": false,
       "signIgnore": [
-        "Contents/Resources/engine/.*"
+        "Contents/Resources/engine/.*",
+        "Contents/Resources/cli/.*"
       ]
     },
     "dmg": {
@@ -93,6 +113,7 @@
       "target": [
         "AppImage",
         "deb",
+        "pacman",
         "tar.gz"
       ],
       "category": "Graphics",
@@ -109,6 +130,16 @@
         "libxss1",
         "libasound2 | libasound2t64",
         "libgbm1"
+      ]
+    },
+    "pacman": {
+      "packageName": "pancake-slicer",
+      "artifactName": "PancakeSlicer-${version}-${os}-${arch}.pkg.tar.xz",
+      "depends": [
+        "gtk3",
+        "nss",
+        "alsa-lib",
+        "mesa"
       ]
     }
   },
