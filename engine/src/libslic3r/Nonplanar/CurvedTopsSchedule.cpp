@@ -179,6 +179,7 @@ bool closer(double dx, double dy, double limit)
 
 struct SamplePos {
     double x, y, z, half_width;
+    bool   flat { false };
 };
 
 class Grid {
@@ -487,8 +488,9 @@ NonplanarDeferral plan_nonplanar_deferral_reusing(const PrintObject &object, con
     return plan;
 }
 
-NonplanarDeferral plan_nonplanar_deferral(const PrintObject &object, const NonplanarClearanceModel &model)
+static NonplanarDeferral plan_deposition(const PrintObject &object, const NonplanarClearanceModel &model, bool keep_off_flat, bool &drags)
 {
+    drags = false;
     NonplanarDeferral result;
     const PrintBase *print = object.print();
     auto throw_if_canceled = [print]() {
@@ -554,17 +556,20 @@ NonplanarDeferral plan_nonplanar_deferral(const PrintObject &object, const Nonpl
         min_bottom = std::min(min_bottom, b.bottom);
         box_reach = std::max({ box_reach, std::abs(b.x_min), std::abs(b.x_max), std::abs(b.y_min), std::abs(b.y_max) });
     }
-    const double threshold = min_bottom - model.safety_mm + model.contact_tolerance;
-    auto blocks_pos = [&m_model](const SamplePos &m, const SamplePos &t, bool tolerant = false) {
+    const double flat_tolerance = keep_off_flat ? 0. : model.contact_tolerance;
+    const double flat_drop = model.contact_tolerance - flat_tolerance;
+    const double threshold = min_bottom - model.safety_mm + flat_tolerance;
+    auto blocks_pos = [&m_model, flat_drop](const SamplePos &m, const SamplePos &t, bool tolerant = false) {
         const double dz = m.z - t.z - (tolerant ? m_model.safety_mm + 0.001 : 0.);
         const double grow = m.half_width + m_model.bead_margin + (tolerant ? 0. : m_model.safety_mm + m_model.sample_step);
         const double rx = m.x - t.x, ry = m.y - t.y;
-        if (!m_model.active.empty() && dz > m_model.active.front().bottom) {
+        const double ring_dz = m.flat && t.flat ? dz + flat_drop : dz;
+        if (!m_model.active.empty() && ring_dz > m_model.active.front().bottom) {
             const double lim_max = m_model.active.back().radius + grow;
             if (rx * rx + ry * ry <= lim_max * lim_max * (1. + 1e-11)) {
                 const NonplanarClearanceModel::Ring *widest = &m_model.active.front();
                 for (size_t i = 1; i < m_model.active.size(); ++i) {
-                    if (!(dz > m_model.active[i].bottom)) break;
+                    if (!(ring_dz > m_model.active[i].bottom)) break;
                     widest = &m_model.active[i];
                 }
                 if (closer(rx, ry, widest->radius + grow))
@@ -578,8 +583,11 @@ NonplanarDeferral plan_nonplanar_deferral(const PrintObject &object, const Nonpl
         }
         return false;
     };
-    auto blocks = [&blocks_pos](const Sample &m, const Sample &t, bool tolerant = false) {
-        return blocks_pos({ m.x, m.y, m.z, m.half_width }, { t.x, t.y, t.z, t.half_width }, tolerant);
+    auto blocks = [&](const Sample &m, const Sample &t, bool tolerant = false) {
+        auto at = [&](const Sample &s) {
+            return SamplePos{ s.x, s.y, s.z, s.half_width, ! sampled[size_t(s.path)].path->nonplanar_source };
+        };
+        return blocks_pos(at(m), at(t), tolerant);
     };
 
     double zmin = std::numeric_limits<double>::max();
@@ -621,7 +629,7 @@ NonplanarDeferral plan_nonplanar_deferral(const PrintObject &object, const Nonpl
     int max_layer = 0;
     double max_half_width = 0.;
     for (size_t i = 0; i < all.size(); ++ i) {
-        pos[i] = { all[i].x, all[i].y, all[i].z, all[i].half_width };
+        pos[i] = { all[i].x, all[i].y, all[i].z, all[i].half_width, i < first_conformal };
         base[i] = all[i].slot;
         max_half_width = std::max(max_half_width, all[i].half_width);
         max_layer = std::max(max_layer, all[i].layer);
@@ -647,7 +655,7 @@ NonplanarDeferral plan_nonplanar_deferral(const PrintObject &object, const Nonpl
     grid.sort_cells(z_of);
     double block_dz_min = std::numeric_limits<double>::max();
     for (const NonplanarClearanceModel::Ring &r : m_model.ring_list)
-        block_dz_min = std::min(block_dz_min, r.bottom - m_model.safety_mm + m_model.contact_tolerance);
+        block_dz_min = std::min(block_dz_min, r.bottom - m_model.safety_mm + flat_tolerance);
     for (const NonplanarClearanceModel::Box &b : m_model.boxes)
         block_dz_min = std::min(block_dz_min, b.bottom - m_model.safety_mm + m_model.contact_tolerance);
     block_dz_min -= 1e-6;
@@ -691,7 +699,7 @@ NonplanarDeferral plan_nonplanar_deferral(const PrintObject &object, const Nonpl
             max_half_width + model.bead_margin + model.safety_mm + model.sample_step);
         double radius = 0.;
         for (const auto &ring : m_model.ring_list)
-            if (dz > ring.bottom - model.safety_mm + model.contact_tolerance) radius = std::max(radius, ring.radius + pad);
+            if (dz > ring.bottom - model.safety_mm + flat_tolerance) radius = std::max(radius, ring.radius + pad);
         return std::min(full, radius);
     };
     double box_x_min = 0., box_x_max = 0., box_y_min = 0., box_y_max = 0.;
@@ -992,7 +1000,7 @@ NonplanarDeferral plan_nonplanar_deferral(const PrintObject &object, const Nonpl
         bool possible = dz > 0.1 && bounds.min.z() - s0.z < 0.35 && d2_box < sqr(max_half_width + 1e-6);
         if (!possible) {
             for (const auto &ring : m_model.ring_list)
-                if (dz > ring.bottom - model.safety_mm + model.contact_tolerance && d2_box < sqr(ring.radius + grow + 1e-6)) {
+                if (dz > ring.bottom - model.safety_mm + flat_tolerance && d2_box < sqr(ring.radius + grow + 1e-6)) {
                     possible = true;
                     break;
                 }
@@ -1887,6 +1895,16 @@ NonplanarDeferral plan_nonplanar_deferral(const PrintObject &object, const Nonpl
     for (size_t i = 0; i < all.size(); ++ i)
         all[i].slot = unit_slot[size_t(unit_of[i])];
 
+    size_t dragged = 0;
+    for (size_t i = 0; i < first_conformal && conflicts.empty(); ++ i)
+        if (all[i].slot > base[i])
+            dragged += grid.visit_z_until(pos[i].x, pos[i].y, model.tip_radius_mm + max_half_width, pos[i].z + model.contact_allowance_mm,
+                std::numeric_limits<double>::max(), z_of, [&](int m) {
+                    return pos[size_t(m)].flat && std::make_pair(all[size_t(m)].slot, base[size_t(m)]) < std::make_pair(all[i].slot, base[i]) &&
+                        closer(pos[size_t(m)].x - pos[i].x, pos[size_t(m)].y - pos[i].y, model.tip_radius_mm + pos[size_t(m)].half_width);
+                });
+    drags = dragged * 10 > conformal.size();
+
     if (const char *debug = research_switch("NONPLANAR_PLAN_DEBUG")) {
         double dx = 0, dy = 0, dr = 0;
         if (std::sscanf(debug, "%lf,%lf,%lf", &dx, &dy, &dr) == 3) {
@@ -1976,6 +1994,20 @@ NonplanarDeferral plan_nonplanar_deferral(const PrintObject &object, const Nonpl
         << result.refined_units << " refined wall units, " << dropped_edges << " marginal access edges dropped"
         << (banded ? ", lower shells in height bands" : ", all shells whole");
     return result;
+}
+
+NonplanarDeferral plan_nonplanar_deferral(const PrintObject &object, const NonplanarClearanceModel &model)
+{
+    bool drags = false;
+    NonplanarDeferral plan = plan_deposition(object, model, false, drags);
+    if (! drags || model.contact_tolerance <= 0.)
+        return plan;
+    BOOST_LOG_TRIVIAL(info) << "Nonplanar deposition order: the nozzle would drag through flat paths; planning again to keep off them";
+    try {
+        return plan_deposition(object, model, true, drags);
+    } catch (const Slic3r::SlicingError &) {
+        return plan;
+    }
 }
 
 void NonplanarHeightMap::clear()
