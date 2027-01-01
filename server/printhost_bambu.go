@@ -846,6 +846,13 @@ func spoolID(uuid string) string {
 	return uuid
 }
 
+func taggedRemaining(uuid string, remaining *int) *int {
+	if spoolID(uuid) == "" {
+		return nil
+	}
+	return remaining
+}
+
 func gramsLeft(uuid string, weight json.RawMessage, remaining *int) *int {
 	full := bambuNumber(weight)
 	if full == nil || *full <= 0 || remaining == nil || *remaining < 0 || spoolID(uuid) == "" {
@@ -978,7 +985,7 @@ func (b *bambuReport) trays() []AMSTray {
 				if kind == "ams-lite-mixed" {
 					id = 24 + slot
 				}
-				trays = append(trays, AMSTray{ID: id, AMS: a, Slot: slot, Kind: kind, Extruder: extruder, Remaining: t.Remaining, GramsLeft: gramsLeft(t.UUID, t.Weight, t.Remaining), Active: b.activeTray(a, slot, false), Type: t.Type, Color: color(t.Color), Name: t.Name, FilamentID: t.Idx, Spool: spoolID(t.UUID), low: t.Low, high: t.High})
+				trays = append(trays, AMSTray{ID: id, AMS: a, Slot: slot, Kind: kind, Extruder: extruder, Remaining: taggedRemaining(t.UUID, t.Remaining), GramsLeft: gramsLeft(t.UUID, t.Weight, t.Remaining), Active: b.activeTray(a, slot, false), Type: t.Type, Color: color(t.Color), Name: t.Name, FilamentID: t.Idx, Spool: spoolID(t.UUID), low: t.Low, high: t.High})
 			}
 		}
 	}
@@ -995,7 +1002,7 @@ func (b *bambuReport) trays() []AMSTray {
 		if len(externals) > 1 {
 			extruder = ptr(1 - (255 - id))
 		}
-		trays = append(trays, AMSTray{ID: id, AMS: id, Slot: 0, Kind: "external", Active: b.activeTray(id, 0, true), Extruder: extruder, Remaining: e.Remaining, GramsLeft: gramsLeft(e.UUID, e.Weight, e.Remaining), Type: e.Type, Color: color(e.Color), FilamentID: e.Idx, Spool: spoolID(e.UUID), low: e.Low, high: e.High})
+		trays = append(trays, AMSTray{ID: id, AMS: id, Slot: 0, Kind: "external", Active: b.activeTray(id, 0, true), Extruder: extruder, Remaining: taggedRemaining(e.UUID, e.Remaining), GramsLeft: gramsLeft(e.UUID, e.Weight, e.Remaining), Type: e.Type, Color: color(e.Color), FilamentID: e.Idx, Spool: spoolID(e.UUID), low: e.Low, high: e.High})
 	}
 	return trays
 }
