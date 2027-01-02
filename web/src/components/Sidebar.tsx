@@ -14,7 +14,7 @@ import { feedOf, nozzleFor, sharesExternal, unitsOf } from '../printers/feeds';
 import { slotName, tileGroups } from './slot-tiles';
 import { inkOn } from './SlotChip';
 import { EMPTY_SLOT_COLOUR, slotColour } from '../profiles/filament-colour';
-import { materialNote, mismatch, reportText, trayLibraryFilament, usePrinterSlots } from '../printers/slots';
+import { materialNote, mismatch, reportText, trayLibraryFilament, untrackedExternal, usePrinterSlots } from '../printers/slots';
 import type { PresetType } from '../api/types';
 import { effectiveMode, getState, printerPreset, setState, toast, useStore, type State } from '../state/store';
 import { profileInfo, recordOf, selectionValues } from '../profiles/view';
@@ -120,7 +120,9 @@ function SlotRows() {
   };
   const mixes = useStore(slotMixes), physical = Math.max(1, slots.length), total = physical + Object.keys(mixes).length;
   const [chosen, choose] = useState(0), at = Math.min(chosen, total - 1), mix = at >= physical ? mixes[at] : undefined;
-  const connected = useStore(s => s.printerConnections.connections.some(c => c.printer === s.printer && c.kind === 'bambu-lan'));
+  const conn = useStore(s => s.printerConnections.connections.find(c => c.printer === s.printer && c.kind === 'bambu-lan'));
+  const trays = useStore(s => s.printerConnections.status[s.printer]?.trays);
+  const connected = !!conn, untracked = untrackedExternal(conn, trays);
   const read = usePrinterSlots(connected ? printer?.id : undefined), reports = read.slots;
   const linking = useStore(s => { const st = s.printerConnections.status[s.printer]; return !st || st.link === 'connecting'; });
   const listed = useStore(s => s.printerConnections.enabled !== null);
@@ -132,7 +134,7 @@ function SlotRows() {
   const colours = useStore(s => Array.from({ length: total }, (_, i) => slotColour(s, i)).join('\n')).split('\n');
   const reportOf = (i: number) => reports?.online ? reports.slots.find((r) => r.slot === printer?.slots[i]?.tray) : undefined;
   const inTray = useStore(s => slots.map((f, i) => f || !printer ? '' : trayLibraryFilament(s, printer.id, reportOf(i)) ?? '').join('\n')).split('\n');
-  const live = awaiting || !!reports?.online;
+  const live = !untracked && (awaiting || !!reports?.online);
   const unknown = !listed || awaiting || (!!reports?.online && types.some((t, i) => !!slots[i] && t === undefined));
   const group = useRef<HTMLDivElement>(null), [kept, setKept] = useState<number | null>(null);
   useLayoutEffect(() => {

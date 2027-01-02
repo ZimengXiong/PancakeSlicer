@@ -16,6 +16,7 @@ import './printers.css';
 import { openLibrary } from '../navigation';
 import { restoreProfile } from '../profiles/transactions';
 import { addPrinterOnVariant } from '../profiles/catalog-add';
+import { Check } from '../components/Check';
 
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const errorText = (e: unknown) => sentence(e instanceof Error ? e.message : String(e));
@@ -82,6 +83,7 @@ function LiveConnectionEditor({ printer, name, onSaved }: EditorProps) {
   const [secret, setSecret] = useState('');
   const [model, setModel] = useState(saved?.model ?? '');
   const [webUi, setWebUi] = useState(saved?.web_ui ?? '');
+  const [ignoreExternal, setIgnoreExternal] = useState(saved?.ignore_external_material ?? false);
   const m = connectionEditFor(printer), snap = useMachine(m), { test, found, error } = snap.context, working = snap.value !== 'idle';
   const sameKind = saved?.kind === kind;
   const bambu = kind === 'bambu-lan', flashforge = kind === 'flashforge', creality = kind === 'creality', repetier = kind === 'repetier', http = !!kind && !bambu && !flashforge && !creality && kind !== 'bambu-connect';
@@ -90,6 +92,7 @@ function LiveConnectionEditor({ printer, name, onSaved }: EditorProps) {
   const keyOptional = kind === 'moonraker' || kind === 'duet' || kind === 'elegoolink';
   const edit = (): ConnectionEdit => ({ kind: kind!, name, model: kind === 'elegoolink' ? setupModel : model || undefined,
     ...(hasWebUi ? { web_ui: webUi.trim() } : {}),
+    ...(bambu ? { ignore_external_material: ignoreExternal } : {}),
     ...(bambu || flashforge ? { host: host.trim(), serial: serial.trim(), access_code: secret } : {}),
     ...(creality ? { host: host.trim() } : {}),
     ...(http ? { url: url.trim(), slug: repetier ? slug : undefined, key: secret, auth: kind === 'prusalink' ? auth : undefined, username: digest ? user.trim() : undefined } : {}) });
@@ -135,6 +138,7 @@ function LiveConnectionEditor({ printer, name, onSaved }: EditorProps) {
         <label className="form-row"><span>Serial number</span><input className="text" value={serial} spellCheck={false} onChange={(e) => changed(setSerial)(e.target.value)} /></label>
         <label className="form-row"><span>Access code</span><input className="text" type="password" autoComplete="new-password" value={secret} placeholder={hasSecret ? 'Stored' : ''} onChange={(e) => changed(setSecret)(e.target.value)} /></label>
         <div className="hint-text connection-hint">On your printer screen, go to Settings › Network › LAN Only and turn on Developer Mode to find your access code.</div>
+        <label className="modal-check"><Check checked={ignoreExternal} onCheckedChange={changed(setIgnoreExternal)} /><span>Ignore external spool material when no AMS is attached</span></label>
       </>}
       {flashforge && <>
         <label className="form-row"><span>Printer IP</span><input className="text" value={host} placeholder="192.168.1.60" spellCheck={false} onChange={(e) => changed(setHost)(e.target.value)} /></label>

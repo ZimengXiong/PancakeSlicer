@@ -157,8 +157,22 @@ func earlierChoice(lib *resolve.Library, spools map[string]spoolChoice, spool *s
 	return nil
 }
 
+func externalSlotName(slot string) bool {
+	return slot == "ext" || slot == "ext.L" || slot == "ext.R"
+}
+
+func allExternalSlots(slots []slotReport) bool {
+	for _, r := range slots {
+		if !externalSlotName(r.Slot) {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *Server) printerSlotsFor(key string, lib *resolve.Library) (*printerSlots, error) {
 	st, ok := s.sends.hub.current(key)
+	p := s.sends.printer(key)
 	s.filamentSlots.mu.Lock()
 	defer s.filamentSlots.mu.Unlock()
 	doc, err := s.filamentSlots.load()
@@ -169,7 +183,10 @@ func (s *Server) printerSlotsFor(key string, lib *resolve.Library) (*printerSlot
 	if !ok || !st.Online || st.Trays == nil {
 		out = &printerSlots{Slots: []slotReport{}}
 		if last := doc.Last[key]; last != nil {
-			out.Updated, out.Slots = last.Updated, append([]slotReport{}, last.Slots...)
+			out.Updated = last.Updated
+			if !(p != nil && p.IgnoreExternalMaterial && allExternalSlots(last.Slots)) {
+				out.Slots = append([]slotReport{}, last.Slots...)
+			}
 		}
 	} else {
 		units := map[int]bool{}
@@ -178,8 +195,12 @@ func (s *Server) printerSlotsFor(key string, lib *resolve.Library) (*printerSlot
 				units[t.AMS] = true
 			}
 		}
+		ignore := untrackedExternal(p, st.Trays)
 		out = &printerSlots{Online: true, Slots: []slotReport{}}
 		for _, t := range st.Trays {
+			if ignore && t.Kind == "external" {
+				continue
+			}
 			r := slotReport{Slot: slotID(t), Label: slotLabel(t, len(units)), Tray: slotTray{Type: t.Type, Colour: t.Color, Name: t.Name, FilamentID: t.FilamentID}, Remaining: t.Remaining}
 			if t.Spool != "" {
 				spool := t.Spool

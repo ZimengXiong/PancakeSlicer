@@ -29,17 +29,30 @@ type sendSlot struct {
 }
 
 type sendPlan struct {
-	Slots []sendSlot `json:"slots"`
+	Slots          []sendSlot `json:"slots"`
+	ignoreExternal bool
 }
 
-func sendPlanOf(lib *resolve.Library, req *resolve.Request, sliced *BambuJobMapping, target string, trays []AMSTray, picks map[int]string) sendPlan {
+func untrackedExternal(p *PrinterConfig, trays []AMSTray) bool {
+	if p == nil || !p.IgnoreExternalMaterial || len(trays) == 0 {
+		return false
+	}
+	for _, t := range trays {
+		if t.Kind != "external" {
+			return false
+		}
+	}
+	return true
+}
+
+func sendPlanOf(lib *resolve.Library, req *resolve.Request, sliced *BambuJobMapping, target string, trays []AMSTray, picks map[int]string, ignoreExternal bool) sendPlan {
 	var source *resolve.Printer
 	rows := len(sliced.Filaments)
 	if req != nil {
 		source = lib.Printers[req.Printer]
 		rows = max(rows, len(req.Slots))
 	}
-	plan := sendPlan{Slots: []sendSlot{}}
+	plan := sendPlan{Slots: []sendSlot{}, ignoreExternal: ignoreExternal}
 	for i := range rows {
 		row := sendSlot{Filament: i + 1, Slot: fmt.Sprintf("filament%d", i+1), nozzle: -1}
 		if i < len(sliced.Filaments) {
@@ -77,7 +90,7 @@ func sendPlanOf(lib *resolve.Library, req *resolve.Request, sliced *BambuJobMapp
 				row.State = "mismatch"
 				for k := range trays {
 					if slotID(trays[k]) == ref.String() {
-						row.use(&trays[k])
+						row.use(&trays[k], ignoreExternal)
 					}
 				}
 			}
@@ -95,9 +108,13 @@ func (row *sendSlot) reaches(t AMSTray) bool {
 	return t.Extruder == nil || row.nozzle < 0 || *t.Extruder == row.nozzle
 }
 
-func (row *sendSlot) use(t *AMSTray) {
+func (row *sendSlot) use(t *AMSTray, ignoreExternal bool) {
 	row.tray, row.Tray, row.State = t, slotID(*t), "mismatch"
 	row.Reported = &sendMaterial{t.Type, t.Color}
+	if ignoreExternal && t.Kind == "external" {
+		row.State, row.Reported = "confirmed", nil
+		return
+	}
 	if sameMaterial(t.Type, row.Expected.Type) {
 		row.State = "confirmed"
 	}
@@ -134,7 +151,8 @@ func (plan sendPlan) match(trays []AMSTray) {
 				continue
 			}
 			for k, t := range trays {
-				if t.Type == "" || sameType && !sameMaterial(t.Type, row.Expected.Type) ||
+				ignore := plan.ignoreExternal && t.Kind == "external"
+				if !ignore && (t.Type == "" || sameType && !sameMaterial(t.Type, row.Expected.Type)) ||
 					!row.reaches(t) || t.Kind == "external" && t.Extruder == nil && used > 1 {
 					continue
 				}
@@ -150,7 +168,7 @@ func (plan sendPlan) match(trays []AMSTray) {
 		for _, p := range pairs(sameType) {
 			if id := slotID(trays[p.tray]); plan.Slots[p.row].auto && !taken[id] {
 				taken[id] = true
-				plan.Slots[p.row].use(&trays[p.tray])
+				plan.Slots[p.row].use(&trays[p.tray], plan.ignoreExternal)
 				plan.Slots[p.row].auto = false
 			}
 		}

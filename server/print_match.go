@@ -348,7 +348,7 @@ func (t printTarget) matchFilament(m *printMatch, lib *resolve.Library, rec *pri
 		if rec.Mapping == nil {
 			return
 		}
-		plan = sendPlanOf(lib, rec.Library, rec.Mapping, t.cfg.Printer, t.status.Trays, picks)
+		plan = sendPlanOf(lib, rec.Library, rec.Mapping, t.cfg.Printer, t.status.Trays, picks, untrackedExternal(t.cfg, t.status.Trays))
 	default:
 		plan = feedPlan(rec, t.slots, picks, caps.cfs)
 	}
@@ -437,7 +437,7 @@ func feedPlan(rec *printRecord, slots []feedSlot, picks map[int]string, fixed bo
 		}
 		for k := range trays {
 			if want != "" && strconv.Itoa(trays[k].ID) == want {
-				row.use(&trays[k])
+				row.use(&trays[k], false)
 				row.auto = false
 			}
 		}
