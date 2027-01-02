@@ -11,7 +11,7 @@ import { SEP } from '../separator';
 export type ConnectionKind = 'bambu-lan' | 'bambu-connect' | 'moonraker' | 'octoprint' | 'prusalink' | 'duet' | 'flashforge' | 'creality' | 'elegoolink' | 'repetier';
 export interface PrinterConnection {
   printer: string; id: string; name: string; kind: ConnectionKind;
-  host?: string; serial?: string; model?: string; url?: string; auth?: string; username?: string; slug?: string; limited_controls?: boolean; no_telemetry?: boolean;
+  host?: string; serial?: string; model?: string; url?: string; auth?: string; username?: string; slug?: string; limited_controls?: boolean; no_telemetry?: boolean; ignore_external_material?: boolean;
   has_secret: boolean; trust?: string; web_ui?: string; cameras?: Camera[];
 }
 export interface Camera { id: string; name: string; format: 'mjpeg' | 'mp4' | 'webrtc'; url: string }
@@ -93,6 +93,7 @@ async function call<T>(url: string, init: RequestInit, quiet = false): Promise<T
 export interface ConnectionEdit {
   kind: ConnectionKind; name: string; host?: string; serial?: string; access_code?: string; model?: string;
   url?: string; auth?: string; username?: string; slug?: string; key?: string; clear_key?: boolean; web_ui?: string;
+  ignore_external_material?: boolean;
 }
 export interface ConnectionTest { ok: boolean; stage: string; message: string; model?: string }
 export interface Discovered {

@@ -31,20 +31,21 @@ import (
 )
 
 type PrinterConfig struct {
-	Printer        string
-	Name           string
-	Kind           string
-	URL            string
-	Host           string
-	Serial         string
-	Auth           string
-	Username       string
-	Storage        string
-	Slug           string
-	CredentialFile string
-	TLS            string
-	Fingerprint    string
-	WebUI          string
+	Printer                string
+	Name                   string
+	Kind                   string
+	URL                    string
+	Host                   string
+	Serial                 string
+	Auth                   string
+	Username               string
+	Storage                string
+	Slug                   string
+	CredentialFile         string
+	TLS                    string
+	Fingerprint            string
+	WebUI                  string
+	IgnoreExternalMaterial bool
 
 	id          string
 	fingerprint []byte
@@ -55,22 +56,23 @@ type PrinterConfig struct {
 }
 
 type ConnectionView struct {
-	Printer     string `json:"printer"`
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Kind        string `json:"kind"`
-	Host        string `json:"host,omitempty"`
-	Serial      string `json:"serial,omitempty"`
-	Model       string `json:"model,omitempty"`
-	URL         string `json:"url,omitempty"`
-	Auth        string `json:"auth,omitempty"`
-	Username    string `json:"username,omitempty"`
-	Slug        string `json:"slug,omitempty"`
-	HasSecret   bool   `json:"has_secret"`
-	Trust       string `json:"trust,omitempty"`
-	Limited     bool   `json:"limited_controls,omitempty"`
-	NoTelemetry bool   `json:"no_telemetry,omitempty"`
-	WebUI       string `json:"web_ui,omitempty"`
+	Printer                string `json:"printer"`
+	ID                     string `json:"id"`
+	Name                   string `json:"name"`
+	Kind                   string `json:"kind"`
+	Host                   string `json:"host,omitempty"`
+	Serial                 string `json:"serial,omitempty"`
+	Model                  string `json:"model,omitempty"`
+	URL                    string `json:"url,omitempty"`
+	Auth                   string `json:"auth,omitempty"`
+	Username               string `json:"username,omitempty"`
+	Slug                   string `json:"slug,omitempty"`
+	HasSecret              bool   `json:"has_secret"`
+	Trust                  string `json:"trust,omitempty"`
+	Limited                bool   `json:"limited_controls,omitempty"`
+	NoTelemetry            bool   `json:"no_telemetry,omitempty"`
+	WebUI                  string `json:"web_ui,omitempty"`
+	IgnoreExternalMaterial bool   `json:"ignore_external_material,omitempty"`
 
 	Cameras cameraList `json:"cameras,omitzero"`
 }
@@ -80,7 +82,7 @@ func (p *PrinterConfig) view() ConnectionView {
 	caps := p.capabilities()
 	return ConnectionView{Printer: p.Printer, ID: p.id, Name: p.Name, Kind: p.Kind, Host: p.Host, Serial: p.Serial, Model: p.model,
 		URL: p.URL, Auth: p.Auth, Username: p.Username, Slug: p.Slug, HasSecret: p.CredentialFile != "" && err == nil, Trust: p.TLS,
-		Limited: caps.limited != nil && caps.limited(p), NoTelemetry: caps.noTelemetry, WebUI: p.WebUI}
+		Limited: caps.limited != nil && caps.limited(p), NoTelemetry: caps.noTelemetry, WebUI: p.WebUI, IgnoreExternalMaterial: p.IgnoreExternalMaterial}
 }
 
 var bambuSerial = regexp.MustCompile(`^[A-Za-z0-9]{6,32}$`)
@@ -567,7 +569,7 @@ func (s *Server) getSendPlan(w http.ResponseWriter, r *http.Request) {
 	if status, ok := s.sends.hub.current(p.Printer); ok && status.Online {
 		trays = status.Trays
 	}
-	writeJSON(w, 200, sendPlanOf(lib, j.Request.Library, sliced, p.Printer, trays, nil))
+	writeJSON(w, 200, sendPlanOf(lib, j.Request.Library, sliced, p.Printer, trays, nil, untrackedExternal(p, trays)))
 }
 
 type sendBody struct {
@@ -705,7 +707,7 @@ func (s *Server) prepareSend(w http.ResponseWriter, r *http.Request, j *Job, bod
 			libraryFailure(w, 503, "library_unavailable", "Profiles could not be read.", "retry_storage", 0)
 			return nil
 		}
-		plan := sendPlanOf(lib, j.Request.Library, sliced, p.Printer, status.Trays, body.Trays)
+		plan := sendPlanOf(lib, j.Request.Library, sliced, p.Printer, status.Trays, body.Trays, untrackedExternal(p, status.Trays))
 		v0, v1, refused := plan.mapping(body.Override)
 		if refused != nil {
 			refusal := sendRefusal(*refused, p.Name)

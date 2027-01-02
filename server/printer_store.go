@@ -31,20 +31,21 @@ type printerStore struct {
 }
 
 type storedPrinter struct {
-	ID          string `json:"id"`
-	Printer     string `json:"printer"`
-	Name        string `json:"name"`
-	Kind        string `json:"kind"`
-	Host        string `json:"host,omitempty"`
-	Serial      string `json:"serial,omitempty"`
-	Model       string `json:"model,omitempty"`
-	TLS         string `json:"tls,omitempty"`
-	Fingerprint string `json:"fingerprint,omitempty"`
-	URL         string `json:"url,omitempty"`
-	Auth        string `json:"auth,omitempty"`
-	Username    string `json:"username,omitempty"`
-	Slug        string `json:"slug,omitempty"`
-	WebUI       string `json:"web_ui,omitempty"`
+	ID                     string `json:"id"`
+	Printer                string `json:"printer"`
+	Name                   string `json:"name"`
+	Kind                   string `json:"kind"`
+	Host                   string `json:"host,omitempty"`
+	Serial                 string `json:"serial,omitempty"`
+	Model                  string `json:"model,omitempty"`
+	TLS                    string `json:"tls,omitempty"`
+	Fingerprint            string `json:"fingerprint,omitempty"`
+	URL                    string `json:"url,omitempty"`
+	Auth                   string `json:"auth,omitempty"`
+	Username               string `json:"username,omitempty"`
+	Slug                   string `json:"slug,omitempty"`
+	WebUI                  string `json:"web_ui,omitempty"`
+	IgnoreExternalMaterial bool   `json:"ignore_external_material,omitempty"`
 }
 
 func loadPrinterStore(dir, resources string, hosts *hostPolicy) (*printerStore, error) {
@@ -106,13 +107,13 @@ func (st *printerStore) config(sp storedPrinter) (*PrinterConfig, error) {
 		return nil, errors.New("bad id")
 	}
 	p := &PrinterConfig{Printer: sp.Printer, Name: sp.Name, Kind: sp.Kind, Host: sp.Host, Serial: sp.Serial, TLS: sp.TLS, Fingerprint: sp.Fingerprint,
-		URL: sp.URL, Auth: sp.Auth, Username: sp.Username, Slug: sp.Slug, WebUI: sp.WebUI, CredentialFile: filepath.Join(st.dir, sp.ID+".code"), id: sp.ID, hosts: st.hosts, model: sp.Model}
+		URL: sp.URL, Auth: sp.Auth, Username: sp.Username, Slug: sp.Slug, WebUI: sp.WebUI, IgnoreExternalMaterial: sp.IgnoreExternalMaterial, CredentialFile: filepath.Join(st.dir, sp.ID+".code"), id: sp.ID, hosts: st.hosts, model: sp.Model}
 	return p, p.validate(st.resources)
 }
 
 func (st *printerStore) stored(p *PrinterConfig) storedPrinter {
 	return storedPrinter{ID: p.id, Printer: p.Printer, Name: p.Name, Kind: p.Kind, Host: p.Host, Serial: p.Serial, Model: p.model, TLS: p.TLS,
-		Fingerprint: p.Fingerprint, URL: p.URL, Auth: p.Auth, Username: p.Username, Slug: p.Slug, WebUI: p.WebUI}
+		Fingerprint: p.Fingerprint, URL: p.URL, Auth: p.Auth, Username: p.Username, Slug: p.Slug, WebUI: p.WebUI, IgnoreExternalMaterial: p.IgnoreExternalMaterial}
 }
 
 func (st *printerStore) save() error {
@@ -192,20 +193,21 @@ func (m *SendManager) watchTrust(p *PrinterConfig) {
 }
 
 type connectionEdit struct {
-	Printer    string  `json:"printer"`
-	Kind       string  `json:"kind"`
-	Name       string  `json:"name"`
-	Host       string  `json:"host"`
-	Serial     string  `json:"serial"`
-	AccessCode string  `json:"access_code"`
-	Model      string  `json:"model"`
-	URL        string  `json:"url"`
-	Auth       string  `json:"auth"`
-	Username   string  `json:"username"`
-	Slug       string  `json:"slug"`
-	Key        string  `json:"key"`
-	ClearKey   bool    `json:"clear_key"`
-	WebUI      *string `json:"web_ui"`
+	Printer                string  `json:"printer"`
+	Kind                   string  `json:"kind"`
+	Name                   string  `json:"name"`
+	Host                   string  `json:"host"`
+	Serial                 string  `json:"serial"`
+	AccessCode             string  `json:"access_code"`
+	Model                  string  `json:"model"`
+	URL                    string  `json:"url"`
+	Auth                   string  `json:"auth"`
+	Username               string  `json:"username"`
+	Slug                   string  `json:"slug"`
+	Key                    string  `json:"key"`
+	ClearKey               bool    `json:"clear_key"`
+	WebUI                  *string `json:"web_ui"`
+	IgnoreExternalMaterial *bool   `json:"ignore_external_material"`
 }
 
 func (b *connectionEdit) secret() string {
@@ -260,6 +262,9 @@ func (s *Server) editConfig(ctx context.Context, body *connectionEdit, sp stored
 	}
 	st := &printerStore{dir: s.sends.store.dir, resources: s.sends.store.resources, hosts: hosts}
 	sp.Kind, sp.Name = body.Kind, body.Name
+	if body.IgnoreExternalMaterial != nil {
+		sp.IgnoreExternalMaterial = *body.IgnoreExternalMaterial
+	}
 	if driver.capabilities().noWebUI {
 		sp.WebUI = ""
 	} else if body.WebUI != nil {
@@ -376,6 +381,7 @@ func (s *Server) putConnection(w http.ResponseWriter, r *http.Request) {
 	sp := storedPrinter{Printer: key, TLS: map[bool]string{true: "tofu"}[caps.pinned], Model: model}
 	if prev != nil {
 		sp.ID = prev.id
+		sp.IgnoreExternalMaterial = prev.IgnoreExternalMaterial
 		if prev.Kind == body.Kind {
 			sp.WebUI = prev.WebUI
 		}

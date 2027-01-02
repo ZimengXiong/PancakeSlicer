@@ -7,7 +7,7 @@ import { colourName } from '../profiles/filament-colour';
 import { useAskedValues } from '../profiles/view';
 import { shownForPrinter } from '../profiles/printer-scope';
 import { valueAt } from '../multinozzle/config';
-import type { Tray } from './connections';
+import type { PrinterConnection, Tray } from './connections';
 
 export interface SlotReport {
   slot: string; label: string;
@@ -33,6 +33,10 @@ export function trayLibraryFilament(s: State, printer: string, r: SlotReport | u
   if (r.earlier ?? r.match) return r.earlier ?? r.match;
   const product = reportedProduct(r.tray.name);
   return product ? s.records.filaments.find((f) => !f.archived && f.product === product && shownForPrinter(s, 'filament', f.id, printer))?.id : undefined;
+}
+
+export function untrackedExternal(conn: Pick<PrinterConnection, 'ignore_external_material'> | undefined, trays: Tray[] | undefined): boolean {
+  return !!conn?.ignore_external_material && !!trays?.length && trays.every((t) => isExternalTray(t.id) || t.kind === 'external');
 }
 
 export const mismatch = (trayType: string, filamentType: string) => {
