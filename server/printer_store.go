@@ -11,6 +11,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -643,6 +644,40 @@ func (m *SendManager) setModel(p *PrinterConfig, model string) {
 			m.replace(q, &next)
 		}
 	}
+}
+
+func (m *SendManager) updateHost(id, oldHost, host string) bool {
+	addr, err := netip.ParseAddr(host)
+	if err != nil {
+		return false
+	}
+	m.mu.Lock()
+	var q *PrinterConfig
+	for _, p := range m.conns {
+		if p.id == id {
+			q = p
+			break
+		}
+	}
+	if q == nil || q.Kind != "bambu-lan" || q.Serial == "" || q.Host != oldHost || q.Host == addr.String() || q.hosts != nil && q.hosts.check(addr, false) != "" {
+		m.mu.Unlock()
+		return false
+	}
+	printer := q.Printer
+	next := *q
+	next.Host = addr.String()
+	if err := m.replace(q, &next); err != nil {
+		m.mu.Unlock()
+		return false
+	}
+	m.mu.Unlock()
+	if printer != "" && m.cameras != nil {
+		m.cameras.disconnect(printer)
+	}
+	if m.hub != nil {
+		m.hub.changed()
+	}
+	return true
 }
 
 func (s *Server) amsConnection(w http.ResponseWriter, r *http.Request) {
