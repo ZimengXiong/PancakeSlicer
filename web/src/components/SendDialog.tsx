@@ -273,8 +273,9 @@ function SendView({ close, printer, head, edit, match, matchError, fault, note, 
   }, [qidi, jobId, jobReady, fits, printer]);
   const qidiRows = (qidiPlan?.filaments ?? []).map((f) => ({ ...f, pick: useQidiBox ? qidiSlots[f.tool] : 0, slot: qidiPlan!.slots.find((slot) => qidiSlotNumber(slot) === qidiSlots[f.tool]) }));
   const qidiBlocks = qidiRows.filter((row) => row.pick === undefined).map((row) => `Choose a QIDI Box slot for filament ${row.tool + 1}.`);
-  const qidiWarningsFor = ({ external, loaded }: QidiSendPlan) => {
-    if (useQidiBox) return qidiRows.filter((row) => row.slot && row.slot.type.toLowerCase() !== row.type.toLowerCase())
+  const qidiWarningsFor = ({ slots, external, loaded }: QidiSendPlan) => {
+    if (useQidiBox) return qidiRows.map((row) => ({ ...row, slot: slots.find((slot) => qidiSlotNumber(slot) === row.pick) }))
+      .filter((row) => row.slot && row.slot.type.toLowerCase() !== row.type.toLowerCase())
       .map((row) => `Filament ${row.tool + 1}: slot ${row.pick} has ${row.slot!.type || 'an unknown material'}, the print expects ${row.type || 'another material'}.`);
     const other = external && qidiRows.find((row) => row.type.toLowerCase() !== external.type.toLowerCase());
     return [
