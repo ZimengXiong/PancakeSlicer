@@ -64,6 +64,11 @@ func (s *Server) discoverPrinters(w http.ResponseWriter, r *http.Request) {
 			if p.Printer != "" && (d.Serial != "" && p.Serial == d.Serial || d.URL != "" && p.URL == d.URL) {
 				d.Assigned = p.Printer
 			}
+			if d.Kind == "bambu-lan" && p.Kind == "bambu-lan" && d.Serial != "" && strings.EqualFold(p.Serial, d.Serial) && p.Host != d.Host {
+				if _, err := netip.ParseAddr(p.Host); err == nil {
+					m.updateHost(p.id, p.Host, d.Host)
+				}
+			}
 		}
 	}
 	audit(map[string]any{"event": "printer_discovery", "client": s.clientIP(r), "found": len(found)})
@@ -123,26 +128,34 @@ func bambuModels(c *resolve.Catalog) map[string][2]string {
 
 const bambuSearch = "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1990\r\nMAN: \"ssdp:discover\"\r\nMX: 3\r\nST: urn:bambulab-com:device:3dprinter:1\r\n\r\n"
 
+func parseBambuSSDP(packet []byte, from netip.Addr) (serial string, ip netip.Addr, headers map[string]string, ok bool) {
+	if !strings.Contains(strings.ToLower(string(packet)), "bambulab") {
+		return "", netip.Addr{}, nil, false
+	}
+	headers = map[string]string{}
+	sc := bufio.NewScanner(strings.NewReader(string(packet)))
+	for sc.Scan() {
+		if k, v, found := strings.Cut(sc.Text(), ":"); found {
+			headers[strings.ToLower(strings.TrimSpace(k))] = strings.TrimSpace(v)
+		}
+	}
+	serial = headers["usn"]
+	if !bambuSerial.MatchString(serial) {
+		return "", netip.Addr{}, nil, false
+	}
+	ip = from
+	if loc, err := netip.ParseAddr(headers["location"]); err == nil {
+		ip = loc
+	}
+	return serial, ip, headers, true
+}
+
 func discoverBambu(ctx context.Context, add func(DiscoveredPrinter, netip.Addr), note func(string), env discoveryEnv) {
 	models := bambuModels(env.catalog)
 	parse := func(packet []byte, from netip.Addr) {
-		if !strings.Contains(strings.ToLower(string(packet)), "bambulab") {
+		serial, ip, headers, ok := parseBambuSSDP(packet, from)
+		if !ok {
 			return
-		}
-		headers := map[string]string{}
-		sc := bufio.NewScanner(strings.NewReader(string(packet)))
-		for sc.Scan() {
-			if k, v, ok := strings.Cut(sc.Text(), ":"); ok {
-				headers[strings.ToLower(strings.TrimSpace(k))] = strings.TrimSpace(v)
-			}
-		}
-		serial := headers["usn"]
-		if !bambuSerial.MatchString(serial) {
-			return
-		}
-		ip := from
-		if loc, err := netip.ParseAddr(headers["location"]); err == nil {
-			ip = loc
 		}
 		code := headers["devmodel.bambu.com"]
 		model := models[code]
@@ -171,6 +184,43 @@ func discoverBambu(ctx context.Context, add func(DiscoveredPrinter, netip.Addr),
 		conns = append(conns, c)
 	}
 	readAll(ctx, conns, parse)
+}
+
+func bambuSSDPLookup(ctx context.Context, hosts *hostPolicy, serial string) (string, bool) {
+	lookupCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var (
+		mu     sync.Mutex
+		result string
+		found  bool
+	)
+	var conns []net.PacketConn
+	if c, err := (&net.ListenConfig{Control: reuseAddr}).ListenPacket(lookupCtx, "udp4", ":2021"); err == nil {
+		conns = append(conns, c)
+	}
+	if c, err := (&net.ListenConfig{Control: reuseAddr}).ListenPacket(lookupCtx, "udp4", ":0"); err == nil {
+		for _, target := range []string{"239.255.255.250:1990", "255.255.255.255:2021"} {
+			if addr, err := net.ResolveUDPAddr("udp4", target); err == nil {
+				c.WriteTo([]byte(bambuSearch), addr)
+			}
+		}
+		conns = append(conns, c)
+	}
+	readAll(lookupCtx, conns, func(packet []byte, from netip.Addr) {
+		gotSerial, ip, _, ok := parseBambuSSDP(packet, from)
+		if !ok || !strings.EqualFold(gotSerial, serial) || hosts != nil && hosts.check(ip, false) != "" {
+			return
+		}
+		mu.Lock()
+		if !found {
+			result, found = ip.String(), true
+		}
+		mu.Unlock()
+		cancel()
+	})
+	mu.Lock()
+	defer mu.Unlock()
+	return result, found
 }
 
 func readAll(ctx context.Context, conns []net.PacketConn, handle func([]byte, netip.Addr)) {

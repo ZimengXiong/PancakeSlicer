@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"sort"
@@ -87,15 +88,16 @@ func (h *statusHub) heard(from *monitor, r bambuHeard) {
 }
 
 type monitor struct {
-	hub      *statusHub
-	cfg      *PrinterConfig
-	cancel   context.CancelFunc
-	poke     chan struct{}
-	link     LinkState
-	failures int
-	noCFS    bool
-	idlePoll time.Duration
-	pollAt   time.Time
+	hub        *statusHub
+	cfg        *PrinterConfig
+	cancel     context.CancelFunc
+	poke       chan struct{}
+	link       LinkState
+	failures   int
+	noCFS      bool
+	idlePoll   time.Duration
+	pollAt     time.Time
+	nextLookup time.Time
 }
 
 func (mon *monitor) nudge() {
@@ -377,6 +379,14 @@ func (h *statusHub) run(ctx context.Context, mon *monitor) {
 		began := time.Now()
 		if err == nil {
 			err = p.driver().status(ctx, mon, secret)
+			if err != nil && ctx.Err() == nil && p.Kind == "bambu-lan" && p.Serial != "" && (p.TLS == "bambu-ca" || p.TLS == "pin") && h.m.keeps(func(c *Config) bool { return c.PrinterDiscovery }) {
+				if _, perr := netip.ParseAddr(p.Host); perr == nil && time.Now().After(mon.nextLookup) {
+					mon.nextLookup = time.Now().Add(30 * time.Second)
+					if host, ok := bambuSSDPLookup(ctx, p.hosts, p.Serial); ok && host != p.Host && h.m.updateHost(p.id, p.Host, host) {
+						return
+					}
+				}
+			}
 		}
 		if ctx.Err() != nil {
 			return
