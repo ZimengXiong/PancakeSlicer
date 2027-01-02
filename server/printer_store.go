@@ -659,7 +659,7 @@ func (m *SendManager) updateHost(id, oldHost, host string) bool {
 			break
 		}
 	}
-	if q == nil || q.Kind != "bambu-lan" || q.Serial == "" || q.Host != oldHost || q.Host == addr.String() || q.hosts != nil && q.hosts.check(addr, false) != "" {
+	if q == nil || q.Kind != "bambu-lan" || q.Serial == "" || q.TLS != "bambu-ca" && q.TLS != "pin" || q.Host != oldHost || q.Host == addr.String() || q.hosts != nil && q.hosts.check(addr, false) != "" {
 		m.mu.Unlock()
 		return false
 	}

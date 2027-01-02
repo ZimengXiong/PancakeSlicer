@@ -379,7 +379,7 @@ func (h *statusHub) run(ctx context.Context, mon *monitor) {
 		began := time.Now()
 		if err == nil {
 			err = p.driver().status(ctx, mon, secret)
-			if err != nil && ctx.Err() == nil && p.Kind == "bambu-lan" && p.Serial != "" && h.m.keeps(func(c *Config) bool { return c.PrinterDiscovery }) {
+			if err != nil && ctx.Err() == nil && p.Kind == "bambu-lan" && p.Serial != "" && (p.TLS == "bambu-ca" || p.TLS == "pin") && h.m.keeps(func(c *Config) bool { return c.PrinterDiscovery }) {
 				if _, perr := netip.ParseAddr(p.Host); perr == nil && time.Now().After(mon.nextLookup) {
 					mon.nextLookup = time.Now().Add(30 * time.Second)
 					if host, ok := bambuSSDPLookup(ctx, p.hosts, p.Serial); ok && host != p.Host && h.m.updateHost(p.id, p.Host, host) {
