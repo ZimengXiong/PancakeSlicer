@@ -53,6 +53,7 @@ type PrinterStatus struct {
 	AMS            []AMSUnit          `json:"ams_units,omitempty"`
 	AMSSettings    *AMSSettings       `json:"ams_settings,omitempty"`
 	CFSSlots       int                `json:"cfs_slots,omitempty"`
+	QidiPrinter    bool               `json:"qidi_printer,omitempty"`
 	ExternalChange bool               `json:"external_change,omitempty"`
 	QidiBox        bool               `json:"qidi_box_connected,omitempty"`
 	Objects        []PrintObject      `json:"objects,omitempty"`

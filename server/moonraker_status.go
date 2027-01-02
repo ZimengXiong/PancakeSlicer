@@ -66,7 +66,7 @@ func statusMoonraker(ctx context.Context, h *hostSession, base *url.URL) (Printe
 		} `json:"result"`
 	}
 	layout := moonrakerLayoutOf(ctx, h, base)
-	st.QidiBox = layout.qidiBox
+	st.QidiPrinter, st.QidiBox = layout.qidi, layout.qidiBox
 	objects := append([]string{"print_stats", "virtual_sdcard", "display_status", "extruder", "heater_bed"}, layout.extra()...)
 	if layout.exclude {
 		objects = append(objects, "exclude_object")
@@ -121,6 +121,7 @@ type moonrakerLayout struct {
 	exclude    bool
 	move       bool
 	macros     []string
+	qidi       bool
 	qidiBox    bool
 	box        []string
 	fans       []string
@@ -159,6 +160,7 @@ func moonrakerLayoutOf(ctx context.Context, h *hostSession, base *url.URL) *moon
 		case kind == "box_stepper" || name == "save_variables" || name == "multi_color_controller":
 			layout.box = append(layout.box, name)
 			layout.qidiBox = layout.qidiBox || kind == "box_stepper"
+			layout.qidi = layout.qidi || name != "save_variables"
 		case name == "exclude_object":
 			layout.exclude = true
 		case name == "gcode_move":
